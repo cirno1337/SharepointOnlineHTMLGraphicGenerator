@@ -65,3 +65,6 @@ Exact manifest; no write verb, digest, `contextinfo`, Graph, sharing, permission
 
 ## 8. Developer install (only after approval of the manifest above)
 Edge -> `edge://extensions` -> **Developer mode** -> **Load unpacked** -> `browser-bridge-extension/dist` (after `npm run bridge:build`). Then the manual test in `docs/testing/browser-bridge-test.md`.
+
+## Approval
+The user approved this exact manifest on 2026-11-27 for a controlled developer install of the unpacked build (`browser-bridge-extension/dist`). Approval covers the manifest only: no tenant operation beyond the read-only manual test in `docs/testing/browser-bridge-test.md`, no publishing, no wider permissions.
