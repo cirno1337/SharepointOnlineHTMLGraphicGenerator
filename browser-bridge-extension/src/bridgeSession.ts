@@ -1,6 +1,6 @@
 import { toSameOriginPath } from '../../src/core/bridge/allowlist';
 import { validateJob, validateResult, type BridgeJob } from '../../src/core/bridge/minimized';
-import { MAX_REQUEST_BYTES, PairingVerifier, SESSION_MAX_MS, parseBridgeCode, signRequest, type BridgeCode, type BridgeOperation } from '../../src/core/bridge/protocol';
+import { MAX_REQUEST_BYTES, MAX_SESSION_MS, PairingVerifier, parseBridgeCode, signRequest, type BridgeCode, type BridgeOperation } from '../../src/core/bridge/protocol';
 import { maskHost, parseSharePointTarget } from '../../src/core/sharepoint/url';
 import { readerMain } from './injected';
 
@@ -101,7 +101,7 @@ export class BridgeSession {
     this.tabId = tabId;
     this.reqId = 0;
     this.startedAt = this.deps.now();
-    this.verifier = new PairingVerifier({ pairingId: code.pairingId, nonce: code.nonce, expiresAt: this.startedAt + SESSION_MAX_MS, host: code.host, origin: `http://127.0.0.1:${code.port}`, allowedOperations: ['job'] }, this.deps.now);
+    this.verifier = new PairingVerifier({ pairingId: code.pairingId, nonce: code.nonce, expiresAt: this.startedAt + MAX_SESSION_MS, host: code.host, origin: `http://127.0.0.1:${code.port}`, allowedOperations: ['job'] }, this.deps.now);
     let answer: { status: number; body: unknown };
     try {
       answer = await this.call('connect', '{}');
@@ -145,7 +145,8 @@ export class BridgeSession {
   private async loop(): Promise<void> {
     let failures = 0;
     while (this.status.state === 'connected') {
-      if (this.deps.now() - this.startedAt > SESSION_MAX_MS) return this.end('max-age');
+      // the companion enforces the session length it was started with (2 h by default); this is only the hard ceiling
+      if (this.deps.now() - this.startedAt > MAX_SESSION_MS) return this.end('max-age');
       let answer: { status: number; body: unknown };
       try {
         answer = await this.call('poll', '{}');

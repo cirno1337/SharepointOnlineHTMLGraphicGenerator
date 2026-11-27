@@ -26,6 +26,9 @@ export const EXTENSION_OPERATIONS: BridgeOperation[] = ['connect', 'poll', 'deli
 /** Session lifetimes (F11): idle 30 min, absolute 2 h, pairing 2 min (above). */
 export const SESSION_IDLE_MS = 30 * 60_000;
 export const SESSION_MAX_MS = 2 * 60 * 60_000;
+/** Hard ceilings for the opt-in companion flags (--pairing-minutes, --session-hours). Defaults above never change. */
+export const MAX_PAIRING_TTL_MS = 10 * 60_000;
+export const MAX_SESSION_MS = 8 * 60 * 60_000;
 
 /** `<pairingId>.<nonce>.<port>.<sharepointHost>`: what the companion prints for the Browser Bridge. Not persisted. */
 export interface BridgeCode {
@@ -94,7 +97,7 @@ export function createPairing(input: { host: string; origin: string; allowedOper
   return {
     pairingId: randomToken(16),
     nonce: randomToken(32),
-    expiresAt: now + Math.min(input.ttlMs ?? PAIRING_TTL_MS, PAIRING_TTL_MS),
+    expiresAt: now + Math.min(input.ttlMs ?? PAIRING_TTL_MS, MAX_PAIRING_TTL_MS),
     host: input.host.toLowerCase(),
     origin: input.origin,
     allowedOperations: [...input.allowedOperations],

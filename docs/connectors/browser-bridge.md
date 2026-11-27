@@ -38,3 +38,6 @@ Companion not running or unreachable; no pairing or wrong host; pairing expired 
 
 ## M5 note
 Page components consume the same minimized, validated preview rows the bridge already delivers; the bridge itself is unchanged. Disconnect or a session end marks previews expired (components keep their configuration and show "Preview data is no longer available.").
+
+## Longer windows for manual testing
+Defaults are unchanged (pairing 2 minutes, session 2 hours, idle 30 minutes). The companion accepts `--pairing-minutes <1..10>` and `--session-hours <1..8>` as an explicit opt-in; the extension's own hard ceiling is 8 hours and the companion enforces the chosen length. Idle stays 30 minutes (an open Studio page counts as activity).

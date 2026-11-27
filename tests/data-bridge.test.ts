@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_PAYLOAD_BYTES,
+  MAX_PAIRING_TTL_MS,
   PAIRING_TTL_MS,
   PairingVerifier,
   REQUEST_TTL_MS,
@@ -33,7 +34,8 @@ describe('pairing challenge', () => {
     expect(a.nonce.length).toBeGreaterThanOrEqual(32);
     expect(a.host).toBe(HOST);
     expect(a.expiresAt).toBe(PAIRING_TTL_MS);
-    expect(createPairing({ host: HOST, origin: ORIGIN, allowedOperations: ['schema'], now: 0, ttlMs: 3_600_000 }).expiresAt).toBe(PAIRING_TTL_MS);
+    expect(createPairing({ host: HOST, origin: ORIGIN, allowedOperations: ['schema'], now: 0, ttlMs: 600_000 }).expiresAt).toBe(600_000); // an explicit opt-in up to 10 minutes
+    expect(createPairing({ host: HOST, origin: ORIGIN, allowedOperations: ['schema'], now: 0, ttlMs: 3_600_000 }).expiresAt).toBe(MAX_PAIRING_TTL_MS);
   });
 });
 
