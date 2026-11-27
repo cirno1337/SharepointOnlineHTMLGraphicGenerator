@@ -7,7 +7,8 @@
  * read-only CLI for Microsoft 365 operations on behalf of Studio and stops on Ctrl+C or after 30 idle minutes.
  * It stores no credentials, never signs in for you and never reads the CLI token cache.
  */
-import { createPairing } from '../src/core/bridge/protocol';
+import { BridgeBroker } from '../src/core/bridge/broker';
+import { createPairing, formatBridgeCode, SESSION_IDLE_MS, STUDIO_OPERATIONS } from '../src/core/bridge/protocol';
 import { isSharePointHost } from '../src/core/sharepoint/url';
 import { NodeCliRunner } from './cliRunner';
 import { createCompanionServer } from './server';
@@ -33,20 +34,26 @@ for (const o of origins) {
 }
 const port = Number(arg('port')[0] ?? 0);
 
-const challenge = createPairing({ host, origin: origins[0] as string, allowedOperations: ['schema', 'preview'] });
+const challenge = createPairing({ host, origin: origins[0] as string, allowedOperations: STUDIO_OPERATIONS });
 // one pairing is bound to exactly one origin (the first --origin)
-const server = createCompanionServer({ challenge, runner: new NodeCliRunner(), allowedOrigins: [origins[0] as string] });
+const broker = new BridgeBroker();
+const server = createCompanionServer({ challenge, runner: new NodeCliRunner(), allowedOrigins: [origins[0] as string], broker });
 
-let idle = setTimeout(() => process.exit(0), 30 * 60_000);
-server.on('request', () => {
-  clearTimeout(idle);
-  idle = setTimeout(() => process.exit(0), 30 * 60_000);
-});
+// F11: the process ends with the session (idle 30 min, 2 h maximum, explicit Disconnect) and never restarts one;
+// an unpaired companion also exits after 30 minutes.
+const startedAt = Date.now();
+setInterval(() => {
+  const s = broker.status();
+  if (s.ended || (s.idleExpiresAt === null && Date.now() - startedAt > SESSION_IDLE_MS)) {
+    console.log(`Session ended (${s.ended ?? 'never paired'}). Companion stopped.`);
+    process.exit(0);
+  }
+}, 5_000).unref?.();
 
 server.listen(port, '127.0.0.1', () => {
   const addr = server.address();
   const p = typeof addr === 'object' && addr ? addr.port : port;
   console.log(`Companion listening on http://127.0.0.1:${p} (loopback only)`);
-  console.log(`Pairing code (valid 2 minutes, enter it in Studio): ${challenge.pairingId}.${challenge.nonce}`);
-  console.log(`Bound to SharePoint host ${host} and origin ${origins[0]}. Press Ctrl+C to stop.`);
+  console.log(`Pairing code (valid 2 minutes, enter it in Studio and, for Edge session, in the extension): ${formatBridgeCode({ pairingId: challenge.pairingId, nonce: challenge.nonce, port: p, host })}`);
+  console.log(`Bound to SharePoint host ${host} and origin ${origins[0]}. Session: idle 30 min, 2 h maximum. Press Ctrl+C to stop.`);
 });

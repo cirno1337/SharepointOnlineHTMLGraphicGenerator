@@ -150,7 +150,7 @@ describe('M6-B request plan (the shapes that were executed)', () => {
     for (const u of urls) expect(() => assertReadOnlyRelativeGet(u)).not.toThrow();
     expect(urls[0]).toBe('/_api/web/lists?$select=Id,Title,ItemCount,Hidden,BaseTemplate,RootFolder/ServerRelativeUrl&$expand=RootFolder&$top=500');
     expect(urls[1]).toBe(`/_api/web/lists(guid'${P}')?$select=Id,Title,ItemCount,Hidden,BaseTemplate,RootFolder/ServerRelativeUrl&$expand=RootFolder`);
-    expect(urls[2]).toBe(`/_api/web/lists(guid'${P}')/fields?$top=1000`);
+    expect(urls[2]).toBe(`/_api/web/lists(guid'${P}')/fields?$top=500`);
     expect(urls[3]).toBe(`/_api/web/lists(guid'${P}')/items?$top=25&$select=ID,Author/Title,SynthLookup/Title,SynthText&$expand=Author,SynthLookup`);
   });
   it('there is no web-identity GET in the allow-list and none is needed', () => {

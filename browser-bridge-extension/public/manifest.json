@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "SharePoint HTML Studio Bridge (development build)",
+  "version": "0.1.0",
+  "description": "Design-time helper for SharePoint HTML Studio. After you click it on a SharePoint tab and enter a pairing code, Studio can read the list names, column definitions and (only after you confirm) up to 25 sample rows from that tab.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": {
+    "default_title": "SharePoint HTML Studio Bridge",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src http://127.0.0.1:*"
+  }
+}

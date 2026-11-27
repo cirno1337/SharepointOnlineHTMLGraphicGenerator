@@ -7,3 +7,5 @@ test-results
 tenant-test-output/
 *.studio.json
 dist-live
+
+browser-bridge-extension/dist/

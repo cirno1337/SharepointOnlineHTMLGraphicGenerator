@@ -140,6 +140,7 @@ test('the data layer works offline and exports are unaffected by data sources', 
 });
 
 test('CLI companion: connect, masked identity, schema only, then a memory-only 25-row preview', async ({ page }) => {
+  await page.getByLabel('Connection method').selectOption('cli');
   const runner = fakeRunner();
   const { server, port, code } = await startCompanion(runner);
   try {
@@ -161,6 +162,8 @@ test('CLI companion: connect, masked identity, schema only, then a memory-only 2
     await expect(page.getByTestId('preview-fields')).toContainText('Title');
     await expect(page.getByTestId('preview-fields')).not.toContainText('_UIVersionString');
     await page.getByRole('button', { name: 'Read 25 sample rows' }).click();
+    await expect(page.getByTestId('preview-confirm')).toContainText('never exported');
+    await page.getByRole('button', { name: 'Read preview' }).click();
     await expect(page.getByTestId('sample-grid')).toBeVisible();
     await expect(page.getByTestId('sample-grid').locator('tbody tr')).toHaveCount(25);
     const preview = runner.calls.find((c) => c.type === 'items-preview') as Extract<CliOperation, { type: 'items-preview' }>;
@@ -190,6 +193,7 @@ test('CLI companion: connect, masked identity, schema only, then a memory-only 2
 });
 
 test('CLI companion: a changed signed-in identity needs an explicit confirmation', async ({ page }) => {
+  await page.getByLabel('Connection method').selectOption('cli');
   const first = await startCompanion(fakeRunner());
   const second = await startCompanion({
     execute: (op) => Promise.resolve({ exitCode: 0, stderr: '', stdout: op.type === 'status' ? JSON.stringify({ connectedAs: 'zed@example.com' }) : op.type === 'lists' ? '[]' : '"v12"' }),
@@ -219,6 +223,7 @@ test('CLI companion: a changed signed-in identity needs an explicit confirmation
 });
 
 test('CLI companion: access denied and signed-out are explained and add nothing', async ({ page }) => {
+  await page.getByLabel('Connection method').selectOption('cli');
   const denied = await startCompanion(fakeRunner('denied'));
   try {
     await page.getByLabel('Site or list URL').fill(FIXTURE_LIST_URL);
@@ -245,6 +250,7 @@ test('CLI companion: access denied and signed-out are explained and add nothing'
 });
 
 test('CLI companion: a wrong pairing code, a wrong port and a missing URL are refused', async ({ page }) => {
+  await page.getByLabel('Connection method').selectOption('cli');
   const { server, port } = await startCompanion(fakeRunner());
   try {
     await page.getByRole('button', { name: 'Connect using CLI for Microsoft 365' }).click();
@@ -262,9 +268,7 @@ test('CLI companion: a wrong pairing code, a wrong port and a missing URL are re
   }
 });
 
-test('the Browser Bridge is clearly not available and Excel snapshot controls remain', async ({ page }) => {
-  await expect(page.getByRole('button', { name: 'Connect current SharePoint tab' })).toBeDisabled();
-  await expect(page.getByText('Not available in this build')).toBeVisible();
+test('Excel snapshot controls remain next to the data sources', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Export HTML' })).toBeVisible();
   await expect(page.getByTestId('import-workbook')).toHaveCount(1);
 });

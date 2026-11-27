@@ -8,6 +8,7 @@ export default defineConfig({
     { name: 'default', testMatch: /studio\.spec\.ts/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'live', testMatch: /livedata\.spec\.ts/, use: { baseURL: 'http://localhost:4174' } },
     { name: 'data', testMatch: /(^|[\\/])data\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
+    { name: 'bridge', testMatch: /(^|[\\/])bridge\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
   ],
   use: {
     // Optional: use a pre-installed Chromium (e.g. CI image) instead of Playwright's own download.

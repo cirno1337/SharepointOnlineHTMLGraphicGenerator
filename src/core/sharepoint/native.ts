@@ -354,7 +354,7 @@ function displayOf(v: unknown): string | null {
   if (typeof v === 'number') return String(v);
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>;
-    for (const k of ['Title', 'LookupValue', 'Label', 'DisplayName', 'displayName', 'Name']) {
+    for (const k of ['Title', 'LookupValue', 'Label', 'DisplayName', 'displayName', 'displayValue', 'Name']) {
       const x = o[k];
       if (typeof x === 'string' && x !== '') return x.slice(0, MAX_TEXT);
     }

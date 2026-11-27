@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SharePoint HTML Studio Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <h1>SharePoint HTML Studio Bridge</h1>
+      <dl>
+        <dt>This tab</dt>
+        <dd id="tab-host">Checking…</dd>
+        <dt>Detected</dt>
+        <dd id="detected">—</dd>
+        <dt>Requested by Studio</dt>
+        <dd id="requested">List schema + sample preview (sample rows only after you confirm in Studio)</dd>
+      </dl>
+      <p id="message" role="status"></p>
+      <section aria-labelledby="ops">
+        <h2 id="ops">What Studio will be able to do</h2>
+        <ul>
+          <li>Read the list names of this site</li>
+          <li>Read the column definitions of one list</li>
+          <li>Read up to 25 sample rows, selected columns only, after you confirm in Studio</li>
+        </ul>
+        <h2>What it will never do</h2>
+        <ul>
+          <li>Change, create or delete anything in SharePoint</li>
+          <li>Read cookies, tokens, other tabs, your browsing history or other sites</li>
+          <li>Keep any data after you disconnect (nothing is stored)</li>
+        </ul>
+      </section>
+      <label id="code-label" for="code">Pairing code from the Studio companion</label>
+      <input id="code" type="text" autocomplete="off" spellcheck="false" />
+      <div class="row">
+        <button id="cancel" type="button">Cancel</button>
+        <button id="connect" type="button" disabled>Connect current tab</button>
+        <button id="disconnect" type="button" hidden>Disconnect</button>
+      </div>
+    </main>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

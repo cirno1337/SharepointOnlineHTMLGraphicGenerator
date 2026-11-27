@@ -1,4 +1,4 @@
-import type { NativeItem, NativeSharePointListSchema } from '../sharepoint/native';
+import type { NativeItem, NativeSharePointListSchema, StudioFieldLike } from '../sharepoint/native';
 import type { SharePointTarget } from '../sharepoint/url';
 
 /**
@@ -57,6 +57,8 @@ export interface PreviewOptions {
   top: number;
   /** Internal names to read. Selected fields only. */
   fields: string[];
+  /** Studio type of each requested field (lets a connector expand people and lookups). Optional. */
+  fieldTypes?: StudioFieldLike[];
   signal?: AbortSignal;
 }
 export interface NativeSharePointPreview {
@@ -100,6 +102,15 @@ export type ConnectorErrorCode =
   | 'malformed-output'
   | 'unsupported-operation'
   | 'invalid-input'
+  | 'pairing-expired'
+  | 'replay'
+  | 'companion-unavailable'
+  | 'session-expired'
+  | 'extension-not-connected'
+  | 'tab-mismatch'
+  | 'sharepoint-session-expired'
+  | 'response-too-large'
+  | 'bridge-busy'
   | 'unknown';
 
 export class ConnectorError extends Error {
@@ -134,5 +145,14 @@ export const ERROR_MESSAGES: Record<ConnectorErrorCode, string> = {
   'malformed-output': 'The response could not be read.',
   'unsupported-operation': 'This connector does not support that operation.',
   'invalid-input': 'The request was not valid.',
+  'pairing-expired': 'The 2 minute pairing window passed. Restart the companion and pair again.',
+  replay: 'This pairing was already used by another Studio page. Restart the companion and pair again.',
+  'companion-unavailable': 'The local companion is not reachable. Start it and check the port.',
+  'session-expired': 'The bridge session ended (idle 30 minutes, 2 hours maximum, or disconnected). Start a new pairing.',
+  'extension-not-connected': 'The browser extension is not connected. Open the SharePoint tab, click the extension and connect it with the pairing code.',
+  'tab-mismatch': 'This tab does not match the SharePoint site requested by Studio.',
+  'sharepoint-session-expired': 'The SharePoint session in the connected tab has expired, or SharePoint could not be reached. Reload the tab, sign in and connect again.',
+  'response-too-large': 'SharePoint returned more data than the bridge allows. Choose fewer fields or a smaller list.',
+  'bridge-busy': 'The bridge is still working on a previous request. Wait a moment and try again.',
   unknown: 'The operation failed.',
 };

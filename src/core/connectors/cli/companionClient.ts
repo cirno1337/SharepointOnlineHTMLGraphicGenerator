@@ -15,7 +15,8 @@ export interface PairingCode {
 
 /** The code printed by the companion: `<pairingId>.<nonce>`. Held in memory only, never persisted. */
 export function parsePairingCode(text: string): PairingCode | null {
-  const m = /^([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{32,128})$/.exec(text.trim());
+  // The Browser Bridge code carries `.<port>.<host>` after the nonce; the CLI path only needs the first two parts.
+  const m = /^([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{32,128})(?:\.\d{2,5}\.[a-z0-9][a-z0-9.-]{3,120})?$/.exec(text.trim());
   return m ? { pairingId: m[1] as string, nonce: m[2] as string } : null;
 }
 

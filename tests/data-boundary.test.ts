@@ -42,11 +42,13 @@ describe('connector code never touches credentials', () => {
   });
   it('only the Studio-side companion client uses fetch, and only against 127.0.0.1 without credentials', () => {
     const users = connectorFiles.filter((f) => /\bfetch\s*\(|doFetch\(/.test(read(f)));
-    expect(users.map((f) => f.replace(/\\/g, '/'))).toEqual(['src/core/connectors/cli/companionClient.ts']);
-    const src = read('src/core/connectors/cli/companionClient.ts');
-    expect(src).toContain('http://127.0.0.1:');
-    expect(src).toContain("credentials: 'omit'");
-    expect(src).not.toMatch(/https?:\/\/(?!127\.0\.0\.1)/);
+    expect(users.map((f) => f.replace(/\\/g, '/'))).toEqual(['src/core/connectors/bridge/relayClient.ts', 'src/core/connectors/cli/companionClient.ts']);
+    for (const f of ['src/core/connectors/cli/companionClient.ts', 'src/core/connectors/bridge/relayClient.ts']) {
+      const src = read(f);
+      expect(src).toContain('http://127.0.0.1:');
+      expect(src).toContain("credentials: 'omit'");
+      expect(src).not.toMatch(/https?:\/\/(?!127\.0\.0\.1)/);
+    }
   });
   it('the bridge connector issues no write verbs or digest requests', () => {
     const src = read('src/core/connectors/bridge/connector.ts');
@@ -70,35 +72,6 @@ describe('connector code never touches credentials', () => {
     const src = read('src/core/connectors/cli/operations.ts');
     const argBlock = src.slice(src.indexOf('export function buildCliArgs'), src.indexOf('/** Characters allowed'));
     for (const bad of ["'login'", "'logout'", "'request'", "'add'", "'set'", "'remove'", "'create'", "'delete'", "'update'", "'grant'", "'share'", "'--password'", "'--secret'"]) expect(argBlock).not.toContain(bad);
-  });
-});
-
-describe('Browser Bridge permission draft (M4 audit input)', () => {
-  const m = JSON.parse(read('docs/connectors/browser-bridge-manifest.draft.json')) as {
-    permissions?: string[];
-    host_permissions?: string[];
-    optional_host_permissions?: string[];
-    optional_permissions?: string[];
-    externally_connectable?: unknown;
-    content_scripts?: unknown;
-    manifest_version: number;
-  };
-  it('requests only activeTab and scripting, with no cookies, webRequest, history, downloads, storage, tabs or nativeMessaging', () => {
-    expect(m.manifest_version).toBe(3);
-    expect([...(m.permissions ?? [])].sort()).toEqual(['activeTab', 'scripting']);
-    expect(m.optional_permissions ?? []).toEqual([]);
-    for (const banned of ['cookies', 'webRequest', 'webRequestBlocking', 'declarativeNetRequest', 'history', 'downloads', 'storage', 'tabs', 'nativeMessaging', 'browsingData', 'identity', 'management', 'debugger', 'proxy', 'clipboardRead']) {
-      expect(JSON.stringify(m.permissions)).not.toContain(banned);
-    }
-  });
-  it('limits hosts to loopback and SharePoint Online, never <all_urls> or wildcards beyond the tenant suffix', () => {
-    expect(m.host_permissions).toEqual(['http://127.0.0.1/*']);
-    expect(m.optional_host_permissions).toEqual(['https://*.sharepoint.com/*']);
-    const all = JSON.stringify([m.host_permissions, m.optional_host_permissions]);
-    expect(all).not.toContain('<all_urls>');
-    expect(all).not.toContain('*://*/*');
-    expect(m.externally_connectable).toBeUndefined();
-    expect(m.content_scripts).toBeUndefined(); // no persistent injection: scripting is used only on an explicit click
   });
 });
 

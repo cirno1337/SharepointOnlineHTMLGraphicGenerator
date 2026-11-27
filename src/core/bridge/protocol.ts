@@ -13,7 +13,39 @@ export const MAX_REQUEST_BYTES = 16 * 1024;
 export const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 export const REQUEST_TTL_MS = 30_000;
 
-export type BridgeOperation = 'schema' | 'preview';
+/**
+ * `schema` and `preview` are Studio requests (read categories); `connect`, `poll` and `deliver` are the extension's
+ * requests; `job` is the companion's signed answer to the extension (so a fake companion cannot feed it work);
+ * `disconnect` ends the session (sent by either side).
+ */
+export type BridgeOperation = 'schema' | 'preview' | 'connect' | 'poll' | 'deliver' | 'job' | 'disconnect';
+
+export const STUDIO_OPERATIONS: BridgeOperation[] = ['schema', 'preview', 'disconnect'];
+export const EXTENSION_OPERATIONS: BridgeOperation[] = ['connect', 'poll', 'deliver', 'disconnect'];
+
+/** Session lifetimes (F11): idle 30 min, absolute 2 h, pairing 2 min (above). */
+export const SESSION_IDLE_MS = 30 * 60_000;
+export const SESSION_MAX_MS = 2 * 60 * 60_000;
+
+/** `<pairingId>.<nonce>.<port>.<sharepointHost>`: what the companion prints for the Browser Bridge. Not persisted. */
+export interface BridgeCode {
+  pairingId: string;
+  nonce: string;
+  port: number;
+  host: string;
+}
+
+export function formatBridgeCode(c: BridgeCode): string {
+  return `${c.pairingId}.${c.nonce}.${c.port}.${c.host}`;
+}
+
+export function parseBridgeCode(text: string): BridgeCode | null {
+  const m = /^([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{32,128})\.(\d{2,5})\.([a-z0-9][a-z0-9.-]{3,120})$/.exec(text.trim());
+  if (!m) return null;
+  const port = Number(m[3]);
+  if (port < 1024 || port > 65535) return null;
+  return { pairingId: m[1] as string, nonce: m[2] as string, port, host: (m[4] as string).toLowerCase() };
+}
 
 export interface PairingChallenge {
   pairingId: string;

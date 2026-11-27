@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { maskId } from '../../sharepoint/mask';
 import { NativeFieldSchema, type NativeSharePointListSchema, type StudioFieldLike } from '../../sharepoint/native';
-import { maskHost, normalizeGuid, parseSharePointTarget, type SharePointTarget } from '../../sharepoint/url';
+import { maskHost, parseSharePointTarget, type SharePointTarget } from '../../sharepoint/url';
 import {
   ConnectorError,
   ERROR_MESSAGES,
@@ -17,87 +17,22 @@ import {
   type SharePointSiteIdentity,
 } from '../types';
 
-/**
- * Browser Bridge connector (M4: architecture and security tests only; no extension is shipped yet).
- *
- * It speaks to a `BridgeTransport`, which the extension would implement by running SAME-ORIGIN, GET-ONLY requests
- * from the connected SharePoint tab and returning only parsed JSON. The request plan below is the complete,
- * allow-listed set of relative URLs. Documented endpoints are used where the Microsoft Learn pages confirm them;
- * the GET form of the fields collection and the RootFolder expansion are marked UNVERIFIED in
- * docs/research/sharepoint-list-discovery.md and are checked in the controlled tenant discovery (M6).
- */
-export const MAX_URL_LENGTH = 1500;
-const MAX_EXPANDS = 8;
-const FIELD_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,59}$/;
-const LIST_SELECT = 'Id,Title,ItemCount,Hidden,BaseTemplate,RootFolder/ServerRelativeUrl';
-
-const G = String.raw`guid'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'`;
-const SEL = String.raw`[A-Za-z0-9_,/]{1,1200}`;
-/** The complete allow-list of requests the bridge may issue: exact shapes, GET only, relative, no write verbs. */
-const ALLOWED_GETS: RegExp[] = [
-  new RegExp(String.raw`^/_api/web/lists\?\$select=[A-Za-z0-9_,/]{1,300}&\$expand=RootFolder&\$top=\d{1,3}$`),
-  new RegExp(String.raw`^/_api/web/lists\(${G}\)\?\$select=[A-Za-z0-9_,/]{1,300}&\$expand=RootFolder$`),
-  new RegExp(String.raw`^/_api/web/lists\(${G}\)/fields\?\$top=\d{1,4}$`),
-  new RegExp(String.raw`^/_api/web/lists\(${G}\)/items\?\$top=\d{1,2}&\$select=${SEL}(&\$expand=[A-Za-z0-9_,]{1,300})?$`),
-];
-
-export function assertReadOnlyRelativeGet(url: string): void {
-  if (typeof url !== 'string' || url.length > MAX_URL_LENGTH || !ALLOWED_GETS.some((re) => re.test(url))) {
-    throw new ConnectorError('invalid-input', 'The request is not an allowed read-only SharePoint GET.');
-  }
-}
-/**
- * Builds the ONLY value the in-tab executor may fetch: a same-origin path (never an absolute URL, never a host)
- * made of a validated site path plus an allow-listed plan path. The site path comes from the URL parser (dot
- * segments, slashes and control characters already rejected); it is checked again here.
- */
-export function toSameOriginPath(siteServerRelativeUrl: string, plan: string): string {
-  assertReadOnlyRelativeGet(plan);
-  const site = siteServerRelativeUrl === '/' ? '' : siteServerRelativeUrl.replace(/\/+$/, '');
-  const segments = site === '' ? [] : site.slice(1).split('/');
-  const ok = (site === '' || site.startsWith('/')) && !site.startsWith('//') && segments.every((s) => s !== '' && s !== '.' && s !== '..' && /^[A-Za-z0-9%._~!$'()*+,;=:@-]+$/.test(s) && !/%2e|%2f|%5c/i.test(s));
-  if (!ok) throw new ConnectorError('invalid-input', 'The site path is not valid for a same-origin request.');
-  return `${site}${plan}`;
-}
-
-export interface RestPlan {
-  lists(): string;
-  list(listId: string): string;
-  fields(listId: string): string;
-  items(listId: string, top: number, fields: StudioFieldLike[]): string;
-}
-
-export const restPlan: RestPlan = {
-  lists: () => `/_api/web/lists?$select=${LIST_SELECT}&$expand=RootFolder&$top=500`,
-  list: (id) => `/_api/web/lists(guid'${requireGuid(id)}')?$select=${LIST_SELECT}&$expand=RootFolder`,
-  fields: (id) => `/_api/web/lists(guid'${requireGuid(id)}')/fields?$top=1000`,
-  items: (id, top, fields) => {
-    const t = Math.max(1, Math.min(51, Math.floor(top)));
-    const sel: string[] = [];
-    const exp: string[] = [];
-    for (const f of fields) {
-      if (!FIELD_NAME_RE.test(f.internalName)) continue;
-      if (['person', 'multi-person', 'lookup', 'multi-lookup', 'taxonomy'].includes(f.type) && exp.length < MAX_EXPANDS && f.type !== 'taxonomy') {
-        sel.push(`${f.internalName}/Title`);
-        exp.push(f.internalName);
-      } else if (f.type !== 'attachments') sel.push(f.internalName);
-    }
-    if (sel.length === 0) throw new ConnectorError('invalid-input', 'Choose at least one field for the preview, or use schema only.');
-    return `/_api/web/lists(guid'${requireGuid(id)}')/items?$top=${t}&$select=${sel.join(',')}${exp.length ? `&$expand=${exp.join(',')}` : ''}`;
-  },
-};
-
-function requireGuid(id: string): string {
-  const g = normalizeGuid(id);
-  if (!g) throw new ConnectorError('invalid-input', 'The list identifier is not a valid GUID.');
-  return g;
-}
+import { assertReadOnlyRelativeGet, MAX_PREVIEW_ROWS, restPlan, toSameOriginPath, MAX_URL_LENGTH } from '../../bridge/allowlist';
+export { assertReadOnlyRelativeGet, restPlan, toSameOriginPath, MAX_URL_LENGTH };
+export type { RestPlan } from '../../bridge/allowlist';
 
 export interface BridgeTransport {
   /** Whether a paired SharePoint tab is connected and which host/identity it is signed in as (masked by the bridge). */
   status(): Promise<{ connected: boolean; tabHost?: string; identityMasked?: string; installed: boolean }>;
   /** Same-origin GET of an allow-listed relative URL from the connected tab. Returns parsed JSON only. */
-  get(relativeUrl: string, signal?: AbortSignal): Promise<{ status: number; json: unknown }>;
+  get(relativeUrl: string, signal?: AbortSignal, context?: BridgeGetContext): Promise<{ status: number; json: unknown }>;
+}
+
+/** What a relay needs besides the plan path: the validated site path and which expanded fields are people or lookups. */
+export interface BridgeGetContext {
+  siteServerRelativeUrl: string;
+  personFields: string[];
+  lookupFields: string[];
 }
 
 const ListRowSchema = z.object({
@@ -108,6 +43,10 @@ const ListRowSchema = z.object({
   BaseTemplate: z.number().int().optional(),
   RootFolder: z.object({ ServerRelativeUrl: z.string().max(500).optional() }).optional(),
 });
+
+function ctxOf(site: SharePointSiteIdentity): BridgeGetContext {
+  return { siteServerRelativeUrl: site.siteServerRelativeUrl, personFields: [], lookupFields: [] };
+}
 
 function unwrap(json: unknown): unknown {
   // Accept nometadata (array/object), `value` and the verbose `d.results` wrappers.
@@ -146,10 +85,10 @@ export class BridgeConnector implements SharePointDiscoveryConnector {
     return Promise.resolve(r.target);
   }
 
-  private async get(url: string, signal?: AbortSignal): Promise<unknown> {
+  private async get(url: string, signal: AbortSignal | undefined, context: BridgeGetContext): Promise<unknown> {
     if (!this.connection) throw new ConnectorError('no-connected-tab', ERROR_MESSAGES['no-connected-tab']);
     assertReadOnlyRelativeGet(url);
-    const r = await this.transport.get(url, signal);
+    const r = await this.transport.get(url, signal, context);
     if (r.status === 401 || r.status === 403) throw new ConnectorError(url.includes('/items') ? 'schema-loaded-sample-denied' : url.includes('/lists(') ? 'list-access-denied' : 'site-access-denied', ERROR_MESSAGES[url.includes('/lists(') ? 'list-access-denied' : 'site-access-denied']);
     if (r.status === 404) throw new ConnectorError('list-not-found', ERROR_MESSAGES['list-not-found']);
     if (r.status < 200 || r.status >= 300) throw new ConnectorError('unknown', ERROR_MESSAGES.unknown);
@@ -162,7 +101,7 @@ export class BridgeConnector implements SharePointDiscoveryConnector {
 
   async listLists(site: SharePointSiteIdentity): Promise<SharePointListSummary[]> {
     this.requireSite(site);
-    const rows = unwrap(await this.get(restPlan.lists()));
+    const rows = unwrap(await this.get(restPlan.lists(), undefined, ctxOf(site)));
     if (!Array.isArray(rows)) throw new ConnectorError('malformed-output', ERROR_MESSAGES['malformed-output']);
     const out: SharePointListSummary[] = [];
     for (const x of rows.slice(0, 1000)) {
@@ -174,9 +113,9 @@ export class BridgeConnector implements SharePointDiscoveryConnector {
 
   async getListSchema(target: SharePointListIdentity): Promise<NativeSharePointListSchema> {
     this.requireSite(target.site);
-    const list = ListRowSchema.safeParse(unwrap(await this.get(restPlan.list(target.listId))));
+    const list = ListRowSchema.safeParse(unwrap(await this.get(restPlan.list(target.listId), undefined, ctxOf(target.site))));
     if (!list.success) throw new ConnectorError('malformed-output', ERROR_MESSAGES['malformed-output']);
-    const rows = unwrap(await this.get(restPlan.fields(target.listId)));
+    const rows = unwrap(await this.get(restPlan.fields(target.listId), undefined, ctxOf(target.site)));
     if (!Array.isArray(rows)) throw new ConnectorError('malformed-output', ERROR_MESSAGES['malformed-output']);
     const fields = rows.flatMap((x) => {
       const r = NativeFieldSchema.safeParse(x);
@@ -189,12 +128,18 @@ export class BridgeConnector implements SharePointDiscoveryConnector {
   /** `options.fieldTypes` supplies the Studio type of each requested field so person/lookup fields are expanded. */
   async previewItems(target: SharePointListIdentity, options: PreviewOptions & { fieldTypes?: StudioFieldLike[] }): Promise<NativeSharePointPreview> {
     this.requireSite(target.site);
-    const top = Math.max(1, Math.min(50, Math.floor(options.top)));
+    const top = Math.max(1, Math.min(MAX_PREVIEW_ROWS, Math.floor(options.top)));
     const fields = options.fieldTypes ?? options.fields.map((internalName) => ({ internalName, type: 'text' as const }));
-    const rows = unwrap(await this.get(restPlan.items(target.listId, top + 1, fields), options.signal));
+    const raw = await this.get(restPlan.items(target.listId, top + 1, fields), options.signal, {
+      ...ctxOf(target.site),
+      personFields: fields.filter((f) => f.type === 'person' || f.type === 'multi-person').map((f) => f.internalName),
+      lookupFields: fields.filter((f) => f.type === 'lookup' || f.type === 'multi-lookup').map((f) => f.internalName),
+    });
+    const rows = unwrap(raw);
     if (!Array.isArray(rows)) throw new ConnectorError('malformed-output', ERROR_MESSAGES['malformed-output']);
     const items = rows.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x));
-    return { items: items.slice(0, top), partial: items.length > top };
+    const truncatedByTab = !!raw && typeof raw === 'object' && (raw as { truncated?: unknown }).truncated === true;
+    return { items: items.slice(0, top), partial: truncatedByTab || items.length > top };
   }
 
   disconnect(): Promise<void> {

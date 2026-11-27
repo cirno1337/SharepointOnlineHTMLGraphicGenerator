@@ -177,11 +177,11 @@ describe('Browser Bridge connector behavior', () => {
     await expectCode(c.listLists(site), 'no-connected-tab');
     await expectCode(c.connect({ expectIdentityMasked: 'b***@example.com' }), 'identity-mismatch');
   });
-  it('caps the preview at 50 rows and reports partial results', async () => {
+  it('caps the preview at 25 rows and reports partial results', async () => {
     const c = new BridgeConnector(mockBridge());
     await c.connect({});
     const r = await c.previewItems(target, { top: 500, fields: ['Title'] });
-    expect(r.items).toHaveLength(50);
+    expect(r.items).toHaveLength(25);
     expect(r.partial).toBe(true);
   });
 });
@@ -219,7 +219,7 @@ describe('bridge request allow-list', () => {
     expect(() => restPlan.list("x'); DROP")).toThrow(ConnectorError);
     expect(() => restPlan.items(FIXTURE_LIST_ID, 5, [{ internalName: 'Title;x', type: 'text' }])).toThrow(ConnectorError);
     expect(restPlan.items(FIXTURE_LIST_ID, 5, [{ internalName: 'Title', type: 'text' }, { internalName: 'Attachments', type: 'attachments' }])).not.toContain('Attachments');
-    expect(restPlan.items(FIXTURE_LIST_ID, 999, [{ internalName: 'Title', type: 'text' }])).toContain('$top=51');
+    expect(restPlan.items(FIXTURE_LIST_ID, 999, [{ internalName: 'Title', type: 'text' }])).toContain('$top=26');
     const many = Array.from({ length: 20 }, (_, i) => ({ internalName: `P${i}`, type: 'person' as const }));
     expect((restPlan.items(FIXTURE_LIST_ID, 5, many).match(/\/Title/g) ?? []).length).toBe(8); // lookup expansion capped
   });

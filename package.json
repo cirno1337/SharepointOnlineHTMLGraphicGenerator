@@ -16,6 +16,10 @@
     "fixtures": "tsx scripts/make-fixtures.ts",
     "runtime": "tsx scripts/make-runtime.ts",
     "companion": "tsx companion/main.ts",
+    "bridge:typecheck": "tsc --noEmit -p browser-bridge-extension/tsconfig.json",
+    "bridge:lint": "eslint browser-bridge-extension src/core/bridge src/core/connectors/bridge companion tests/bridge-*.test.ts",
+    "bridge:test": "vitest run tests/bridge-",
+    "bridge:build": "vite build --config browser-bridge-extension/vite.config.ts",
     "schemas": "tsx scripts/make-schemas.ts",
     "validate-result": "tsx scripts/validate-result.ts"
   },

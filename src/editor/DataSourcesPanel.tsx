@@ -1,8 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { parseBridgeCode } from '../core/bridge/protocol';
+import { BridgeConnector } from '../core/connectors/bridge/connector';
+import { RelayTransport, type RelaySessionStatus } from '../core/connectors/bridge/relayClient';
 import { CompanionCliRunner, parsePairingCode } from '../core/connectors/cli/companionClient';
 import { M365CliConnector } from '../core/connectors/cli/connector';
 import { SchemaImportConnector } from '../core/connectors/schemaImport';
-import { ConnectorError, ERROR_MESSAGES, type ConnectionIdentity, type SharePointListSummary } from '../core/connectors/types';
+import { ConnectorError, ERROR_MESSAGES, type ConnectionIdentity, type ConnectorKind, type SharePointDiscoveryConnector, type SharePointListSummary } from '../core/connectors/types';
 import { DiagnosticsLog, formatDiagnostics, newCorrelationId, type DiagnosticOperation } from '../core/data/diagnostics';
 import { createSchemaFile, dataSourceFromSchemaFile, serializeSchemaFile } from '../core/data/schemaFile';
 import { allowedDisplayTypes, createDataSource, includedFields, updateFieldSetting } from '../core/data/source';
@@ -55,7 +58,13 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
   const [session, setSession] = useState<Session | null>(null);
   const [busy, setBusy] = useState(false);
   const [diagTick, setDiagTick] = useState(0);
-  const connector = useRef<M365CliConnector | null>(null);
+  const connector = useRef<SharePointDiscoveryConnector | null>(null);
+  const activeKind = useRef<ConnectorKind>('m365-cli');
+  const relay = useRef<RelayTransport | null>(null);
+  const [method, setMethod] = useState<'edge' | 'cli'>('edge');
+  const [edge, setEdge] = useState<RelaySessionStatus | null>(null);
+  const [nowMs, setNowMs] = useState(0);
+  const [confirmPreview, setConfirmPreview] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const [log] = useState(() => new DiagnosticsLog());
   const [connected, setConnected] = useState(false);
@@ -71,7 +80,7 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
   const newId = () => `ds-${Math.random().toString(36).slice(2, 8)}`;
 
   /** Times an operation and records a sanitized event (operation, connector, duration, outcome, counts only). */
-  async function timed<T>(operation: DiagnosticOperation, connectorKind: 'm365-cli' | 'schema-import', extra: { host?: string; listId?: string }, fn: () => Promise<T>, counts?: (r: T) => { fieldCount?: number; rowCount?: number }): Promise<T> {
+  async function timed<T>(operation: DiagnosticOperation, connectorKind: ConnectorKind, extra: { host?: string; listId?: string }, fn: () => Promise<T>, counts?: (r: T) => { fieldCount?: number; rowCount?: number }): Promise<T> {
     const t0 = performance.now();
     const correlationId = newCorrelationId();
     try {
@@ -127,14 +136,13 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
         return;
       }
       connector.current = c;
+      activeKind.current = 'm365-cli';
       setCode(''); // the runner keeps the secret in memory; it no longer needs to stay on screen
       setConnected(true);
       setIdentity(conn.identity);
       const site = { tenantHost: target.tenantHost, siteServerRelativeUrl: target.siteServerRelativeUrl };
       const found = await timed('list-lists', 'm365-cli', { host: target.tenantHost }, () => c.listLists(site), (r) => ({ rowCount: r.length }));
-      setLists(found);
-      const guess = found.find((l) => l.title.toLowerCase() === (target.listTitleCandidate ?? '').toLowerCase() || (target.listServerRelativeUrl && l.serverRelativeUrl?.toLowerCase() === decodeURIComponent(target.listServerRelativeUrl).toLowerCase()));
-      setListId(guess?.id ?? found.find((l) => !l.hidden)?.id ?? '');
+      selectLists(found, target);
       setMessage({ kind: 'ok', text: `Connected using CLI for Microsoft 365 as ${conn.identity.displayNameMasked ?? 'an unknown identity'}. Read-only.` });
     } catch (e) {
       setIdentity(null);
@@ -146,6 +154,80 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
     }
   }
 
+  function selectLists(found: SharePointListSummary[], t: SharePointTarget) {
+    setLists(found);
+    const guess = found.find((l) => l.title.toLowerCase() === (t.listTitleCandidate ?? '').toLowerCase() || (t.listServerRelativeUrl && l.serverRelativeUrl?.toLowerCase() === decodeURIComponent(t.listServerRelativeUrl).toLowerCase()));
+    setListId(guess?.id ?? found.find((l) => !l.hidden)?.id ?? '');
+  }
+
+  /** Edge session step 1: pair Studio with the companion (the first signed request). The extension pairs itself separately. */
+  async function pairEdge() {
+    const p = parseBridgeCode(code);
+    if (!target) {
+      setMessage({ kind: 'error', text: 'Paste a SharePoint site or list URL first.' });
+      return;
+    }
+    if (!p) {
+      setMessage({ kind: 'error', text: 'Enter the pairing code the companion printed (it includes the port and the SharePoint host).' });
+      return;
+    }
+    if (p.host !== target.tenantHost.toLowerCase()) {
+      setMessage({ kind: 'error', text: 'The pairing code was created for a different SharePoint site than the URL above.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const transport = new RelayTransport({ code: p, origin: window.location.origin });
+      const status = await timed('connect', 'browser-bridge', { host: target.tenantHost }, () => transport.sessionStatus());
+      relay.current = transport;
+      connector.current = new BridgeConnector(transport);
+      activeKind.current = 'browser-bridge';
+      setCode(''); // the transport keeps the secret in memory; it no longer needs to stay on screen
+      setNowMs(Date.now());
+      setEdge(status);
+      setConnected(false);
+      setIdentity(null);
+      setLists([]);
+      setMessage({ kind: 'ok', text: status.extensionConnected ? 'The extension is connected. Load the list names next.' : 'Paired with the companion. Now open the SharePoint tab, click the extension and enter the same pairing code.' });
+    } catch (e) {
+      setMessage({ kind: 'error', text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Edge session step 2 (after the extension connected): read the list names of the site. */
+  async function loadEdgeLists() {
+    const c = connector.current;
+    if (!c || !target || activeKind.current !== 'browser-bridge') return;
+    setBusy(true);
+    try {
+      const conn = await timed('connect', 'browser-bridge', { host: target.tenantHost }, () => c.connect({}));
+      setIdentity(conn.identity);
+      setConnected(true);
+      const site = { tenantHost: target.tenantHost, siteServerRelativeUrl: target.siteServerRelativeUrl };
+      const found = await timed('list-lists', 'browser-bridge', { host: target.tenantHost }, () => c.listLists(site), (r) => ({ rowCount: r.length }));
+      selectLists(found, target);
+      setMessage({ kind: 'ok', text: `Connected through Edge (${found.length} lists found). Read-only.` });
+    } catch (e) {
+      setConnected(false);
+      setMessage({ kind: 'error', text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disconnectEdge() {
+    await relay.current?.disconnect();
+    relay.current = null;
+    connector.current = null;
+    setEdge(null);
+    setConnected(false);
+    setIdentity(null);
+    setLists([]);
+    setSession(null);
+    setMessage({ kind: 'ok', text: 'Disconnected. The companion ended the session and the extension no longer reads from the tab.' });
+  }
   /** Reads the schema only. Items are never read here: use "Read sample rows" after reviewing the fields. */
   async function loadSchema() {
     const c = connector.current;
@@ -154,13 +236,15 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
     setBusy(true);
     try {
       const site = { tenantHost: target.tenantHost, siteServerRelativeUrl: target.siteServerRelativeUrl };
-      const native = await timed('get-schema', 'm365-cli', { host: target.tenantHost, listId }, () => c.getListSchema({ site, listId }), (r) => ({ fieldCount: r.fields.length }));
-      const schema = normalizeListSchema(native, { connectionAlias: 'm365 cli' });
-      const ds = createDataSource({ id: newId(), schema, connector: 'm365-cli', profileAlias: 'm365 cli', siteAlias: maskHost(target.tenantHost) + target.siteServerRelativeUrl, listTitle: summary?.title ?? native.list.Title, ...(summary?.serverRelativeUrl ? { listServerRelativeUrl: summary.serverRelativeUrl } : {}), listId });
+      const native = await timed('get-schema', activeKind.current, { host: target.tenantHost, listId }, () => c.getListSchema({ site, listId }), (r) => ({ fieldCount: r.fields.length }));
+      const alias = activeKind.current === 'browser-bridge' ? 'edge session' : 'm365 cli';
+      const schema = normalizeListSchema(native, { connectionAlias: alias });
+      const ds = createDataSource({ id: newId(), schema, connector: activeKind.current, profileAlias: alias, siteAlias: maskHost(target.tenantHost) + target.siteServerRelativeUrl, listTitle: summary?.title ?? native.list.Title, ...(summary?.serverRelativeUrl ? { listServerRelativeUrl: summary.serverRelativeUrl } : {}), listId });
       save([...dataSources, ds]);
       setSelectedId(ds.id);
       setSession({ sourceId: ds.id, site, listId });
-      setMessage({ kind: 'ok', text: `Loaded the schema of "${ds.displayName}" (${schema.fields.length} columns), schema only: no rows were read.` });
+      const hiddenOrSystem = schema.fields.filter((f) => f.system || f.hidden).length;
+      setMessage({ kind: 'ok', text: `Loaded the schema of "${ds.displayName}": ${schema.fields.length} fields discovered, ${schema.fields.length - hiddenOrSystem} visible, ${hiddenOrSystem} hidden/system. Schema only: no rows were read.` });
     } catch (e) {
       setMessage({ kind: 'error', text: errorText(e) });
     } finally {
@@ -179,7 +263,7 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
     setBusy(true);
     abort.current = new AbortController();
     try {
-      const prev = await timed('preview', 'm365-cli', { host: session.site.tenantHost, listId: session.listId }, () => c.previewItems({ site: session.site, listId: session.listId }, { top: rows, fields: inc, signal: (abort.current as AbortController).signal }), (r) => ({ rowCount: r.items.length, fieldCount: inc.length }));
+      const prev = await timed('preview', activeKind.current, { host: session.site.tenantHost, listId: session.listId }, () => c.previewItems({ site: session.site, listId: session.listId }, { top: rows, fields: inc, signal: (abort.current as AbortController).signal, fieldTypes: d.schema.fields.filter((f) => inc.includes(f.internalName)) }), (r) => ({ rowCount: r.items.length, fieldCount: inc.length }));
       const n = normalizeItems(prev.items, d.schema, inc, rows);
       setSamples((s) => ({ ...s, [d.id]: { rows: n.records, partial: prev.partial, at: new Date().toISOString() } }));
       setMessage({ kind: 'ok', text: `Read ${n.records.length} sample rows into memory only${prev.partial ? ' (more rows exist)' : ''}.` });
@@ -197,6 +281,29 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
 
   const suggestions = selected ? suggest(selected.schema, includedFields(selected, showSystem), samples[selected.id]?.rows) : [];
   const canRead = !!selected && !!session && session.sourceId === selected.id && connected;
+  const edgeActive = edge !== null && edge.ended === null;
+
+  // Edge session: poll the companion's (signed) status every 3 s while paired so the countdown, the extension state and
+  // the session end are shown. A failure ends the display; nothing retries on its own beyond this fixed poll.
+  useEffect(() => {
+    if (!edgeActive) return;
+    const id = window.setInterval(() => {
+      const r = relay.current;
+      if (!r) return;
+      r.sessionStatus().then(
+        (s) => {
+          setNowMs(Date.now());
+          setEdge(s);
+        },
+        (e: unknown) => {
+          setEdge(null);
+          setConnected(false);
+          setMessage({ kind: 'error', text: errorText(e) });
+        },
+      );
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [edgeActive]);
 
   return (
     <section aria-labelledby="data-h" className="panel" data-testid="data-panel">
@@ -265,7 +372,54 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
           <input type="file" accept="application/json,.json" data-testid="import-schema" onChange={(e) => void importSchemaFile(e.target.files?.[0])} />
         </label>
 
-        <h3>CLI for Microsoft 365 (local companion)</h3>
+        <h3>Connection method</h3>
+        <label className="field">
+          Method
+          <select aria-label="Connection method" value={method} onChange={(e) => setMethod(e.target.value === 'cli' ? 'cli' : 'edge')}>
+            <option value="edge">Edge session (Browser Bridge extension)</option>
+            <option value="cli">CLI for Microsoft 365 (local companion)</option>
+          </select>
+        </label>
+
+        {method === 'edge' && (
+          <>
+            <h3>Edge session (Browser Bridge)</h3>
+            <p className="muted">
+              Uses the SharePoint tab you are already signed in to, read-only, through the development extension. Start the companion yourself: <code>npm run companion -- --host {target?.tenantHost ?? 'tenant.sharepoint.com'} --origin {window.location.origin}</code>, paste its pairing code here, then click the extension on the SharePoint tab and enter the same code there. Studio never reads cookies or tokens.
+            </p>
+            <label className="field">
+              Pairing code (valid 2 minutes)
+              <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} aria-label="Edge pairing code" />
+            </label>
+            <div className="row wrap">
+              <button type="button" onClick={() => void pairEdge()} disabled={busy}>
+                Pair with companion
+              </button>
+              <button type="button" onClick={() => void loadEdgeLists()} disabled={busy || !edge?.extensionConnected || connected}>
+                Load lists
+              </button>
+              <button type="button" onClick={() => void disconnectEdge()} disabled={!edge}>
+                Disconnect
+              </button>
+            </div>
+            {edge && (
+              <p data-testid="edge-status" role="status">
+                {edge.extensionConnected ? (
+                  <>
+                    Connected through Edge: <strong>{maskHost(edge.host)}</strong>. Session ends at {new Date(Math.min(edge.idleExpiresAt ?? Infinity, edge.maxExpiresAt ?? Infinity)).toLocaleTimeString()} unless you disconnect sooner (idle timeout 30 minutes, 2 hours maximum).
+                  </>
+                ) : (
+                  <>
+                    Waiting for the extension on <strong>{maskHost(edge.host)}</strong>. Pairing window: {Math.max(0, Math.round((edge.pairingExpiresAt - nowMs) / 1000))} s left.
+                  </>
+                )}
+              </p>
+            )}
+          </>
+        )}
+
+        {method === 'cli' && (
+          <>        <h3>CLI for Microsoft 365 (local companion)</h3>
         <p className="muted">
           Start the companion yourself: <code>npm run companion -- --host {target?.tenantHost ?? 'tenant.sharepoint.com'}</code>. Sign in to the CLI yourself (<code>m365 login</code>). Studio never signs in for you and never reads the CLI&rsquo;s token cache.
         </p>
@@ -286,6 +440,8 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
           <p data-testid="identity">
             Connected using: CLI for Microsoft 365 as <strong>{identity.displayNameMasked}</strong>
           </p>
+        )}
+          </>
         )}
         {lists.length > 0 && (
           <>
@@ -308,11 +464,6 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
           </>
         )}
 
-        <h3>Edge SharePoint tab (Browser Bridge)</h3>
-        <p className="muted">Not available in this build. The bridge&rsquo;s architecture and security tests exist; the extension itself is not shipped until its permissions are audited.</p>
-        <button type="button" disabled>
-          Connect current SharePoint tab
-        </button>
       </fieldset>
 
       {selected && (
@@ -389,9 +540,30 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
                 Rows to read (maximum {MAX_PREVIEW_ROWS})
                 <input value={rows} inputMode="numeric" onChange={(e) => setRows(Math.max(1, Math.min(MAX_PREVIEW_ROWS, Number(e.target.value) || DEFAULT_PREVIEW_ROWS)))} />
               </label>
-              <button type="button" onClick={() => void readSamples(selected)} disabled={busy}>
+              <button type="button" onClick={() => setConfirmPreview(selected.id)} disabled={busy}>
                 Read {rows} sample rows
               </button>
+              {confirmPreview === selected.id && (
+                <div role="group" aria-label="Confirm sample preview" className="banner" data-testid="preview-confirm">
+                  <p>
+                    Studio will ask the connected {activeKind.current === 'browser-bridge' ? 'SharePoint tab' : 'CLI session'} to read up to <strong>{rows}</strong> records. Columns: <strong>{includedFields(selected).filter((n) => SAFE_NAME.test(n)).map((n) => selected.schema.fields.find((f) => f.internalName === n)?.displayName ?? n).join(', ') || '(none)'}</strong>. People and lookups are reduced to display names. Rows stay in this page&rsquo;s memory only: they are not saved, not written to a schema file and never exported.
+                  </p>
+                  <div className="row">
+                    <button type="button" onClick={() => setConfirmPreview(null)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmPreview(null);
+                        void readSamples(selected);
+                      }}
+                    >
+                      Read preview
+                    </button>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <p className="muted">Schema only. Reading sample rows needs a live connection to this list; schema files never contain rows.</p>
