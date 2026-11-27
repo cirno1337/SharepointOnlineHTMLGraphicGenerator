@@ -64,6 +64,7 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
   const [method, setMethod] = useState<'edge' | 'cli'>('edge');
   const [edge, setEdge] = useState<RelaySessionStatus | null>(null);
   const [nowMs, setNowMs] = useState(0);
+  const messageRef = useRef<HTMLParagraphElement | null>(null);
   const [confirmPreview, setConfirmPreview] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const [log] = useState(() => new DiagnosticsLog());
@@ -283,6 +284,11 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
   const canRead = !!selected && !!session && session.sourceId === selected.id && connected;
   const edgeActive = edge !== null && edge.ended === null;
 
+  // The result of the last action is shown at the top of this long panel: bring it into view so a refusal is never missed.
+  useEffect(() => {
+    if (message) messageRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [message]);
+
   // Edge session: poll the companion's (signed) status every 3 s while paired so the countdown, the extension state and
   // the session end are shown. A failure ends the display; nothing retries on its own beyond this fixed poll.
   useEffect(() => {
@@ -313,7 +319,7 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
       </p>
 
       {message && (
-        <p className={message.kind === 'error' ? 'error' : 'banner ok'} role={message.kind === 'error' ? 'alert' : 'status'} data-testid="data-message">
+        <p ref={messageRef} className={message.kind === 'error' ? 'error' : 'banner ok'} role={message.kind === 'error' ? 'alert' : 'status'} data-testid="data-message">
           {message.text}
         </p>
       )}
