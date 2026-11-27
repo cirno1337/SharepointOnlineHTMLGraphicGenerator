@@ -22,4 +22,4 @@ All connectors implement `SharePointDiscoveryConnector` (`src/core/connectors/ty
 ## Browser Bridge design (not shipped)
 - Request plan (`restPlan`) is a closed set of four exact GET shapes; `assertReadOnlyRelativeGet` rejects everything else (writes, `$batch`, `contextinfo`, role/sharing endpoints, traversal, absolute URLs).
 - Pairing: Studio creates `{pairingId, nonce, expiresAt<=2 min, host, origin, allowedOperations}`; the bridge shows the host, the candidate list, the operations and the localhost destination; the user confirms; each request is signed as above. Nothing is persisted.
-- Permission draft: `docs/connectors/browser-bridge-manifest.draft.json` (tested): `activeTab`, `scripting`, loopback host permission, optional SharePoint host permission; no cookies, webRequest, history, downloads, storage, tabs, nativeMessaging, no content scripts.
+- Manifest: `browser-bridge-extension/public/manifest.json` (pinned by `tests/bridge-manifest.test.ts`): `activeTab`, `scripting`, loopback host permission only. See `docs/connectors/browser-bridge.md`.

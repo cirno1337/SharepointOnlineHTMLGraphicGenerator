@@ -17,7 +17,7 @@ Date: 2026-11-27. Scope: M0 to M2 (complete), M3 slice, M4 architecture, Data Ex
 | F8 | MEDIUM (fixed) | The pairing code stayed in the input field after use; an identity change inside one session was silent. | The field is cleared after a successful connection; a changed masked identity needs a confirmation. |
 | F9 | MEDIUM (fixed) | Dates carried no time-zone caveat. | `date-timezone` warning on date columns (UTC as returned; the site time zone is not applied). |
 | F10 | MEDIUM (fixed) | No sanitized diagnostics existed. | `DiagnosticsLog` (typed events with no free-text fields), preview and copy button, scrubber, tests. |
-| F11 | LOW (open) | Companion sessions last until the companion exits (30 idle minutes) with no absolute lifetime. | Consider a maximum session age. |
+| F11 | LOW (resolved in M4) | Companion sessions had no absolute lifetime. | Idle 30 min, absolute 2 h, explicit Disconnect, 410 afterwards (D-029, tests). |
 | F12 | LOW (open) | Masked identities can collide (`a***@x.com`). | Acceptable for the confirmation prompt; do not use as proof of identity. |
 | F13 | LOW (open) | `toLowerCase` comparisons and `<` string ordering are not locale-aware. | Documented in the transform module. |
 

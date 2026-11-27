@@ -1,0 +1,67 @@
+# Browser Bridge security audit (M4)
+
+Date: 2026-11-27. Scope: the unpacked development extension `browser-bridge-extension/`, the companion bridge routes, the broker, the Studio relay and the Data Sources "Edge session" workflow. Method: implementation, then a separate attacker-style pass (malicious localhost page, DNS rebinding, lookalike host, hostile titles/names/cells, second Studio page, replay, stolen code, port scanning, fake companion, restarts, navigation after grant, tenant switch, redirects, HTML/script in responses, oversize, prototype keys). **No tenant request was made. The extension was not installed in any browser.**
+
+## Verdict
+**`READY_FOR_CONTROLLED_EXTENSION_INSTALL`**, conditional on the user approving the exact manifest below. No `BLOCKED_SECURITY` finding is open. Not proven until the manual install test: items marked UNVERIFIED_IN_BROWSER.
+
+## 1. Exact `manifest.json` (as built into `dist/`)
+```json
+{
+  "manifest_version": 3,
+  "name": "SharePoint HTML Studio Bridge (development build)",
+  "version": "0.1.0",
+  "description": "Design-time helper for SharePoint HTML Studio. After you click it on a SharePoint tab and enter a pairing code, Studio can read the list names, column definitions and (only after you confirm) up to 25 sample rows from that tab.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": { "default_title": "SharePoint HTML Studio Bridge", "default_popup": "popup.html" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src http://127.0.0.1:*" }
+}
+```
+The test `tests/bridge-manifest.test.ts` pins the key set, every value above and the absence of everything else.
+
+## 2. Permission classification
+| Item | Class | Why |
+|---|---|---|
+| `activeTab` | **REQUIRED** | Temporary access to the one tab the user clicked the extension on; no standing site access. |
+| `scripting` | **REQUIRED** | `chrome.scripting.executeScript` of the single reader function, only after the user connected. |
+| `host_permissions: http://127.0.0.1/*` | **REQUIRED** | The extension is the only party that talks to the companion; credentials omitted. Not a SharePoint host. |
+| Optional SharePoint host permission (draft) | **REMOVED** | `activeTab` is expected to suffice; it was dropped from the draft, no standing `*.sharepoint.com` access exists. If a manual test shows `activeTab` is insufficient the work STOPS and the narrowest alternative is proposed (an optional, user-granted host permission for the one tenant host), never a broad one. |
+| `cookies`, `webRequest`, `webRequestBlocking`, `declarativeNetRequest`, `storage`, `tabs`, `identity`, `management`, `bookmarks`, `history`, `downloads`, `nativeMessaging`, `<all_urls>`, `*.sharepoint.com` | **absent** (tested) | |
+
+## 3. Other manifest surfaces
+Service worker permissions: only the two permissions above (it holds no extra). CSP: `script-src 'self'; object-src 'none'; base-uri 'none'; connect-src http://127.0.0.1:*`. `web_accessible_resources`: none. `content_scripts`: none (injection only by `executeScript` on demand). `externally_connectable`: none. `commands`, `options_page`, `omnibox`, `devtools_page`, `side_panel`, `incognito` overrides: none. Storage usage: **none** (no `storage` permission; no `localStorage`/`sessionStorage`/IndexedDB/cookie access in extension code, scanned by test); all state is in the service worker's memory. Popup: no inline script or handler, text-only rendering (`textContent`), no remote resource.
+
+## 4. Injected function and channel
+Source: `browser-bridge-extension/src/injected.ts` (`readerMain`). One `fetch(path, { method: 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', headers: { Accept: 'application/json;odata=nometadata' } })` with a path validated by the shared allow-list in the service worker; runs in the ISOLATED world; self-contained (tested by running its source in an empty sandbox, and the built `dist` copy as well). It cannot choose method, URL, headers, body or code.
+Loopback: extension service worker `fetch` POST to `http://127.0.0.1:<port>/v1/bridge/*` with `credentials: 'omit'`; Studio does the same from its own origin.
+
+## 5. Data flow
+- **Leaves the tab:** minimized JSON only (lists: title/id/count/hidden/template/root path; fields: normalization properties; items: requested columns, at most 25 rows, people as display name, lookups as display text and a has-id flag). No cookie, token, header, HTML, e-mail, login name, column-formatting JSON, attachment.
+- **Enters Studio:** the same minimized, schema-validated JSON (validated in the tab, again by the companion, again by Studio).
+- **Persisted:** schema and the user's field choices in the project (as before); sample rows nowhere (memory only); no pairing code, nonce, host or session anywhere; diagnostics carry operation/connector/duration/outcome/counts only.
+
+## 6. Findings
+| ID | Sev | Finding | Status |
+|---|---|---|---|
+| H1 | HIGH (fixed) | Two overlapping Studio requests could arrive out of order and the second was rejected as a replay. | `RelayTransport` serializes sign-and-send; test. |
+| H2 | HIGH (fixed) | Studio's status was an unsigned GET, so the first signed request happened only at the first job and the 2 minute pairing window could pass before it. | Status is a signed request; it establishes the pairing; tests with a fake clock. |
+| H3 | MEDIUM (fixed) | The job schema ignored unknown properties (a `method` or `headers` field would have been silently dropped, not refused). | `.strict()`; test with injected `method`/`headers`/`body`. |
+| H4 | MEDIUM (fixed) | A taxonomy column was selected as a raw object. | Taxonomy is no longer selected; any non-person/lookup object becomes empty in the tab. |
+| H5 | MEDIUM (fixed) | The fields collection was requested with `$top=1000` and rows with `$top=51`; M4 limits are 500 and 26 (25 transferred). | New limits, tests updated; a list with more than 500 fields is truncated (reported through the field count). |
+| H6 | MEDIUM (fixed) | A session had no absolute end (F11). | Idle 30 min, absolute 2 h, Disconnect, 410 afterwards, companion exits; tests. |
+| M1 | LOW (accepted) | Another installed extension can send requests to the companion; before pinning it can cost the companion a signature check each. | It cannot sign without the nonce; the first valid signer pins the origin. |
+| M2 | LOW (accepted) | The shared nonce is valid for the whole session. | A same-user local process is out of scope (it can drive the browser anyway); mitigations: loopback, 2 hours, Disconnect. |
+| M3 | LOW (accepted) | Studio's 3 s status poll counts as activity, so an open Studio page keeps the idle timer alive. | By design; the 2 h absolute limit still ends it; a closed page lets idle expire. |
+| U1 | UNVERIFIED_IN_BROWSER | `http://127.0.0.1/*` is expected to cover any port; a CORS fallback (exact extension origin echoed, preflight answered) exists in case it does not. | Check in the controlled install. |
+| U2 | UNVERIFIED_IN_BROWSER | The MV3 service worker may be suspended during a long poll; the session would then end and the user reconnects (no data loss, nothing persisted). | Check in the controlled install. |
+| U3 | UNVERIFIED_IN_BROWSER | `tab.url` availability and the `activeTab` grant lifetime when the popup closes (design assumes the grant persists for the tab until cross-origin navigation). If it does not, STOP: propose an optional host permission for the one tenant host. | Check in the controlled install. |
+| U4 | UNVERIFIED_IN_TENANT | Item shapes for URL, image, location, taxonomy, multi-value, date-only (still unobserved) and error bodies; the prototype transfers none of the object-valued types except people and lookups. | Unchanged from M6-B. |
+
+## 7. Reviewed and sound (with tests)
+Exact manifest; no write verb, digest, `contextinfo`, Graph, sharing, permission or identity endpoint anywhere in bridge code (static scan, source comments stripped); one request policy (a test fails if a second definition of the allow-list appears); GET-only injected reader; job strictness; origin pinning and signed answers (a fake companion cannot feed the extension); expiry, replay, operation, host and payload binding; size caps at every layer; no retry loops; hostile list content inert; exported HTML free of any bridge, extension, loopback or discovery vocabulary and byte-identical with or without data sources.
+
+## 8. Developer install (only after approval of the manifest above)
+Edge -> `edge://extensions` -> **Developer mode** -> **Load unpacked** -> `browser-bridge-extension/dist` (after `npm run bridge:build`). Then the manual test in `docs/testing/browser-bridge-test.md`.

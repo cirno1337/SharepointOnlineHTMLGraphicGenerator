@@ -38,3 +38,5 @@ npm run build
 - Exported HTML must never contain or import connector, bridge, companion or discovery code or data (`tests/data-boundary.test.ts` enforces it).
 - CLI access only through the typed `CliOperation` allow-list; no free-form commands; no `m365 request`, login, logout or write commands.
 - Do not generalize the Excel LiveData contract to SharePoint Lists; list LiveData stays disabled until observed with approval.
+
+- The Browser Bridge extension (`browser-bridge-extension/`) is a development build: never install, load or publish it on the user's behalf; its manifest is pinned by `tests/bridge-manifest.test.ts` and must not gain permissions, host permissions, content scripts, storage or `externally_connectable` without a new audit. The only request policy is `src/core/bridge/allowlist.ts`. M6-A (real CLI) stays `BLOCKED_BY_CLI_AUTH_SETUP`.

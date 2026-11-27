@@ -15,3 +15,6 @@ Not allowed without separate approval: creating a list, changing columns, adding
 
 ## M6 status (2026-11-27)
 M6-A (real CLI): **BLOCKED_BY_CLI_AUTH_SETUP** (details in `docs/connectors/m365-cli.md`). M6-B (read-only REST from the authenticated browser session): done against one three-item test list; fields-collection GET shape, real property names, item shapes and the person/lookup/date behaviors listed in `docs/research/sharepoint-list-discovery.md` are verified; Currency, MultiChoice, UserMulti, LookupMulti, URL, Image, Location, Taxonomy, date-only columns, non-null lookups and numbers, paging and error bodies remain UNVERIFIED_IN_TENANT. Tests: `tests/data-rest-shapes.test.ts` (synthetic shape-faithful fixtures). M3 stays `BLOCKED_BY_CLI_AUTH_SETUP`; the four bridge request shapes are verified for reads (M4 request plan: feasible; extension not started).
+
+## M4
+Browser Bridge tests are described in `docs/testing/browser-bridge-test.md` (`tests/bridge-*.test.ts`, `e2e/bridge.spec.ts`).

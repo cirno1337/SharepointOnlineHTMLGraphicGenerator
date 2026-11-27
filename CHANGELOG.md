@@ -62,3 +62,14 @@
 
 ### 0.4.0 addendum: M6-B (2026-11-27)
 - Verified the Browser Bridge read-only REST plan against a real three-item test list (fields collection GET, property names, item shapes). Corrections: calculated OutputType, number decimals/percentage from the schema XML, SharePoint-maintained base columns, tolerant SchemaXml, same-origin path builder. M6-A (real CLI) is BLOCKED_BY_CLI_AUTH_SETUP.
+
+## Unreleased: M4 Browser Bridge prototype (development extension)
+### Added
+- `browser-bridge-extension/` (MV3, unpacked, build `npm run bridge:build`): popup, service worker, one injected same-origin GET reader with in-tab minimization.
+- Companion bridge routes (`/v1/bridge/*`), broker, session lifetime (idle 30 min, 2 h, Disconnect), signed answers to the extension.
+- Studio "Edge session" connection method, signed status with countdown, explicit preview confirmation, schema counts after loading.
+- `bridge:typecheck|lint|test|build` scripts; 51 new unit tests, 3 new e2e tests.
+### Changed
+- One shared request policy (`src/core/bridge/allowlist.ts`); limits: 500 fields, 26 requested / 25 transferred rows. The draft manifest was retired in favor of the real one.
+### Not done
+- The extension was not installed and no tenant request was made.
