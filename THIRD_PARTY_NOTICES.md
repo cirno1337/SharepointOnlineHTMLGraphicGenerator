@@ -1,0 +1,8 @@
+# Third-party notices
+
+Studio's runtime dependencies are `exceljs`, `react`, `react-dom` and `zod`, plus build and test tooling (Vite, Vitest, Playwright, TypeScript, ESLint, tsx, jsdom). Their licenses are in `node_modules/<package>/LICENSE`; run `npm ls` for the exact versions.
+
+## Not bundled
+- **CLI for Microsoft 365** (`@pnp/cli-microsoft365`, binary `m365`), MIT license, https://github.com/pnp/cli-microsoft365. Studio's optional discovery connector calls a CLI **installed and signed in by the user**. Studio does not bundle, redistribute or modify it and adds no dependency on it. If it were ever redistributed, its license notice and its own dependencies' licenses would have to be reviewed first.
+- No browser extension is shipped. The Browser Bridge manifest in `docs/connectors/` is a draft.
+- Microsoft documentation is cited by URL in `docs/research/` and is not copied.

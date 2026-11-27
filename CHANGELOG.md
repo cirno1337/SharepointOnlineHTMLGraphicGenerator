@@ -49,3 +49,13 @@
 
 ### 0.3.0 addendum: LD-07 (2026-11-27)
 - Docs only: permission isolation validated in one tenant with a non-admin TEST_VIEWER (page yes/workbook no gave `access-denied` and labelled fallbacks; adding workbook Read gave live 23 and 46). Restoration recorded as partially restored (SharePoint-managed residue, no content access).
+
+## 0.4.0 - Unreleased (SharePoint data foundation, design time)
+### Added
+- Provider-neutral data model, SharePoint list schema normalisation (explicit native to Studio type mapping, system-field policy), defensive SharePoint URL parser, type-aware transforms (filter, sort, aggregate, group), deterministic suggestions, `.sphs-schema.json` import/export, sanitized diagnostics.
+- Data Sources panel: parse a pasted URL, schema import (offline), CLI for Microsoft 365 connection through a local companion (`npm run companion`), schema grid with include and display-type overrides, optional memory-only sample rows (25, max 50), suggestions with accept/reject, masked identity, connector-switch confirmation.
+- Local companion (`companion/`), typed CLI operation layer, Browser Bridge protocol, request allow-list, mock transport and a tested extension permission draft (no extension shipped).
+- `page.dataSources` in projects (default empty; existing projects load unchanged).
+- Docs: architecture, connectors, discovery threat model, research references, test plan and audit.
+### Not done
+- Real-CLI run, Browser Bridge extension, controlled tenant discovery (M6), SharePoint List LiveData (research only; provider disabled).

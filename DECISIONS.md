@@ -67,3 +67,18 @@ Live Excel uses semantic selectors over the observed trimmed CSV grid. Workbook 
 The first selector is `label-adjacent`: find exactly one row whose cell in `matchColumn` equals the configured label (exact match, NFC-normalised, optional trim, optional `toLowerCase`) and return the cell `valueOffset` columns away in that row. No match, several matches, a missing or empty adjacent value are distinct errors; the first of several matches is never returned. Classification: a design DERIVED from one TENANT_OBSERVED_ONCE observation (LD-09). It is not Microsoft-documented, not guaranteed SharePoint behavior and not equivalent to Excel coordinates. Experimental, feature-flagged, labelled in the UI, validation and report.
 Old projects with a cell address load as `deprecated-cell`, are reported, stay blocked from export and are never converted; the author chooses and configures `label-adjacent` manually. No schema version bump (the migration happens in `parseProject`).
 Reports carry the label length only, never the label text. Not done on purpose: ranges, fuzzy/regex matching, named ranges, tables, a fallback to "first value", coordinate reconstruction.
+
+## D-022 Design-time data foundation, separate from export (2026-11-27)
+Studio gets a provider-neutral data model (`StudioField`, `StudioDataSetSchema`, `DataSource`) fed by read-only discovery connectors. Design time and export are separate: exported HTML never calls SharePoint, Graph or any API, contains no connector code or data, and is byte-identical with or without data sources (tested). Microsoft blocks arbitrary outbound calls from HTML Pages; design-time connectivity is never a reason for runtime calls.
+
+## D-023 Delegated, read-only discovery; no credential handling (2026-11-27)
+Every connector uses only the signed-in user's own access. Studio never reads cookies, storage, headers or token caches, never signs in, never asks for a secret, never uses application-only access and never changes SharePoint. Identity is shown masked and never stored. A connector switch with a different or unknown identity needs confirmation.
+
+## D-024 CLI for Microsoft 365 through a local companion with a typed allow-list (2026-11-27)
+The CLI is reached only through a loopback companion with HMAC-signed requests (pairing id, nonce, monotonic ids, expiry, origin, host binding) and a closed operation union; no free-form command, no login/logout/request/write. The CLI is not bundled (MIT, user-installed). Windows shim handling is guarded by a metacharacter-free argument pattern. Real-CLI verification is outstanding (M6).
+
+## D-025 Browser Bridge: architecture first, extension later (2026-11-27)
+Protocol, four-shape GET allow-list, mock transport and a tested permission draft (activeTab, scripting, loopback, optional SharePoint host; no cookies/webRequest/history/downloads/storage/tabs) exist; no extension is shipped until a permission audit and an approved read-only run. The repository stays a single package (no workspace migration yet).
+
+## D-026 Data minimisation defaults (2026-11-27)
+Schema persists; samples never do (memory only, at most 50 rows, selected fields, display names for people, attachments never read). System, hidden, unsupported and attachment fields are excluded by default. Type overrides are display-only. `.sphs-schema.json` carries no rows, identities, tokens or sharing links and rejects executable or sensitive content. SharePoint List LiveData is research only; its provider is a disabled placeholder (D-021 does not generalize to lists).

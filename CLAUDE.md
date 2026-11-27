@@ -32,3 +32,9 @@ npm run typecheck
 npm run lint
 npm test
 npm run build
+
+## Data foundation rules (added 2026-11-27)
+- Discovery connectors are design time and read-only. Never read cookies, storage, headers or token caches; never sign in for the user; never store tokens, UPNs or sample rows in projects, schema files, logs, reports or Git.
+- Exported HTML must never contain or import connector, bridge, companion or discovery code or data (`tests/data-boundary.test.ts` enforces it).
+- CLI access only through the typed `CliOperation` allow-list; no free-form commands; no `m365 request`, login, logout or write commands.
+- Do not generalize the Excel LiveData contract to SharePoint Lists; list LiveData stays disabled until observed with approval.
