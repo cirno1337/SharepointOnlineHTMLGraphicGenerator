@@ -1,0 +1,473 @@
+import { useMemo, useRef, useState } from 'react';
+import { CompanionCliRunner, parsePairingCode } from '../core/connectors/cli/companionClient';
+import { M365CliConnector } from '../core/connectors/cli/connector';
+import { SchemaImportConnector } from '../core/connectors/schemaImport';
+import { ConnectorError, ERROR_MESSAGES, type ConnectionIdentity, type SharePointListSummary } from '../core/connectors/types';
+import { DiagnosticsLog, formatDiagnostics, newCorrelationId, type DiagnosticOperation } from '../core/data/diagnostics';
+import { createSchemaFile, dataSourceFromSchemaFile, serializeSchemaFile } from '../core/data/schemaFile';
+import { allowedDisplayTypes, createDataSource, includedFields, updateFieldSetting } from '../core/data/source';
+import { suggest } from '../core/data/suggest';
+import { DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, type DataSource, type DisplayType, type StudioRecord } from '../core/data/types';
+import { normalizeItems, normalizeListSchema } from '../core/sharepoint/native';
+import { maskHost, parseSharePointTarget, siteUrlOf, type SharePointTarget } from '../core/sharepoint/url';
+import { downloadText } from './download';
+import type { Action } from './state';
+
+interface Props {
+  dataSources: DataSource[];
+  dispatch: (a: Action) => void;
+}
+
+const DISPLAY_LABEL: Record<DisplayType, string> = { default: 'Default', percentage: 'Percentage', duration: 'Duration', category: 'Category', status: 'Status', date: 'Date', 'image-link': 'Image link', 'status-badge': 'Status badge' };
+const SAFE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,59}$/;
+
+function omit<T>(o: Record<string, T>, key: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
+}
+
+function errorText(e: unknown): string {
+  return e instanceof ConnectorError ? `${ERROR_MESSAGES[e.code]}${e.message && e.message !== ERROR_MESSAGES[e.code] ? ` ${e.message}` : ''}` : 'The operation failed.';
+}
+
+interface Session {
+  sourceId: string;
+  site: { tenantHost: string; siteServerRelativeUrl: string };
+  listId: string;
+}
+
+/**
+ * Data Sources panel (design time). Schema and the user's field choices are saved with the project; sample rows live
+ * only in this component's memory and are discarded when replaced, cleared or when the page closes. Nothing here is
+ * ever exported.
+ */
+export function DataSourcesPanel({ dataSources, dispatch }: Props) {
+  const [url, setUrl] = useState('');
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(dataSources[0]?.id ?? null);
+  const [showSystem, setShowSystem] = useState(false);
+  const [samples, setSamples] = useState<Record<string, { rows: StudioRecord[]; partial: boolean; at: string }>>({});
+  const [port, setPort] = useState('');
+  const [code, setCode] = useState('');
+  const [identity, setIdentity] = useState<ConnectionIdentity | null>(null);
+  const [lists, setLists] = useState<SharePointListSummary[]>([]);
+  const [listId, setListId] = useState('');
+  const [rows, setRows] = useState(DEFAULT_PREVIEW_ROWS);
+  const [session, setSession] = useState<Session | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [diagTick, setDiagTick] = useState(0);
+  const connector = useRef<M365CliConnector | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const [log] = useState(() => new DiagnosticsLog());
+  const [connected, setConnected] = useState(false);
+
+  const parsed = useMemo(() => (url.trim() === '' ? null : parseSharePointTarget(url)), [url]);
+  const target: SharePointTarget | null = parsed && parsed.ok ? parsed.target : null;
+  const selected = dataSources.find((d) => d.id === selectedId) ?? dataSources[0] ?? null;
+  void diagTick; // re-render trigger: the log is mutable
+  const diagnosticsText = formatDiagnostics(log.events);
+
+  const save = (list: DataSource[]) => dispatch({ type: 'page', patch: { dataSources: list } });
+  const replace = (next: DataSource) => save(dataSources.map((d) => (d.id === next.id ? next : d)));
+  const newId = () => `ds-${Math.random().toString(36).slice(2, 8)}`;
+
+  /** Times an operation and records a sanitized event (operation, connector, duration, outcome, counts only). */
+  async function timed<T>(operation: DiagnosticOperation, connectorKind: 'm365-cli' | 'schema-import', extra: { host?: string; listId?: string }, fn: () => Promise<T>, counts?: (r: T) => { fieldCount?: number; rowCount?: number }): Promise<T> {
+    const t0 = performance.now();
+    const correlationId = newCorrelationId();
+    try {
+      const r = await fn();
+      log.record({ correlationId, operation, connector: connectorKind, durationMs: performance.now() - t0, outcome: 'ok', ...extra, ...(counts ? counts(r) : {}) });
+      return r;
+    } catch (e) {
+      log.record({ correlationId, operation, connector: connectorKind, durationMs: performance.now() - t0, outcome: e instanceof ConnectorError ? e.code : 'unknown', ...extra });
+      throw e;
+    } finally {
+      setDiagTick((n) => n + 1);
+    }
+  }
+
+  async function importSchemaFile(file: File | undefined) {
+    if (!file) return;
+    try {
+      const imp = new SchemaImportConnector();
+      const text = await file.text();
+      const { file: f, warnings } = await timed('import-schema', 'schema-import', {}, () => Promise.resolve(imp.load(text)), (r) => ({ fieldCount: r.file.schema.fields.length }));
+      const ds = dataSourceFromSchemaFile(f, newId());
+      save([...dataSources, ds]);
+      setSelectedId(ds.id);
+      setMessage({ kind: 'ok', text: `Imported the schema of "${f.listTitle}" (${f.schema.fields.length} columns). No sample rows are stored.${warnings.length ? ` ${warnings.join(' ')}` : ''}` });
+    } catch (e) {
+      setMessage({ kind: 'error', text: errorText(e) });
+    }
+  }
+
+  function makeConnector(): M365CliConnector | null {
+    const p = parsePairingCode(code);
+    const portNum = Number(port);
+    if (!target) {
+      setMessage({ kind: 'error', text: 'Paste a SharePoint site or list URL first.' });
+      return null;
+    }
+    if (!p || !Number.isInteger(portNum) || portNum < 1024 || portNum > 65535) {
+      setMessage({ kind: 'error', text: 'Enter the companion port and the pairing code it printed.' });
+      return null;
+    }
+    return new M365CliConnector(new CompanionCliRunner({ port: portNum, code: p, host: target.tenantHost, origin: window.location.origin }));
+  }
+
+  async function connectCli() {
+    const c = makeConnector();
+    if (!c || !target) return;
+    setBusy(true);
+    try {
+      const conn = await timed('connect', 'm365-cli', { host: target.tenantHost }, () => c.connect({}));
+      // Never switch identity silently: a different signed-in identity than the one already shown needs a confirmation.
+      if (identity && identity.displayNameMasked !== conn.identity.displayNameMasked && !window.confirm(`The CLI session is now signed in as ${conn.identity.displayNameMasked ?? 'an unknown identity'}, not ${identity.displayNameMasked ?? 'the previous identity'}. Continue with the new identity?`)) {
+        setMessage({ kind: 'error', text: 'The connection was cancelled because the signed-in identity changed.' });
+        return;
+      }
+      connector.current = c;
+      setCode(''); // the runner keeps the secret in memory; it no longer needs to stay on screen
+      setConnected(true);
+      setIdentity(conn.identity);
+      const site = { tenantHost: target.tenantHost, siteServerRelativeUrl: target.siteServerRelativeUrl };
+      const found = await timed('list-lists', 'm365-cli', { host: target.tenantHost }, () => c.listLists(site), (r) => ({ rowCount: r.length }));
+      setLists(found);
+      const guess = found.find((l) => l.title.toLowerCase() === (target.listTitleCandidate ?? '').toLowerCase() || (target.listServerRelativeUrl && l.serverRelativeUrl?.toLowerCase() === decodeURIComponent(target.listServerRelativeUrl).toLowerCase()));
+      setListId(guess?.id ?? found.find((l) => !l.hidden)?.id ?? '');
+      setMessage({ kind: 'ok', text: `Connected using CLI for Microsoft 365 as ${conn.identity.displayNameMasked ?? 'an unknown identity'}. Read-only.` });
+    } catch (e) {
+      setIdentity(null);
+      setConnected(false);
+      connector.current = null;
+      setMessage({ kind: 'error', text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Reads the schema only. Items are never read here: use "Read sample rows" after reviewing the fields. */
+  async function loadSchema() {
+    const c = connector.current;
+    if (!c || !target || !listId) return;
+    const summary = lists.find((l) => l.id === listId);
+    setBusy(true);
+    try {
+      const site = { tenantHost: target.tenantHost, siteServerRelativeUrl: target.siteServerRelativeUrl };
+      const native = await timed('get-schema', 'm365-cli', { host: target.tenantHost, listId }, () => c.getListSchema({ site, listId }), (r) => ({ fieldCount: r.fields.length }));
+      const schema = normalizeListSchema(native, { connectionAlias: 'm365 cli' });
+      const ds = createDataSource({ id: newId(), schema, connector: 'm365-cli', profileAlias: 'm365 cli', siteAlias: maskHost(target.tenantHost) + target.siteServerRelativeUrl, listTitle: summary?.title ?? native.list.Title, ...(summary?.serverRelativeUrl ? { listServerRelativeUrl: summary.serverRelativeUrl } : {}), listId });
+      save([...dataSources, ds]);
+      setSelectedId(ds.id);
+      setSession({ sourceId: ds.id, site, listId });
+      setMessage({ kind: 'ok', text: `Loaded the schema of "${ds.displayName}" (${schema.fields.length} columns), schema only: no rows were read.` });
+    } catch (e) {
+      setMessage({ kind: 'error', text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function readSamples(d: DataSource) {
+    const c = connector.current;
+    if (!c || !session || session.sourceId !== d.id) return;
+    const inc = includedFields(d).filter((n) => SAFE_NAME.test(n));
+    if (inc.length === 0) {
+      setMessage({ kind: 'error', text: 'Include at least one column to read sample rows, or stay with schema only.' });
+      return;
+    }
+    setBusy(true);
+    abort.current = new AbortController();
+    try {
+      const prev = await timed('preview', 'm365-cli', { host: session.site.tenantHost, listId: session.listId }, () => c.previewItems({ site: session.site, listId: session.listId }, { top: rows, fields: inc, signal: (abort.current as AbortController).signal }), (r) => ({ rowCount: r.items.length, fieldCount: inc.length }));
+      const n = normalizeItems(prev.items, d.schema, inc, rows);
+      setSamples((s) => ({ ...s, [d.id]: { rows: n.records, partial: prev.partial, at: new Date().toISOString() } }));
+      setMessage({ kind: 'ok', text: `Read ${n.records.length} sample rows into memory only${prev.partial ? ' (more rows exist)' : ''}.` });
+    } catch (e) {
+      setMessage({ kind: 'error', text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function exportSchema(d: DataSource) {
+    const file = createSchemaFile(d, { listId: d.connection.listIdMasked ?? d.schema.id });
+    downloadText(`${d.displayName.replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 60) || 'schema'}.sphs-schema.json`, 'application/json;charset=utf-8', serializeSchemaFile(file));
+  }
+
+  const suggestions = selected ? suggest(selected.schema, includedFields(selected, showSystem), samples[selected.id]?.rows) : [];
+  const canRead = !!selected && !!session && session.sourceId === selected.id && connected;
+
+  return (
+    <section aria-labelledby="data-h" className="panel" data-testid="data-panel">
+      <h2 id="data-h">Data sources</h2>
+      <p className="muted">
+        Design time only: Studio reads a SharePoint list&rsquo;s columns with <strong>your</strong> existing access, read-only. Exported pages never contact SharePoint. Only the schema and your field choices are saved with the project; sample rows stay in memory.
+      </p>
+
+      {message && (
+        <p className={message.kind === 'error' ? 'error' : 'banner ok'} role={message.kind === 'error' ? 'alert' : 'status'} data-testid="data-message">
+          {message.text}
+        </p>
+      )}
+
+      {dataSources.length === 0 ? (
+        <p className="muted">No data sources yet.</p>
+      ) : (
+        <ul>
+          {dataSources.map((d) => (
+            <li key={d.id}>
+              <button type="button" aria-pressed={selected?.id === d.id} onClick={() => setSelectedId(d.id)}>
+                {d.displayName}
+              </button>{' '}
+              <span className="muted">
+                {d.connection.connector === 'm365-cli' ? 'CLI for Microsoft 365' : d.connection.connector === 'browser-bridge' ? 'Browser Bridge' : 'Schema file'}, {d.connection.siteAlias}, schema refreshed {d.schema.refreshedAt.slice(0, 10)}, {samples[d.id] ? `${samples[d.id]?.rows.length} sample rows (memory only)` : 'no sample rows'}
+              </span>{' '}
+              <button type="button" onClick={() => exportSchema(d)}>
+                Export schema
+              </button>{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  save(dataSources.filter((x) => x.id !== d.id));
+                  setSamples((s) => omit(s, d.id));
+                }}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <fieldset>
+        <legend>Add a SharePoint list</legend>
+        <label className="field">
+          Site or list URL
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://tenant.sharepoint.com/sites/Projects/Lists/Issues" autoComplete="off" spellCheck={false} />
+        </label>
+        {parsed && !parsed.ok && (
+          <p className="error" role="alert">
+            {parsed.message}
+          </p>
+        )}
+        {target && (
+          <p data-testid="parsed-target">
+            Site: <code>{siteUrlOf(target)}</code>
+            <br />
+            Candidate list: <strong>{target.listTitleCandidate ?? '(choose after connecting)'}</strong>
+          </p>
+        )}
+
+        <h3>Import schema JSON (works offline)</h3>
+        <label className="field">
+          Schema file (.sphs-schema.json)
+          <input type="file" accept="application/json,.json" data-testid="import-schema" onChange={(e) => void importSchemaFile(e.target.files?.[0])} />
+        </label>
+
+        <h3>CLI for Microsoft 365 (local companion)</h3>
+        <p className="muted">
+          Start the companion yourself: <code>npm run companion -- --host {target?.tenantHost ?? 'tenant.sharepoint.com'}</code>. Sign in to the CLI yourself (<code>m365 login</code>). Studio never signs in for you and never reads the CLI&rsquo;s token cache.
+        </p>
+        <div className="row wrap">
+          <label className="field">
+            Companion port
+            <input value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" />
+          </label>
+          <label className="field">
+            Pairing code (valid 2 minutes)
+            <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} />
+          </label>
+        </div>
+        <button type="button" onClick={() => void connectCli()} disabled={busy}>
+          Connect using CLI for Microsoft 365
+        </button>
+        {identity && (
+          <p data-testid="identity">
+            Connected using: CLI for Microsoft 365 as <strong>{identity.displayNameMasked}</strong>
+          </p>
+        )}
+        {lists.length > 0 && (
+          <>
+            <label className="field">
+              List
+              <select aria-label="List" value={listId} onChange={(e) => setListId(e.target.value)}>
+                {lists
+                  .filter((l) => !l.hidden)
+                  .map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <button type="button" onClick={() => void loadSchema()} disabled={busy || !listId}>
+              Load schema
+            </button>
+            <p className="muted">Loading the schema reads column definitions only. Sample rows are a separate, optional step.</p>
+          </>
+        )}
+
+        <h3>Edge SharePoint tab (Browser Bridge)</h3>
+        <p className="muted">Not available in this build. The bridge&rsquo;s architecture and security tests exist; the extension itself is not shipped until its permissions are audited.</p>
+        <button type="button" disabled>
+          Connect current SharePoint tab
+        </button>
+      </fieldset>
+
+      {selected && (
+        <>
+          <h3>Schema: {selected.displayName}</h3>
+          <label className="field">
+            <span>
+              <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} /> Show system fields (advanced)
+            </span>
+          </label>
+          {/* scrollable region: keyboard-focusable so it can be scrolled without a mouse */}
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+          <div className="scroll" role="region" aria-label="Schema grid" tabIndex={0}>
+            <table data-testid="schema-grid">
+              <thead>
+                <tr>
+                  <th scope="col">Include</th>
+                  <th scope="col">Display name</th>
+                  <th scope="col">Internal name</th>
+                  <th scope="col">SharePoint type</th>
+                  <th scope="col">Studio type</th>
+                  <th scope="col">Display as</th>
+                  <th scope="col">Required</th>
+                  <th scope="col">Multiple</th>
+                  <th scope="col">Hidden</th>
+                  <th scope="col">Read-only</th>
+                  <th scope="col">Confidence</th>
+                  <th scope="col">Warnings</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selected.schema.fields
+                  .filter((f) => showSystem || !f.system)
+                  .map((f) => (
+                    <tr key={f.internalName}>
+                      <td>
+                        <input type="checkbox" aria-label={`Include ${f.displayName}`} checked={selected.fieldSettings[f.internalName]?.include ?? false} onChange={(e) => replace(updateFieldSetting(selected, f.internalName, { include: e.target.checked }))} />
+                      </td>
+                      <td>{f.displayName}</td>
+                      <td>
+                        <code>{f.internalName}</code>
+                      </td>
+                      <td>{f.source.nativeType}</td>
+                      <td>{f.type}</td>
+                      <td>
+                        <select aria-label={`Display ${f.displayName} as`} value={selected.fieldSettings[f.internalName]?.displayType ?? 'default'} onChange={(e) => replace(updateFieldSetting(selected, f.internalName, { displayType: e.target.value as DisplayType }))}>
+                          {allowedDisplayTypes(f.type).map((t) => (
+                            <option key={t} value={t}>
+                              {DISPLAY_LABEL[t]}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>{f.required ? 'Yes' : 'No'}</td>
+                      <td>{f.multiple ? 'Yes' : 'No'}</td>
+                      <td>{f.hidden ? 'Yes' : 'No'}</td>
+                      <td>{f.readOnly ? 'Yes' : 'No'}</td>
+                      <td>{f.confidence}</td>
+                      <td>{f.warnings.map((w) => w.message).join(' ')}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted">Display types change how Studio shows a column. They are never written back to SharePoint.</p>
+
+          <h3>Sample rows (optional, memory only)</h3>
+          {canRead ? (
+            <>
+              <p data-testid="preview-fields">
+                Fields that will be read: <strong>{includedFields(selected).filter((n) => SAFE_NAME.test(n)).join(', ') || '(none)'}</strong>. Attachments are never read. Only display names are kept for people and lookups.
+              </p>
+              <label className="field">
+                Rows to read (maximum {MAX_PREVIEW_ROWS})
+                <input value={rows} inputMode="numeric" onChange={(e) => setRows(Math.max(1, Math.min(MAX_PREVIEW_ROWS, Number(e.target.value) || DEFAULT_PREVIEW_ROWS)))} />
+              </label>
+              <button type="button" onClick={() => void readSamples(selected)} disabled={busy}>
+                Read {rows} sample rows
+              </button>
+            </>
+          ) : (
+            <p className="muted">Schema only. Reading sample rows needs a live connection to this list; schema files never contain rows.</p>
+          )}
+
+          {samples[selected.id] && (
+            <>
+              <p className="muted">
+                Read {samples[selected.id]?.rows.length} rows at {samples[selected.id]?.at.slice(11, 19)}
+                {samples[selected.id]?.partial ? ' (truncated: more rows exist)' : ''}. Not saved with the project. Shown as plain text.
+              </p>
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+              <div className="scroll" role="region" aria-label="Sample rows" tabIndex={0}>
+                <table data-testid="sample-grid">
+                  <thead>
+                    <tr>
+                      {includedFields(selected, showSystem).map((n) => (
+                        <th key={n} scope="col">
+                          {selected.schema.fields.find((f) => f.internalName === n)?.displayName}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(samples[selected.id]?.rows ?? []).slice(0, MAX_PREVIEW_ROWS).map((r) => (
+                      <tr key={r.id}>
+                        {includedFields(selected, showSystem).map((n) => (
+                          <td key={n}>{Array.isArray(r.values[n]) ? (r.values[n] as string[]).join(', ') : String(r.values[n] ?? '')}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <button type="button" onClick={() => setSamples((s) => omit(s, selected.id))}>
+                Discard sample rows
+              </button>
+            </>
+          )}
+
+          <h3>Suggestions</h3>
+          {suggestions.length === 0 ? (
+            <p className="muted">Include some columns to get suggestions.</p>
+          ) : (
+            <ul data-testid="suggestions">
+              {suggestions.map((s) => {
+                const accepted = selected.acceptedSuggestionIds.includes(s.id);
+                const rejected = selected.rejectedSuggestionIds.includes(s.id);
+                return (
+                  <li key={s.id}>
+                    <strong>{s.title}</strong>
+                    <br />
+                    <span className="muted">{s.explanation}</span>
+                    <br />
+                    <button type="button" aria-pressed={accepted} onClick={() => replace({ ...selected, acceptedSuggestionIds: accepted ? selected.acceptedSuggestionIds.filter((x) => x !== s.id) : [...selected.acceptedSuggestionIds, s.id].slice(-100), rejectedSuggestionIds: selected.rejectedSuggestionIds.filter((x) => x !== s.id) })}>
+                      {accepted ? 'Accepted' : 'Accept'}
+                    </button>{' '}
+                    <button type="button" aria-pressed={rejected} onClick={() => replace({ ...selected, rejectedSuggestionIds: rejected ? selected.rejectedSuggestionIds.filter((x) => x !== s.id) : [...selected.rejectedSuggestionIds, s.id].slice(-100), acceptedSuggestionIds: selected.acceptedSuggestionIds.filter((x) => x !== s.id) })}>
+                      {rejected ? 'Rejected' : 'Reject'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      )}
+
+      <h3>Diagnostics</h3>
+      <p className="muted">Operation type, connector, duration, outcome, masked host and list, and counts only. No names, addresses, tokens or row values.</p>
+      <pre className="muted" data-testid="diagnostics-preview">
+        {diagnosticsText}
+      </pre>
+      <button type="button" onClick={() => void navigator.clipboard?.writeText(diagnosticsText).catch(() => undefined)}>
+        Copy sanitized diagnostics
+      </button>
+    </section>
+  );
+}

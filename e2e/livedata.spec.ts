@@ -174,7 +174,7 @@ test('configure a Live KPI through the UI: row label, adjacent value, mock previ
   await host.keyboard.press('Enter');
   await expect(kpi.getByRole('button', { name: 'Refresh data' })).toBeDisabled();
   await expect(kpi.locator('.sphs-live__refresh-status')).toHaveText('Refresh requested. Recent workbook changes may take time to appear.');
-  expect(await host.evaluate(() => (window as unknown as { __posts: unknown[] }).__posts)).toEqual([{ type: 'ka-html-viewer-refresh' }]);
+  await expect.poll(() => host.evaluate(() => (window as unknown as { __posts: unknown[] }).__posts)).toEqual([{ type: 'ka-html-viewer-refresh' }]);
 
   expect(requests.filter((u) => !u.startsWith('file:'))).toEqual([]); // zero network requests
   expect(await host.evaluate(() => (window as unknown as { __storageTouched: boolean }).__storageTouched)).toBe(false);
@@ -338,7 +338,7 @@ test('validation blocks export when a Live KPI has no valid source; saving a pro
   });
   await page.getByRole('button', { name: 'Save project' }).click();
   expect(message).toContain('tenant host and workbook identifiers');
-  await page.getByRole('button', { name: 'Copy sanitized diagnostic' }).click();
+  await page.getByRole('button', { name: 'Copy sanitized diagnostic', exact: true }).click();
   const diag = await page.getByTestId('live-diagnostic').innerText();
   expect(diag).not.toMatch(/tenant-a\.example|FIXTURE/);
   expect(diag).toContain('itemUrlRef');

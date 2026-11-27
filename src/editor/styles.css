@@ -39,3 +39,4 @@ fieldset{border:1px solid var(--line);border-radius:4px;margin:.75rem 0 0}
 .facts div{display:grid;grid-template-columns:9rem 1fr;gap:.5rem}
 .facts dt{font-weight:600}.facts dd{margin:0;overflow-wrap:anywhere}
 .mono{font-family:ui-monospace,Consolas,monospace;font-size:.8rem}
+.scroll{overflow:auto;max-height:18rem;border:1px solid var(--line)}

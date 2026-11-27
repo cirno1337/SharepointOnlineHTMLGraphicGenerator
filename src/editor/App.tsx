@@ -10,6 +10,7 @@ import { validateHtml, validateProject } from '../core/validate';
 import { downloadText, safeFileName } from './download';
 import { LIVE_ENABLED } from './flags';
 import { Inspector } from './Inspector';
+import { DataSourcesPanel } from './DataSourcesPanel';
 import { LiveDataPanel } from './LiveDataPanel';
 import { Outline } from './Outline';
 import { CapabilitiesPanel, RefreshPanel, ValidationPanel } from './Panels';
@@ -53,6 +54,7 @@ export function App() {
 
   function saveProject() {
     if (project.page.liveSources.length > 0 && !window.confirm('This project contains SharePoint workbook item URLs (tenant host and workbook identifiers). Do not commit or share the project file. Save it?')) return;
+    if (project.page.dataSources.length > 0 && !window.confirm('This project contains SharePoint list schemas (site and list names, column names and choices). They may be tenant-sensitive. No sample rows are saved. Save it?')) return;
     downloadText(safeFileName(project.name, 'studio.json'), 'application/json', JSON.stringify(project, null, 2));
   }
 
@@ -124,6 +126,7 @@ export function App() {
       <main className="layout">
         <div className="col">
           <Outline components={project.page.components} selectedId={selectedId} onSelect={setSelectedId} dispatch={dispatch} liveEnabled={LIVE_ENABLED} />
+          <DataSourcesPanel dataSources={project.page.dataSources} dispatch={dispatch} />
           <WorkbookPanel
             workbook={workbook}
             hasBindings={hasBindings}
