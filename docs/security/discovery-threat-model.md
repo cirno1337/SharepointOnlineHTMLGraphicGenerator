@@ -20,3 +20,12 @@ Scope: URL parsing, schema/sample discovery, the local companion, the CLI connec
 | D14 | Exported page reaching SharePoint | No connector code or data in export; list LiveData provider disabled; validator unchanged | boundary tests | |
 | D15 | Over-broad extension permissions | Draft limited to activeTab, scripting, loopback, optional SharePoint host; no shipped extension | manifest test | Real manifest audit pending (M4) |
 | D16 | Using author/admin access as proof for users | Connectors run as whoever is signed in; docs and UI say so; LD-07 showed the host evaluates the viewer's own access (Excel) | docs | Studio cannot enforce SharePoint permissions |
+
+
+## M5 additions (data-bound components)
+| # | Threat | Control | Test |
+|---|---|---|---|
+| E1 | Preview rows exported by accident | Exporter has no preview context; design-preview and live block export; snapshot is the only mode | `tests/data-components.test.ts`, e2e |
+| E2 | Rows beyond what the user sees embedded in a snapshot | Rows filtered before embedding, selected fields only, 25 rows, stale detection | same |
+| E3 | List values interpreted as HTML or links | Escaped text only; values capped at 500 characters | hostile-values test, axe |
+| E4 | Project file leaks business data | No rows persisted except a confirmed snapshot; Save warns | e2e save checks |

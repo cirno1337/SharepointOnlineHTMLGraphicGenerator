@@ -71,7 +71,7 @@ export function defaultSharePoint(path: string): { status: number; body?: unknow
   const nat = fixtureNativeSchema();
   const list = { Id: FIXTURE_LIST_ID, Title: 'Issues', ItemCount: 128, BaseTemplate: 100, Hidden: false, RootFolder: { ServerRelativeUrl: '/sites/Projects/Lists/Issues' }, Description: 'secret description', EffectiveBasePermissions: { High: 1, Low: 2 }, SchemaXml: '<List/>' };
   if (/\/_api\/web\/lists\?/.test(path)) return J({ value: [list, { ...list, Id: '99999999-2222-4333-8444-555555555555', Title: 'Hidden list', Hidden: true }] });
-  if (/\/fields\?/.test(path)) return J({ value: nat.fields.map((f) => ({ ...f, CustomFormatter: '{"elmType":"div","txtContent":"x"}', SchemaXml: `<Field Type="Number" Name="${f.InternalName}" Decimals="2" Format="DateOnly" Description="private note" ResultType="Text"/>`, Description: 'private' })) });
+  if (/\/fields\?/.test(path)) return J({ value: nat.fields.map((f) => ({ ...f, ...(f.Choices && !Array.isArray(f.Choices) ? { Choices: f.Choices.results } : {}), CustomFormatter: '{"elmType":"div","txtContent":"x"}', SchemaXml: `<Field Type="Number" Name="${f.InternalName}" Decimals="2" Format="DateOnly" Description="private note" ResultType="Text"/>`, Description: 'private' })) });
   if (/\/items\?/.test(path)) {
     const top = Number(/\$top=(\d+)/.exec(path)?.[1]);
     return J({ value: fixtureItems(60).slice(0, top).map((r) => ({ ...r, 'odata.etag': 'x', Editor: { Title: 'Pat', EMail: 'pat@example.com', Id: 7 }, Secret: 'not requested' })) });

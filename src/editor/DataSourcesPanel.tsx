@@ -10,7 +10,11 @@ import { DiagnosticsLog, formatDiagnostics, newCorrelationId, type DiagnosticOpe
 import { createSchemaFile, dataSourceFromSchemaFile, serializeSchemaFile } from '../core/data/schemaFile';
 import { allowedDisplayTypes, createDataSource, includedFields, updateFieldSetting } from '../core/data/source';
 import { suggest } from '../core/data/suggest';
-import { DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, type DataSource, type DisplayType, type StudioRecord } from '../core/data/types';
+import { DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, type DataSource, type DisplayType } from '../core/data/types';
+import type { DataComponent } from '../core/data/binding';
+import { draftFromSuggestion } from '../core/data/drafts';
+import type { DataContext, PreviewSample } from '../core/data/viewModel';
+import { DataComponentWizard } from './DataComponentWizard';
 import { normalizeItems, normalizeListSchema } from '../core/sharepoint/native';
 import { maskHost, parseSharePointTarget, siteUrlOf, type SharePointTarget } from '../core/sharepoint/url';
 import { downloadText } from './download';
@@ -19,14 +23,21 @@ import type { Action } from './state';
 interface Props {
   dataSources: DataSource[];
   dispatch: (a: Action) => void;
+  /** Memory-only sample rows per data source, owned by the app so page components can show them. */
+  previews: Record<string, PreviewSample | 'expired'>;
+  onPreview: (sourceId: string, sample: PreviewSample | null) => void;
+  /** The connection ended or was replaced: previews are no longer available (components keep their configuration). */
+  onExpireAll: () => void;
+  onConnectedChange: (sourceIds: string[]) => void;
+  dataCtx: DataContext;
+  onAddComponent: (c: DataComponent) => void;
+  /** Set when a page component asks for a preview of this source (opens the confirmation, never reads by itself). */
+  previewRequest: string | null;
+  onPreviewRequestDone: () => void;
 }
 
 const DISPLAY_LABEL: Record<DisplayType, string> = { default: 'Default', percentage: 'Percentage', duration: 'Duration', category: 'Category', status: 'Status', date: 'Date', 'image-link': 'Image link', 'status-badge': 'Status badge' };
 const SAFE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,59}$/;
-
-function omit<T>(o: Record<string, T>, key: string): Record<string, T> {
-  return Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
-}
 
 function errorText(e: unknown): string {
   return e instanceof ConnectorError ? `${ERROR_MESSAGES[e.code]}${e.message && e.message !== ERROR_MESSAGES[e.code] ? ` ${e.message}` : ''}` : 'The operation failed.';
@@ -43,12 +54,13 @@ interface Session {
  * only in this component's memory and are discarded when replaced, cleared or when the page closes. Nothing here is
  * ever exported.
  */
-export function DataSourcesPanel({ dataSources, dispatch }: Props) {
+export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, onExpireAll, onConnectedChange, dataCtx, onAddComponent, previewRequest, onPreviewRequestDone }: Props) {
   const [url, setUrl] = useState('');
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(dataSources[0]?.id ?? null);
   const [showSystem, setShowSystem] = useState(false);
-  const [samples, setSamples] = useState<Record<string, { rows: StudioRecord[]; partial: boolean; at: string }>>({});
+  const samples = useMemo(() => Object.fromEntries(Object.entries(previews).filter((e): e is [string, PreviewSample] => typeof e[1] === 'object')), [previews]);
+  const [draft, setDraft] = useState<DataComponent | null>(null);
   const [port, setPort] = useState('');
   const [code, setCode] = useState('');
   const [identity, setIdentity] = useState<ConnectionIdentity | null>(null);
@@ -72,9 +84,11 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
 
   const parsed = useMemo(() => (url.trim() === '' ? null : parseSharePointTarget(url)), [url]);
   const target: SharePointTarget | null = parsed && parsed.ok ? parsed.target : null;
-  const selected = dataSources.find((d) => d.id === selectedId) ?? dataSources[0] ?? null;
+  const selected = dataSources.find((d) => d.id === (previewRequest ?? selectedId)) ?? dataSources.find((d) => d.id === selectedId) ?? dataSources[0] ?? null;
   void diagTick; // re-render trigger: the log is mutable
   const diagnosticsText = formatDiagnostics(log.events);
+
+  const reconnectable = useMemo(() => dataSources.flatMap((d) => { const l = lists.find((x) => (d.connection.listServerRelativeUrl && x.serverRelativeUrl && d.connection.listServerRelativeUrl.toLowerCase() === x.serverRelativeUrl.toLowerCase()) || x.title === d.connection.listTitle); return l ? [{ d, l }] : []; }), [dataSources, lists]);
 
   const save = (list: DataSource[]) => dispatch({ type: 'page', patch: { dataSources: list } });
   const replace = (next: DataSource) => save(dataSources.map((d) => (d.id === next.id ? next : d)));
@@ -227,6 +241,7 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
     setIdentity(null);
     setLists([]);
     setSession(null);
+    onExpireAll();
     setMessage({ kind: 'ok', text: 'Disconnected. The companion ended the session and the extension no longer reads from the tab.' });
   }
   /** Reads the schema only. Items are never read here: use "Read sample rows" after reviewing the fields. */
@@ -266,7 +281,7 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
     try {
       const prev = await timed('preview', activeKind.current, { host: session.site.tenantHost, listId: session.listId }, () => c.previewItems({ site: session.site, listId: session.listId }, { top: rows, fields: inc, signal: (abort.current as AbortController).signal, fieldTypes: d.schema.fields.filter((f) => inc.includes(f.internalName)) }), (r) => ({ rowCount: r.items.length, fieldCount: inc.length }));
       const n = normalizeItems(prev.items, d.schema, inc, rows);
-      setSamples((s) => ({ ...s, [d.id]: { rows: n.records, partial: prev.partial, at: new Date().toISOString() } }));
+      onPreview(d.id, { fields: inc, rows: n.records, partial: prev.partial, at: new Date().toISOString() });
       setMessage({ kind: 'ok', text: `Read ${n.records.length} sample rows into memory only${prev.partial ? ' (more rows exist)' : ''}.` });
     } catch (e) {
       setMessage({ kind: 'error', text: errorText(e) });
@@ -283,6 +298,10 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
   const suggestions = selected ? suggest(selected.schema, includedFields(selected, showSystem), samples[selected.id]?.rows) : [];
   const canRead = !!selected && !!session && session.sourceId === selected.id && connected;
   const edgeActive = edge !== null && edge.ended === null;
+  const connectedIds = useMemo(() => (connected && session ? [session.sourceId] : []), [connected, session]);
+  useEffect(() => {
+    onConnectedChange(connectedIds);
+  }, [connectedIds, onConnectedChange]);
 
   // The result of the last action is shown at the top of this long panel: bring it into view so a refusal is never missed.
   useEffect(() => {
@@ -304,12 +323,14 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
         (e: unknown) => {
           setEdge(null);
           setConnected(false);
+          setSession(null);
+          onExpireAll();
           setMessage({ kind: 'error', text: errorText(e) });
         },
       );
     }, 3000);
     return () => window.clearInterval(id);
-  }, [edgeActive]);
+  }, [edgeActive, onExpireAll]);
 
   return (
     <section aria-labelledby="data-h" className="panel" data-testid="data-panel">
@@ -343,7 +364,7 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
                 type="button"
                 onClick={() => {
                   save(dataSources.filter((x) => x.id !== d.id));
-                  setSamples((s) => omit(s, d.id));
+                  onPreview(d.id, null);
                 }}
               >
                 Remove
@@ -449,6 +470,25 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
         )}
           </>
         )}
+        {connected && target && reconnectable.length > 0 && (
+          <div data-testid="reconnect">
+            <h3>Reconnect saved data sources</h3>
+            {reconnectable.map(({ d, l }) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => {
+                  setSession({ sourceId: d.id, site: { tenantHost: target.tenantHost, siteServerRelativeUrl: target.siteServerRelativeUrl }, listId: l.id });
+                  setSelectedId(d.id);
+                  setMessage({ kind: 'ok', text: `Reconnected "${d.displayName}". Read a preview to fill the page components that use it.` });
+                }}
+              >
+                Reconnect "{d.displayName}"
+              </button>
+            ))}
+          </div>
+        )}
+
         {lists.length > 0 && (
           <>
             <label className="field">
@@ -549,19 +589,26 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
               <button type="button" onClick={() => setConfirmPreview(selected.id)} disabled={busy}>
                 Read {rows} sample rows
               </button>
-              {confirmPreview === selected.id && (
+              {(confirmPreview === selected.id || previewRequest === selected.id) && (
                 <div role="group" aria-label="Confirm sample preview" className="banner" data-testid="preview-confirm">
                   <p>
                     Studio will ask the connected {activeKind.current === 'browser-bridge' ? 'SharePoint tab' : 'CLI session'} to read up to <strong>{rows}</strong> records. Columns: <strong>{includedFields(selected).filter((n) => SAFE_NAME.test(n)).map((n) => selected.schema.fields.find((f) => f.internalName === n)?.displayName ?? n).join(', ') || '(none)'}</strong>. People and lookups are reduced to display names. Rows stay in this page&rsquo;s memory only: they are not saved, not written to a schema file and never exported.
                   </p>
                   <div className="row">
-                    <button type="button" onClick={() => setConfirmPreview(null)}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmPreview(null);
+                        onPreviewRequestDone();
+                      }}
+                    >
                       Cancel
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         setConfirmPreview(null);
+                        onPreviewRequestDone();
                         void readSamples(selected);
                       }}
                     >
@@ -572,7 +619,7 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
               )}
             </>
           ) : (
-            <p className="muted">Schema only. Reading sample rows needs a live connection to this list; schema files never contain rows.</p>
+            <p className="muted">{previewRequest === selected.id ? 'Reconnect this data source to read a preview: connect above, load the lists, then use Reconnect for this source.' : 'Schema only. Reading sample rows needs a live connection to this list; schema files never contain rows.'}</p>
           )}
 
           {samples[selected.id] && (
@@ -604,13 +651,15 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
                   </tbody>
                 </table>
               </div>
-              <button type="button" onClick={() => setSamples((s) => omit(s, selected.id))}>
+              <button type="button" onClick={() => onPreview(selected.id, null)}>
                 Discard sample rows
               </button>
             </>
           )}
 
-          <h3>Suggestions</h3>
+          <DataComponentWizard source={selected} selectedFields={includedFields(selected)} dataSources={dataSources} dataCtx={dataCtx} draft={draft} onDraft={setDraft} onAdd={(c) => { onAddComponent(c); setDraft(null); setMessage({ kind: 'ok', text: 'Added the component to the page. Its settings are in the Inspector.' }); }} />
+
+          <h3>Suggested for this list</h3>
           {suggestions.length === 0 ? (
             <p className="muted">Include some columns to get suggestions.</p>
           ) : (
@@ -627,6 +676,21 @@ export function DataSourcesPanel({ dataSources, dispatch }: Props) {
                     <button type="button" aria-pressed={accepted} onClick={() => replace({ ...selected, acceptedSuggestionIds: accepted ? selected.acceptedSuggestionIds.filter((x) => x !== s.id) : [...selected.acceptedSuggestionIds, s.id].slice(-100), rejectedSuggestionIds: selected.rejectedSuggestionIds.filter((x) => x !== s.id) })}>
                       {accepted ? 'Accepted' : 'Accept'}
                     </button>{' '}
+                    {(() => {
+                      const d = draftFromSuggestion(s, selected);
+                      return d ? (
+                        <>
+                          <button type="button" onClick={() => setDraft(d)}>
+                            Preview
+                          </button>{' '}
+                          <button type="button" onClick={() => { onAddComponent(d); setMessage({ kind: 'ok', text: 'Added the component to the page. Its settings are in the Inspector.' }); }}>
+                            Add
+                          </button>{' '}
+                        </>
+                      ) : (
+                        <span className="muted">No component for this yet. </span>
+                      );
+                    })()}
                     <button type="button" aria-pressed={rejected} onClick={() => replace({ ...selected, rejectedSuggestionIds: rejected ? selected.rejectedSuggestionIds.filter((x) => x !== s.id) : [...selected.rejectedSuggestionIds, s.id].slice(-100), acceptedSuggestionIds: selected.acceptedSuggestionIds.filter((x) => x !== s.id) })}>
                       {rejected ? 'Rejected' : 'Reject'}
                     </button>

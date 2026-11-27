@@ -1,10 +1,11 @@
-import { newComponent, type Component, type ComponentType, type Project } from '../core/project';
+import { newComponent, type Component, type Project, type SimpleComponentType } from '../core/project';
 
 export type Action =
   | { type: 'load'; project: Project }
   | { type: 'rename'; name: string }
   | { type: 'page'; patch: Partial<Pick<Project['page'], 'title' | 'lang' | 'accent' | 'exportProfile' | 'liveSources' | 'dataSources'>> }
-  | { type: 'add'; component: ComponentType }
+  | { type: 'add'; component: SimpleComponentType }
+  | { type: 'insert'; component: Component }
   | { type: 'update'; component: Component }
   | { type: 'remove'; id: string }
   | { type: 'move'; id: string; dir: -1 | 1 };
@@ -21,6 +22,8 @@ export function reducer(state: Project, action: Action): Project {
       return { ...state, page: { ...state.page, ...action.patch } };
     case 'add':
       return withComps([...comps, newComponent(action.component)]);
+    case 'insert':
+      return withComps([...comps, action.component]);
     case 'update':
       return withComps(comps.map((c) => (c.id === action.component.id ? action.component : c)));
     case 'remove':

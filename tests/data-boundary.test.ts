@@ -17,9 +17,17 @@ describe('design-time / export boundary', () => {
     const files = [...walk('src/core/export'), ...walk('src/core/livedata'), 'src/core/validate.ts'];
     for (const f of files) {
       const src = read(f);
-      for (const bad of ["'../connectors", "'../bridge", "'../data/", "'../sharepoint/", '../../connectors', '../../bridge', 'companion', 'child_process']) {
+      for (const bad of ["'../connectors", "'../bridge", "'../data/diagnostics", "'../data/schemaFile", "'../data/listLiveProvider", "'../data/suggest", "'../data/source", "'../sharepoint/", '../../connectors', '../../bridge', 'companion', 'child_process']) {
         expect(src, `${f} must not reference ${bad}`).not.toContain(bad);
       }
+    }
+  });
+  it('the pure data modules the exporter may use import no connector, bridge, sharepoint or companion code', () => {
+    for (const f of ['src/core/data/binding.ts', 'src/core/data/viewModel.ts', 'src/core/data/transform.ts', 'src/core/data/types.ts', 'src/core/export/renderData.ts']) {
+      const src = read(f);
+      const imports = [...src.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+      for (const i of imports) expect(i, `${f} imports ${i}`).not.toMatch(/connectors|bridge|sharepoint|companion|node:/);
+      for (const bad of ['child_process', 'fetch(']) expect(src, `${f} must not reference ${bad}`).not.toContain(bad);
     }
   });
   it('the exported runtime has no connector, bridge, CLI or localhost vocabulary', () => {

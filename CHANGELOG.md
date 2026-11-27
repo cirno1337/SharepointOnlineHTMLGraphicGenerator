@@ -73,3 +73,11 @@
 - One shared request policy (`src/core/bridge/allowlist.ts`); limits: 500 fields, 26 requested / 25 transferred rows. The draft manifest was retired in favor of the real one.
 ### Not done
 - The extension was not installed and no tenant request was made.
+
+## Unreleased: M5 data-bound page components
+### Added
+- Data Table, Data KPI and Data Cards components; binding model, view models, add-to-page wizard, suggestions with Preview/Add, canvas states, memory-only preview store, reconnect flow for saved sources.
+- Snapshot export with informed confirmation; export blocked for preview and live modes; SharePoint List live shown as experimental-disabled.
+- 27 unit tests, 4 e2e tests (including an axe-core run over every component state).
+### Changed
+- Studio's preview iframe renders with preview rows (editor target); exports and validation render without them. The exporter now imports pure data modules (`binding`, `viewModel`, `transform`, `types`); the boundary test pins that.

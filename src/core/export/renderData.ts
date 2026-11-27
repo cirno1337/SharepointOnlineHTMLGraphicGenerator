@@ -1,0 +1,91 @@
+import type { DataComponent } from '../data/binding';
+import type { DataSource } from '../data/types';
+import { cardsViewModel, kpiViewModel, resolveData, tableViewModel, type DataContext } from '../data/viewModel';
+import { escapeHtml } from './escape';
+
+/**
+ * HTML for data-bound components. Every value is escaped text: no innerHTML, no links from list values, no script.
+ * The same function renders the editor preview (memory-only rows) and an export (confirmed snapshot rows only; a
+ * design-preview component renders just a placeholder), so what Studio shows is what the page contains.
+ */
+export const EXPORT_DATA_CONTEXT: DataContext = { target: 'export', previews: {}, connected: [] };
+
+function domId(id: string): string {
+  return `sphs-${id.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+}
+
+function stateBlock(title: string, message: string, id: string): string {
+  return `<div class="sphs-data-state" role="status" data-sphs-data-state="1" id="${domId(id)}"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(message)}</span></div>`;
+}
+
+export function renderDataComponent(c: DataComponent, dataSources: DataSource[], ctx: DataContext | undefined, lang: string): string {
+  const resolved = resolveData(c, dataSources, ctx ?? EXPORT_DATA_CONTEXT);
+  const title = c.type === 'dataKpi' ? c.label : c.caption || 'Data';
+  if (c.type === 'dataTable') {
+    const vm = tableViewModel(c, resolved, lang);
+    if (vm.state !== 'ready' && vm.state !== 'empty') return stateBlock(title, vm.message, c.id);
+    const id = domId(c.id);
+    const cols = vm.columns;
+    const head = `<thead${c.showHeader ? '' : ' class="sphs-sr-only"'}><tr>${cols.map((x) => `<th scope="col"${x.sort ? ` aria-sort="${x.sort}"` : ''}>${escapeHtml(x.header)}</th>`).join('')}</tr></thead>`;
+    const body = vm.rows.length === 0 ? `<tr><td colspan="${Math.max(1, cols.length)}">${escapeHtml(c.emptyText)}</td></tr>` : vm.rows.map((r) => `<tr>${r.map((v) => `<td>${escapeHtml(v)}</td>`).join('')}</tr>`).join('');
+    const cls = ['sphs-data-table', c.density === 'dense' ? 'sphs-dense' : '', c.striped ? 'sphs-striped' : ''].filter(Boolean).join(' ');
+    return (
+      `<div class="sphs-scroll" role="region" aria-label="${escapeHtml(`${c.caption || 'Data'} (table)`)}" tabindex="0" data-sphs-data="table">` +
+      `<table class="${cls}" aria-describedby="${id}-note"><caption>${escapeHtml(c.caption)}</caption>${head}<tbody>${body}</tbody></table>` +
+      `<p class="sphs-data-note" id="${id}-note">${escapeHtml(vm.note)}${vm.warnings.length ? ` ${escapeHtml(vm.warnings.join(' '))}` : ''}</p></div>`
+    );
+  }
+  if (c.type === 'dataKpi') {
+    const vm = kpiViewModel(c, resolved, lang);
+    if (vm.state !== 'ready') return stateBlock(title, vm.message, c.id);
+    const id = domId(c.id);
+    return (
+      `<section class="sphs-kpi sphs-data-kpi" role="group" aria-labelledby="${id}-label" aria-describedby="${id}-desc" data-sphs-data="kpi">` +
+      `<span class="sphs-kpi__label" id="${id}-label">${escapeHtml(vm.label)}</span>` +
+      `<strong class="sphs-kpi__value">${escapeHtml(vm.value)}</strong>` +
+      `<span class="sphs-data-note" id="${id}-desc">${escapeHtml(vm.description)}</span></section>`
+    );
+  }
+  const vm = cardsViewModel(c, resolved, lang);
+  if (vm.state !== 'ready' && vm.state !== 'empty') return stateBlock(title, vm.message, c.id);
+  const id = domId(c.id);
+  if (vm.cards.length === 0) return `<section aria-label="${escapeHtml(`${c.caption || 'Data'} (cards)`)}" data-sphs-data="cards"><p class="sphs-data-note">${escapeHtml(c.emptyText)}</p></section>`;
+  const items = vm.cards
+    .map((card) => {
+      const status = card.status ? `<span class="sphs-card__status">${vm.labels.status ? `<span class="sphs-sr-only">${escapeHtml(vm.labels.status)}: </span>` : ''}${escapeHtml(card.status)}</span>` : '';
+      return (
+        `<li class="sphs-card${c.statusAccent && card.accent >= 0 ? ` sphs-accent-${card.accent}` : ''}">` +
+        `<strong class="sphs-card__title">${escapeHtml(card.title || '(no title)')}</strong>` +
+        (card.subtitle ? `<span class="sphs-card__subtitle">${escapeHtml(card.subtitle)}</span>` : '') +
+        (card.body ? `<span class="sphs-card__body">${escapeHtml(card.body)}</span>` : '') +
+        status +
+        (card.meta ? `<span class="sphs-card__meta">${vm.labels.meta ? `<span class="sphs-sr-only">${escapeHtml(vm.labels.meta)}: </span>` : ''}${escapeHtml(card.meta)}</span>` : '') +
+        `</li>`
+      );
+    })
+    .join('');
+  return (
+    `<section aria-label="${escapeHtml(`${c.caption || 'Data'} (cards)`)}" aria-describedby="${id}-note" data-sphs-data="cards">` +
+    `<ul class="sphs-cards sphs-cards--c${c.columns}${c.density === 'compact' ? ' sphs-compact' : ''}" role="list">${items}</ul>` +
+    `<p class="sphs-data-note" id="${id}-note">${escapeHtml(vm.note)}</p></section>`
+  );
+}
+
+/** Added to an export only when it contains a data component, so every other export stays byte-identical. */
+export const DATA_CSS = `
+.sphs-sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.sphs-data-state{display:flex;flex-direction:column;gap:.25rem;padding:.9rem 1.1rem;border:1px dashed var(--muted);border-radius:4px;background:var(--surface)}
+.sphs-data-note{color:var(--muted);font-size:.85rem;margin-top:.4rem}
+.sphs-data-table.sphs-dense th,.sphs-data-table.sphs-dense td{padding:.2rem .5rem;font-size:.9rem}
+.sphs-data-table.sphs-striped tbody tr:nth-child(even){background:var(--surface)}
+.sphs-data-kpi .sphs-data-note{margin-top:0}
+.sphs-cards{list-style:none;margin:0;padding:0;display:grid;gap:.75rem;grid-template-columns:repeat(3,minmax(0,1fr))}
+.sphs-cards--c1{grid-template-columns:minmax(0,1fr)}.sphs-cards--c2{grid-template-columns:repeat(2,minmax(0,1fr))}.sphs-cards--c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:40rem){.sphs-cards{grid-template-columns:minmax(0,1fr)}}
+.sphs-card{display:flex;flex-direction:column;gap:.3rem;padding:.9rem 1rem;border:1px solid var(--line);border-left:6px solid var(--line);border-radius:4px;background:#fff;overflow-wrap:anywhere}
+.sphs-compact .sphs-card{padding:.5rem .7rem;gap:.15rem}
+.sphs-card__title{font-size:1.05rem}
+.sphs-card__subtitle,.sphs-card__meta{color:var(--muted);font-size:.9rem}
+.sphs-card__status{align-self:flex-start;padding:.05rem .5rem;border:1px solid currentColor;border-radius:999px;font-size:.8rem;font-weight:600}
+.sphs-accent-0{border-left-color:#0f6cbd}.sphs-accent-1{border-left-color:#0b6a0b}.sphs-accent-2{border-left-color:#8a5a00}.sphs-accent-3{border-left-color:#a4262c}.sphs-accent-4{border-left-color:#5c2e91}.sphs-accent-5{border-left-color:#005b70}.sphs-accent-6{border-left-color:#4a4a4a}
+`.trim();

@@ -1,0 +1,341 @@
+import { AGG_LABEL, FILTER_OP_LABEL, filterValueFor, isCalcValid, MAX_CARDS, MAX_COMPONENT_ROWS, validAggregations, validFilterOps, type DataComponent } from '../core/data/binding';
+import type { AggFn, FilterSpec, SortSpec } from '../core/data/transform';
+import type { DataSource, StudioField } from '../core/data/types';
+
+interface Props {
+  component: DataComponent;
+  /** Every data source in the project (the component can be pointed at another one). */
+  dataSources: DataSource[];
+  onChange: (c: DataComponent) => void;
+}
+
+const SKIP_TYPES = new Set(['attachments', 'json']);
+
+function offered(source: DataSource | undefined): StudioField[] {
+  // only columns the user ticked in the data source: those are the ones a preview reads
+  return (source?.schema.fields ?? []).filter((f) => source?.fieldSettings[f.internalName]?.include === true && !f.system && !SKIP_TYPES.has(f.type));
+}
+
+function fieldLabel(f: StudioField): string {
+  return `${f.displayName} (${f.type})`;
+}
+
+/** Columns checklist with explicit order controls. Order is the order of `fields`. */
+function ColumnsEditor({ source, fields, onChange }: { source: DataSource | undefined; fields: string[]; onChange: (f: string[]) => void }) {
+  const all = offered(source);
+  const nameOf = (n: string) => source?.schema.fields.find((f) => f.internalName === n)?.displayName ?? n;
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= fields.length) return;
+    const next = [...fields];
+    [next[i], next[j]] = [next[j] as string, next[i] as string];
+    onChange(next);
+  };
+  return (
+    <fieldset>
+      <legend>Columns</legend>
+      <div className="row wrap">
+        {all.map((f) => (
+          <label key={f.internalName}>
+            <input type="checkbox" checked={fields.includes(f.internalName)} onChange={(e) => onChange(e.target.checked ? [...fields, f.internalName].slice(0, 50) : fields.filter((n) => n !== f.internalName))} /> {f.displayName}
+          </label>
+        ))}
+      </div>
+      {fields.length > 0 && (
+        <ol aria-label="Column order">
+          {fields.map((n, i) => (
+            <li key={n}>
+              {nameOf(n)}{' '}
+              <button type="button" disabled={i === 0} aria-label={`Move column ${nameOf(n)} left`} onClick={() => move(i, -1)}>
+                ←
+              </button>
+              <button type="button" disabled={i === fields.length - 1} aria-label={`Move column ${nameOf(n)} right`} onClick={() => move(i, 1)}>
+                →
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+    </fieldset>
+  );
+}
+
+function FieldSelect({ label, source, value, onChange, optional = true, only }: { label: string; source: DataSource | undefined; value: string | undefined; onChange: (v: string | undefined) => void; optional?: boolean; only?: (f: StudioField) => boolean }) {
+  const list = offered(source).filter((f) => (only ? only(f) : true));
+  const missing = value !== undefined && !list.some((f) => f.internalName === value);
+  return (
+    <label className="field">
+      {label}
+      <select aria-label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)}>
+        {optional && <option value="">(none)</option>}
+        {missing && <option value={value}>{`${value} (not available)`}</option>}
+        {list.map((f) => (
+          <option key={f.internalName} value={f.internalName}>
+            {fieldLabel(f)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function FiltersEditor({ source, filters, onChange }: { source: DataSource | undefined; filters: FilterSpec[]; onChange: (f: FilterSpec[]) => void }) {
+  const fields = offered(source);
+  const set = (i: number, patch: Partial<FilterSpec>) => onChange(filters.map((f, k) => (k === i ? { ...f, ...patch } : f)));
+  return (
+    <fieldset>
+      <legend>Filters (all must match)</legend>
+      {filters.map((flt, i) => {
+        const f = source?.schema.fields.find((x) => x.internalName === flt.field);
+        const ops = f ? validFilterOps(f.type) : [];
+        const blank = flt.op === 'is-blank' || flt.op === 'is-not-blank';
+        return (
+          <div className="row wrap" key={i} role="group" aria-label={`Filter ${i + 1}`}>
+            <select
+              aria-label={`Filter ${i + 1} column`}
+              value={flt.field}
+              onChange={(e) => {
+                const nf = source?.schema.fields.find((x) => x.internalName === e.target.value);
+                const nops = nf ? validFilterOps(nf.type) : [];
+                set(i, { field: e.target.value, op: nops.includes(flt.op) ? flt.op : (nops[0] ?? 'is-blank'), value: undefined });
+              }}
+            >
+              {fields.map((x) => (
+                <option key={x.internalName} value={x.internalName}>
+                  {x.displayName}
+                </option>
+              ))}
+            </select>
+            <select aria-label={`Filter ${i + 1} operator`} value={flt.op} onChange={(e) => set(i, { op: e.target.value as FilterSpec['op'] })}>
+              {ops.map((o) => (
+                <option key={o} value={o}>
+                  {FILTER_OP_LABEL[o]}
+                </option>
+              ))}
+            </select>
+            {!blank &&
+              (f?.type === 'boolean' ? (
+                <select aria-label={`Filter ${i + 1} value`} value={String(flt.value ?? '')} onChange={(e) => set(i, { value: filterValueFor('boolean', e.target.value) })}>
+                  <option value="">(choose)</option>
+                  <option value="true">Yes</option>
+                  <option value="false">No</option>
+                </select>
+              ) : f?.metadata?.choices && f.metadata.choices.length > 0 && (f.type === 'choice' || f.type === 'multi-choice') ? (
+                <select aria-label={`Filter ${i + 1} value`} value={String(flt.value ?? '')} onChange={(e) => set(i, { value: e.target.value })}>
+                  <option value="">(choose)</option>
+                  {f.metadata.choices.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input aria-label={`Filter ${i + 1} value`} type={f && (f.type === 'date' || f.type === 'datetime') ? 'date' : 'text'} value={String(flt.value ?? '')} onChange={(e) => set(i, { value: f ? filterValueFor(f.type, e.target.value) : e.target.value })} />
+              ))}
+            <button type="button" aria-label={`Remove filter ${i + 1}`} onClick={() => onChange(filters.filter((_, k) => k !== i))}>
+              Remove
+            </button>
+          </div>
+        );
+      })}
+      <button
+        type="button"
+        disabled={filters.length >= 10 || fields.length === 0}
+        onClick={() => {
+          const f = fields[0];
+          if (f) onChange([...filters, { field: f.internalName, op: validFilterOps(f.type)[0] ?? 'is-blank' }]);
+        }}
+      >
+        Add filter
+      </button>
+    </fieldset>
+  );
+}
+
+function SortEditor({ source, sorts, onChange }: { source: DataSource | undefined; sorts: SortSpec[]; onChange: (s: SortSpec[]) => void }) {
+  const s = sorts[0];
+  return (
+    <div className="row wrap">
+      <FieldSelect label="Sort by" source={source} value={s?.field} onChange={(v) => onChange(v ? [{ field: v, direction: s?.direction ?? 'asc' }] : [])} />
+      {s && (
+        <label className="field">
+          Direction
+          <select aria-label="Sort direction" value={s.direction} onChange={(e) => onChange([{ ...s, direction: e.target.value === 'desc' ? 'desc' : 'asc' }])}>
+            <option value="asc">Ascending</option>
+            <option value="desc">Descending</option>
+          </select>
+        </label>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Configuration of a data-bound component: DATA, DISPLAY, BEHAVIOR and ACCESSIBILITY. Used by the add-to-page wizard
+ * and by the Inspector. Only choices that can work are offered (aggregations and operators follow the column type).
+ */
+export function DataComponentEditor({ component: c, dataSources, onChange }: Props) {
+  const source = dataSources.find((d) => d.id === c.binding.dataSourceId);
+  const setBinding = (patch: Partial<DataComponent['binding']>) => onChange({ ...c, binding: { ...c.binding, ...patch } } as DataComponent);
+  return (
+    <>
+      <h4>Data</h4>
+      <label className="field">
+        Data source
+        <select
+          aria-label="Data source"
+          value={c.binding.dataSourceId}
+          onChange={(e) => {
+            // switching source drops snapshot, filters and sorts: they belonged to the previous schema
+            const rest = { ...c.binding };
+            delete rest.snapshot;
+            onChange({ ...c, binding: { ...rest, dataSourceId: e.target.value, fields: [], filters: [], sorts: [], mode: 'design-preview' } } as DataComponent);
+          }}
+        >
+          {!source && <option value={c.binding.dataSourceId}>(missing data source)</option>}
+          {dataSources.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.displayName}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {c.type === 'dataTable' && (
+        <>
+          <ColumnsEditor source={source} fields={c.binding.fields} onChange={(fields) => setBinding({ fields })} />
+          <FiltersEditor source={source} filters={c.binding.filters as FilterSpec[]} onChange={(filters) => setBinding({ filters })} />
+          <SortEditor source={source} sorts={c.binding.sorts as SortSpec[]} onChange={(sorts) => setBinding({ sorts })} />
+          <h4>Display</h4>
+          <label className="field">
+            Title
+            <input value={c.caption} onChange={(e) => onChange({ ...c, caption: e.target.value })} />
+          </label>
+          <label>
+            <input type="checkbox" checked={c.showHeader} onChange={(e) => onChange({ ...c, showHeader: e.target.checked })} /> Show header
+          </label>
+          <label className="field">
+            Density
+            <select aria-label="Density" value={c.density} onChange={(e) => onChange({ ...c, density: e.target.value === 'dense' ? 'dense' : 'comfortable' })}>
+              <option value="comfortable">Comfortable</option>
+              <option value="dense">Dense</option>
+            </select>
+          </label>
+          <label>
+            <input type="checkbox" checked={c.striped} onChange={(e) => onChange({ ...c, striped: e.target.checked })} /> Striped rows
+          </label>
+          <label className="field">
+            Maximum visible rows (1 to {MAX_COMPONENT_ROWS})
+            <input aria-label="Maximum visible rows" inputMode="numeric" value={c.maxRows} onChange={(e) => onChange({ ...c, maxRows: Math.max(1, Math.min(MAX_COMPONENT_ROWS, Number(e.target.value) || MAX_COMPONENT_ROWS)) })} />
+          </label>
+          <h4>Behavior</h4>
+          <p className="muted">The initial sort and the filters above are applied when the page is built. Search, live sorting and pagination need scripts, which Static Safe pages do not have; they are not available yet.</p>
+          <h4>Accessibility</h4>
+          <p className="muted">The title becomes the table caption.</p>
+          <label className="field">
+            Empty-state text
+            <input value={c.emptyText} onChange={(e) => onChange({ ...c, emptyText: e.target.value })} />
+          </label>
+        </>
+      )}
+
+      {c.type === 'dataKpi' && (
+        <>
+          <FieldSelect
+            label="Calculate on column"
+            source={source}
+            value={c.calc.field}
+            onChange={(v) => {
+              const f = source?.schema.fields.find((x) => x.internalName === v);
+              const fn = isCalcValid(c.calc.fn, f) && v ? c.calc.fn : 'count';
+              onChange({ ...c, calc: { fn, ...(v ? { field: v } : {}) }, binding: { ...c.binding, fields: v ? [v] : [] } });
+            }}
+          />
+          <label className="field">
+            Calculation
+            <select
+              aria-label="Calculation"
+              value={c.calc.fn}
+              onChange={(e) => {
+                const fn = e.target.value as AggFn;
+                onChange({ ...c, calc: { ...c.calc, fn } });
+              }}
+            >
+              {validAggregations(c.calc.field ? source?.schema.fields.find((x) => x.internalName === c.calc.field) : undefined).map((fn) => (
+                <option key={fn} value={fn}>
+                  {AGG_LABEL[fn]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <FiltersEditor source={source} filters={c.binding.filters as FilterSpec[]} onChange={(filters) => setBinding({ filters })} />
+          <h4>Display</h4>
+          <label className="field">
+            Label
+            <input value={c.label} onChange={(e) => onChange({ ...c, label: e.target.value })} />
+          </label>
+          <label className="field">
+            Prefix
+            <input value={c.prefix} onChange={(e) => onChange({ ...c, prefix: e.target.value })} />
+          </label>
+          <label className="field">
+            Suffix
+            <input value={c.suffix} onChange={(e) => onChange({ ...c, suffix: e.target.value })} />
+          </label>
+          <h4>Accessibility</h4>
+          <label className="field">
+            Text when there is no value
+            <input value={c.emptyText} onChange={(e) => onChange({ ...c, emptyText: e.target.value })} />
+          </label>
+          <p className="muted">The label and the sentence describing the calculation are announced together with the value.</p>
+        </>
+      )}
+
+      {c.type === 'dataCards' && (
+        <>
+          <FieldSelect label="Title field" source={source} value={c.titleField} onChange={(v) => onChange({ ...c, ...(v ? { titleField: v } : { titleField: undefined }) })} />
+          <FieldSelect label="Subtitle field" source={source} value={c.subtitleField} onChange={(v) => onChange({ ...c, subtitleField: v })} />
+          <FieldSelect label="Body field" source={source} value={c.bodyField} onChange={(v) => onChange({ ...c, bodyField: v })} />
+          <FieldSelect label="Status field" source={source} value={c.statusField} onChange={(v) => onChange({ ...c, statusField: v })} />
+          <FieldSelect label="Metadata field" source={source} value={c.metaField} onChange={(v) => onChange({ ...c, metaField: v })} />
+          <FiltersEditor source={source} filters={c.binding.filters as FilterSpec[]} onChange={(filters) => setBinding({ filters })} />
+          <SortEditor source={source} sorts={c.binding.sorts as SortSpec[]} onChange={(sorts) => setBinding({ sorts })} />
+          <h4>Display</h4>
+          <label className="field">
+            Title
+            <input value={c.caption} onChange={(e) => onChange({ ...c, caption: e.target.value })} />
+          </label>
+          <label className="field">
+            Grid columns
+            <select aria-label="Grid columns" value={c.columns} onChange={(e) => onChange({ ...c, columns: Number(e.target.value) })}>
+              {[1, 2, 3, 4].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Density
+            <select aria-label="Density" value={c.density} onChange={(e) => onChange({ ...c, density: e.target.value === 'compact' ? 'compact' : 'comfortable' })}>
+              <option value="comfortable">Comfortable</option>
+              <option value="compact">Compact</option>
+            </select>
+          </label>
+          <label>
+            <input type="checkbox" checked={c.statusAccent} onChange={(e) => onChange({ ...c, statusAccent: e.target.checked })} /> Status accent (the status text is always shown too)
+          </label>
+          <label className="field">
+            Maximum cards (1 to {MAX_CARDS})
+            <input aria-label="Maximum cards" inputMode="numeric" value={c.maxCards} onChange={(e) => onChange({ ...c, maxCards: Math.max(1, Math.min(MAX_CARDS, Number(e.target.value) || MAX_CARDS)) })} />
+          </label>
+          <h4>Accessibility</h4>
+          <label className="field">
+            Empty-state text
+            <input value={c.emptyText} onChange={(e) => onChange({ ...c, emptyText: e.target.value })} />
+          </label>
+        </>
+      )}
+    </>
+  );
+}

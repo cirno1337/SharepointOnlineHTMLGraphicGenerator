@@ -5,6 +5,11 @@ import type { WorkbookData } from '../core/excel/types';
 import { defaultLabelAdjacent, validateSelector, type LabelAdjacentSelector } from '../core/livedata/selector';
 import type { LiveSource } from '../core/livedata/source';
 import { isSafeHref, LEGACY_CELL_NOTICE, linkKind, type Binding, type Component, type Selection } from '../core/project';
+import { isDataComponent } from '../core/data/binding';
+import type { DataSource } from '../core/data/types';
+import type { PreviewSample } from '../core/data/viewModel';
+import { DataComponentEditor } from './DataComponentEditor';
+import { ExportModeControls } from './DataComponentWizard';
 import type { Pick } from './WorkbookPanel';
 
 interface Props {
@@ -12,6 +17,8 @@ interface Props {
   workbook: WorkbookData | null;
   pick: Pick | null;
   liveSources: LiveSource[];
+  dataSources: DataSource[];
+  previews: Record<string, PreviewSample | 'expired'>;
   onChange: (c: Component) => void;
 }
 
@@ -304,7 +311,7 @@ function BindingEditor({ component, workbook, pick, onChange }: { component: Ext
   );
 }
 
-export function Inspector({ component, workbook, pick, liveSources, onChange }: Props) {
+export function Inspector({ component, workbook, pick, liveSources, dataSources, previews, onChange }: Props) {
   if (!component) {
     return (
       <section aria-labelledby="insp-h" className="panel">
@@ -317,6 +324,12 @@ export function Inspector({ component, workbook, pick, liveSources, onChange }: 
   return (
     <section aria-labelledby="insp-h" className="panel">
       <h2 id="insp-h">Inspector: {c.type}</h2>
+      {isDataComponent(c) && (
+        <>
+          <DataComponentEditor component={c} dataSources={dataSources} onChange={onChange} />
+          <ExportModeControls component={c} dataSources={dataSources} previews={previews} onChange={onChange} />
+        </>
+      )}
       {c.type === 'heading' && (
         <>
           <label className="field">

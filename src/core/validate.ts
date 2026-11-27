@@ -1,4 +1,6 @@
 import { MAX_HTML_BYTES } from './capabilities';
+import { isDataComponent } from './data/binding';
+import { resolveData } from './data/viewModel';
 import { INTERACTIVE_CSP, STATIC_CSP } from './export/render';
 import { LIVEDATA_WARNING, MAX_LIVE_SOURCES, PERMISSION_BLOCKER_NOTICE, SELECTOR_SEMANTICS_NOTICE } from './livedata/constants';
 import { validateSelector } from './livedata/selector';
@@ -55,7 +57,39 @@ export function validateProject(project: Project, opts: ValidateProjectOptions =
       }
     }
   }
+  issues.push(...validateData(project));
   issues.push(...validateLive(project, opts));
+  return issues;
+}
+
+export const DATA_PREVIEW_EXPORT_ERROR = 'This component uses SharePoint List preview data. Choose Snapshot export or configure a supported LiveData source before exporting.';
+export const DATA_LIVE_DISABLED_ERROR = 'Live SharePoint List is experimental and disabled: Studio has not yet verified the runtime binding contract. Choose Snapshot export instead.';
+
+/** Data-bound components (M5): preview rows never export; only a confirmed snapshot can. */
+function validateData(project: Project): Issue[] {
+  const issues: Issue[] = [];
+  const { page } = project;
+  for (const c of page.components) {
+    if (!isDataComponent(c)) continue;
+    const err = (code: string, message: string) => issues.push({ severity: 'error', code, message, componentId: c.id });
+    const warn = (code: string, message: string) => issues.push({ severity: 'warning', code, message, componentId: c.id });
+    const label = c.type === 'dataKpi' ? c.label : c.caption;
+    if (c.type === 'dataKpi' ? !c.label.trim() : !c.caption.trim()) warn('data-label', `${c.type === 'dataKpi' ? 'Data KPI needs a label.' : 'Add a caption so the component has an accessible name.'}`);
+    const sameName = page.components.filter((o) => isDataComponent(o) && o.type === c.type && o.id !== c.id && (o.type === 'dataKpi' ? o.label : o.caption) === label).length;
+    if (label.trim() && sameName > 0) warn('data-duplicate-label', 'Another component of this kind has the same title; screen reader users cannot tell them apart. Give each its own title.');
+    const r = resolveData(c, page.dataSources, { target: 'export', previews: {}, connected: [] });
+    if (r.state === 'missing-source') err('data-source-missing', `"${label || c.type}": ${r.message}`);
+    else if (r.state === 'missing-field') err('data-field-missing', `"${label || c.type}": ${r.message}`);
+    else if (r.state === 'invalid-calculation') err('data-calc-invalid', `"${label || c.type}": ${r.message}`);
+    else if (r.state === 'snapshot-stale') err('data-snapshot-stale', `"${label || c.type}": ${r.message}`)
+    else if (c.binding.mode === 'design-preview') err('data-preview-not-exportable', DATA_PREVIEW_EXPORT_ERROR);
+    else if (c.binding.mode === 'live') err('data-live-disabled', DATA_LIVE_DISABLED_ERROR);
+    else if (!c.binding.snapshot) err('data-snapshot-missing', 'Snapshot mode needs a confirmed snapshot: open the component settings and embed one.');
+    else {
+      const n = c.binding.snapshot.rows.length;
+      warn('data-snapshot-embedded', `Embeds ${n} SharePoint record${n === 1 ? '' : 's'} (${c.binding.snapshot.fields.length} fields) as a snapshot. Anyone who can view the page may receive it.`);
+    }
+  }
   return issues;
 }
 

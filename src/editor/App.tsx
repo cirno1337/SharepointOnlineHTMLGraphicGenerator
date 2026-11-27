@@ -1,4 +1,6 @@
-import { useMemo, useReducer, useState } from 'react';
+import { useCallback, useMemo, useReducer, useState } from 'react';
+import { isDataComponent, type DataComponent } from '../core/data/binding';
+import { resolveData, type DataContext, type PreviewSample } from '../core/data/viewModel';
 import { applyRefresh, planRefresh, type RefreshPlan } from '../core/excel/refresh';
 import type { WorkbookData } from '../core/excel/types';
 import { exportContext, renderPage } from '../core/export/render';
@@ -29,7 +31,37 @@ export function App() {
 
   const [scenario, setScenario] = useState<MockScenario>('ok');
 
+  // Memory-only preview rows for data-bound components. Never saved, never exported; cleared when a project is loaded.
+  const [previews, setPreviews] = useState<Record<string, PreviewSample | 'expired'>>({});
+  const [connectedIds, setConnectedIds] = useState<string[]>([]);
+  const [previewRequest, setPreviewRequest] = useState<string | null>(null);
+  const onPreview = useCallback((sourceId: string, sample: PreviewSample | null) => {
+    setPreviews((p) => {
+      const next = { ...p };
+      if (sample) next[sourceId] = sample;
+      else delete next[sourceId];
+      return next;
+    });
+  }, []);
+  const onExpireAll = useCallback(() => setPreviews((p) => Object.fromEntries(Object.keys(p).map((k) => [k, 'expired' as const]))), []);
+  const onPreviewRequestDone = useCallback(() => setPreviewRequest(null), []);
+  const dataCtx: DataContext = useMemo(() => ({ target: 'editor', previews, connected: connectedIds }), [previews, connectedIds]);
+
+  // html is what an export would contain (no preview rows): it is what gets validated. The canvas shows ditorHtml.
   const html = useMemo(() => renderPage(project), [project]);
+  const editorHtml = useMemo(() => renderPage(project, undefined, dataCtx), [project, dataCtx]);
+  const dataNeeds = useMemo(() => {
+    const out = new Map<string, { name: string; state: 'needs-sample' | 'needs-reconnect' | 'preview-expired'; count: number }>();
+    for (const c of project.page.components) {
+      if (!isDataComponent(c) || c.binding.mode !== 'design-preview') continue;
+      const r = resolveData(c, project.page.dataSources, dataCtx);
+      if (r.state === 'needs-sample' || r.state === 'needs-reconnect' || r.state === 'preview-expired') {
+        const prev = out.get(c.binding.dataSourceId);
+        out.set(c.binding.dataSourceId, { name: r.source?.displayName ?? c.binding.dataSourceId, state: r.state, count: (prev?.count ?? 0) + 1 });
+      }
+    }
+    return [...out.entries()];
+  }, [project.page.components, project.page.dataSources, dataCtx]);
   const issues = useMemo(
     () => [...validateProject(project, { liveEnabled: LIVE_ENABLED }), ...validateHtml(html, { profile: project.page.exportProfile })],
     [project, html],
@@ -55,6 +87,8 @@ export function App() {
   function saveProject() {
     if (project.page.liveSources.length > 0 && !window.confirm('This project contains SharePoint workbook item URLs (tenant host and workbook identifiers). Do not commit or share the project file. Save it?')) return;
     if (project.page.dataSources.length > 0 && !window.confirm('This project contains SharePoint list schemas (site and list names, column names and choices). They may be tenant-sensitive. No sample rows are saved. Save it?')) return;
+    const snapshots = project.page.components.filter((c) => isDataComponent(c) && c.binding.snapshot).length;
+    if (snapshots > 0 && !window.confirm(`This project contains ${snapshots} embedded snapshot(s) of SharePoint records that you confirmed for export. Do not commit or share the project file. Save it?`)) return;
     downloadText(safeFileName(project.name, 'studio.json'), 'application/json', JSON.stringify(project, null, 2));
   }
 
@@ -62,6 +96,7 @@ export function App() {
     if (!window.confirm(`Replace the current project with the "${BASELINE_TEMPLATE_NAME}" template? Unsaved changes will be lost.`)) return;
     const p = buildBaselineProject();
     dispatch({ type: 'load', project: p });
+    setPreviews({});
     setSelectedId(p.page.components[0]?.id ?? null);
     setMessage({ kind: 'ok', text: `Loaded template "${BASELINE_TEMPLATE_NAME}". Edit the same-site link target before a tenant test.` });
   }
@@ -72,11 +107,12 @@ export function App() {
       const r = parseProject(JSON.parse(await file.text()));
       if (!r.ok) return setMessage({ kind: 'error', text: `Invalid project file: ${r.error}` });
       dispatch({ type: 'load', project: r.project });
+      setPreviews({});
       setSelectedId(r.project.page.components[0]?.id ?? null);
       setMessage(
         r.legacyComponentIds.length > 0
           ? { kind: 'error', text: `Opened ${r.project.name}. ${r.legacyComponentIds.length} Live KPI(s) used a removed cell-address selection. ${LEGACY_CELL_NOTICE}` }
-          : { kind: 'ok', text: `Opened ${r.project.name}.` },
+          : { kind: 'ok', text: `Opened ${r.project.name}.${r.project.page.components.some((c) => isDataComponent(c) && c.binding.snapshot) ? ' This project embeds snapshot(s) of SharePoint records that will be exported with the page: review them in the component settings.' : ''}` },
       );
     } catch {
       setMessage({ kind: 'error', text: 'The file is not valid JSON.' });
@@ -126,7 +162,21 @@ export function App() {
       <main className="layout">
         <div className="col">
           <Outline components={project.page.components} selectedId={selectedId} onSelect={setSelectedId} dispatch={dispatch} liveEnabled={LIVE_ENABLED} />
-          <DataSourcesPanel dataSources={project.page.dataSources} dispatch={dispatch} />
+          <DataSourcesPanel
+            dataSources={project.page.dataSources}
+            dispatch={dispatch}
+            previews={previews}
+            onPreview={onPreview}
+            onExpireAll={onExpireAll}
+            onConnectedChange={setConnectedIds}
+            dataCtx={dataCtx}
+            onAddComponent={(c: DataComponent) => {
+              dispatch({ type: 'insert', component: c });
+              setSelectedId(c.id);
+            }}
+            previewRequest={previewRequest}
+            onPreviewRequestDone={onPreviewRequestDone}
+          />
           <WorkbookPanel
             workbook={workbook}
             hasBindings={hasBindings}
@@ -139,7 +189,25 @@ export function App() {
           />
         </div>
         <div className="col wide">
-          <Preview html={html} interactive={interactive} mockScript={mockScript} />
+          {dataNeeds.length > 0 && (
+            <section aria-label="Components waiting for data" className="banner" data-testid="data-needs">
+              {dataNeeds.map(([id, n]) => (
+                <p key={id}>
+                  <strong>{n.name}</strong>: {n.count} component{n.count === 1 ? '' : 's'}.{' '}
+                  {n.state === 'needs-sample' ? 'Load sample data to preview this component.' : n.state === 'preview-expired' ? 'Preview data is no longer available. Reconnect the data source to preview.' : 'Reconnect data source to preview.'}
+                  {n.state === 'needs-sample' && (
+                    <>
+                      {' '}
+                      <button type="button" onClick={() => setPreviewRequest(id)}>
+                        Read preview
+                      </button>
+                    </>
+                  )}
+                </p>
+              ))}
+            </section>
+          )}
+          <Preview html={editorHtml} interactive={interactive} mockScript={mockScript} />
         </div>
         <div className="col">
           {plan && (
@@ -156,7 +224,7 @@ export function App() {
           )}
           {LIVE_ENABLED && <LiveDataPanel project={project} dispatch={dispatch} scenario={scenario} onScenario={setScenario} />}
           <TenantExportPanel project={project} hasErrors={hasErrors} liveEnabled={LIVE_ENABLED} />
-          <Inspector component={selected} workbook={workbook} pick={pick} liveSources={project.page.liveSources} onChange={update} />
+          <Inspector component={selected} workbook={workbook} pick={pick} liveSources={project.page.liveSources} dataSources={project.page.dataSources} previews={previews} onChange={update} />
           <ValidationPanel issues={issues} />
           <CapabilitiesPanel />
         </div>

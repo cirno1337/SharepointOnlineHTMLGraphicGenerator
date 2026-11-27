@@ -34,3 +34,7 @@ Companion not running or unreachable; no pairing or wrong host; pairing expired 
 - Not transferred in this prototype: URL, image, location and taxonomy values (they arrive empty); UNVERIFIED_IN_TENANT item shapes remain unverified.
 - One Studio page per pairing (a second page is refused as a replay).
 - National-cloud hosts parse, but the manifest has no site access at all, so they behave the same (activeTab only).
+
+
+## M5 note
+Page components consume the same minimized, validated preview rows the bridge already delivers; the bridge itself is unchanged. Disconnect or a session end marks previews expired (components keep their configuration and show "Preview data is no longer available.").

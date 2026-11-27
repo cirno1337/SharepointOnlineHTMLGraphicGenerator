@@ -1,7 +1,7 @@
-import type { Component, ComponentType } from '../core/project';
+import type { Component, SimpleComponentType } from '../core/project';
 import type { Action } from './state';
 
-const TYPES: { type: ComponentType; label: string }[] = [
+const TYPES: { type: SimpleComponentType; label: string }[] = [
   { type: 'heading', label: 'Heading' },
   { type: 'text', label: 'Text' },
   { type: 'callout', label: 'Callout' },
@@ -11,7 +11,7 @@ const TYPES: { type: ComponentType; label: string }[] = [
   { type: 'stamp', label: 'Export info' },
 ];
 /** Offered only when VITE_EXPERIMENTAL_EXCEL_LIVE=true. */
-const LIVE_TYPE: { type: ComponentType; label: string } = { type: 'liveKpi', label: 'Live KPI (experimental)' };
+const LIVE_TYPE: { type: SimpleComponentType; label: string } = { type: 'liveKpi', label: 'Live KPI (experimental)' };
 
 export function summary(c: Component): string {
   switch (c.type) {
@@ -29,6 +29,12 @@ export function summary(c: Component): string {
       return `KPI: ${c.label}${c.binding ? ' (bound)' : ''}`;
     case 'table':
       return `Table: ${c.caption}${c.binding ? ' (bound)' : ''}`;
+    case 'dataTable':
+      return `Data table: ${c.caption || 'untitled'} (${c.binding.mode})`;
+    case 'dataKpi':
+      return `Data KPI: ${c.label} (${c.binding.mode})`;
+    case 'dataCards':
+      return `Data cards: ${c.caption || 'untitled'} (${c.binding.mode})`;
     case 'liveKpi':
       return `Live KPI: ${c.label} (${c.worksheet}, ${c.selector.type === 'label-adjacent' ? 'row label' : 'removed cell selection'}, experimental)`;
   }

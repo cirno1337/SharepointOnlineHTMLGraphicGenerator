@@ -30,3 +30,6 @@ Build with `VITE_EXPERIMENTAL_EXCEL_LIVE=true` to enable an experimental mode th
 
 ## Data sources (design time, new)
 **Data sources** reads the columns of a SharePoint list so you can design with real field types. It uses *your* existing access, read-only, and nothing about it is exported: exported pages never contact SharePoint. Paste a site or list URL, then either import a `.sphs-schema.json` (offline) or connect through the CLI for Microsoft 365 with the local companion (`npm run companion -- --host tenant.sharepoint.com`; sign in to the CLI yourself). Only the schema and your choices are saved with the project; sample rows (optional, 25 by default, 50 at most) stay in memory. The Browser Bridge is documented but not shipped. See `docs/architecture/data-foundation.md`. SharePoint List LiveData is research only and not implemented.
+
+## Data-bound components (M5)
+From a connected SharePoint list, Data sources -> Create component (Table, KPI or Cards) -> Add to page. Components show memory-only sample rows in Studio. They are blocked from export until you embed a confirmed snapshot (Export mode in the Inspector). See docs/audits/data-bound-components-audit.md.

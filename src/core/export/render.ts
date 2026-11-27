@@ -5,7 +5,10 @@ import { FRESHNESS_HINT } from '../livedata/constants';
 import type { LiveSelector } from '../livedata/selector';
 import { compileManifest, type CompiledManifest } from '../livedata/manifest';
 import { RUNTIME_SOURCE } from '../livedata/runtime';
+import type { DataContext } from '../data/viewModel';
+import { isDataComponent } from '../data/binding';
 import { escapeHtml, formatCell } from './escape';
+import { DATA_CSS, renderDataComponent } from './renderData';
 
 /**
  * Content-Security-Policy delivered via <meta http-equiv>. Every directive is justified in
@@ -83,6 +86,9 @@ const LIVE_CSS = `
 interface RenderOptions {
   interactive: boolean;
   manifest: CompiledManifest | null;
+  dataSources: Project['page']['dataSources'];
+  data: DataContext | undefined;
+  lang: string;
 }
 
 function domId(id: string): string {
@@ -163,6 +169,7 @@ function tableData(c: Extract<Component, { type: 'table' }>) {
 }
 
 function renderComponent(c: Component, ctx: RenderContext | undefined, opts: RenderOptions): string {
+  if (isDataComponent(c)) return renderDataComponent(c, opts.dataSources, opts.data, opts.lang);
   switch (c.type) {
     case 'liveKpi':
       return renderLiveKpi(c, opts);
@@ -200,7 +207,7 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
  * - zero scripts, zero network references, zero editor state
  * - all user and workbook text is HTML-escaped
  */
-export function renderPage(project: Project, ctx?: RenderContext): string {
+export function renderPage(project: Project, ctx?: RenderContext, data?: DataContext): string {
   const { page } = project;
   const accent = /^#[0-9a-fA-F]{6}$/.test(page.accent) ? page.accent : '#0f6cbd';
   const lang = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(page.lang) ? page.lang : 'en';
@@ -208,9 +215,9 @@ export function renderPage(project: Project, ctx?: RenderContext): string {
   const liveIds = new Set(page.components.flatMap((c) => (c.type === 'liveKpi' ? [c.sourceId] : [])));
   const hasLive = liveIds.size > 0 || page.components.some((c) => c.type === 'liveKpi');
   const manifest = interactive && hasLive ? compileManifest(page.liveSources, liveIds) : null;
-  const opts: RenderOptions = { interactive, manifest };
+  const opts: RenderOptions = { interactive, manifest, dataSources: page.dataSources, data, lang };
   const body = page.components.map((c) => renderComponent(c, ctx, opts)).join('\n');
-  const css = CSS.replace('__ACCENT__', accent) + (interactive && hasLive ? `\n${LIVE_CSS}` : '');
+  const css = CSS.replace('__ACCENT__', accent) + (interactive && hasLive ? `\n${LIVE_CSS}` : '') + (page.components.some(isDataComponent) ? `\n${DATA_CSS}` : '');
   const scripts = interactive && hasLive ? `\n${manifest?.scriptTag ?? ''}\n<script>\n${RUNTIME_SOURCE}\n</script>` : '';
   return `<!doctype html>
 <html lang="${escapeHtml(lang)}">

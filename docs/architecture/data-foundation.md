@@ -56,3 +56,13 @@ Excluded by default (and hidden unless "Show system fields (advanced)" is ticked
 
 ## Compatibility
 `page.dataSources` defaults to `[]`: existing projects load unchanged. Exporter and validator ignore data sources; `tests/data-core.test.ts` and `tests/data-integration.test.ts` assert a byte-identical export with and without them.
+
+
+## M5: data-bound components (2026-11-27)
+```
+connector -> StudioDataSet (schema + memory-only rows in App state)
+   -> binding {dataSourceId, fields, filters, sorts, mode}
+   -> resolveData: filter -> sort -> (aggregate | group) -> view model
+   -> renderDataComponent (escaped HTML): editor canvas, wizard preview, export
+```
+`src/core/data/binding.ts` (schemas, valid aggregations and operators), `viewModel.ts` (states and view models), `snapshot.ts` (confirmed copy and summary), `drafts.ts` (starting points and suggestion mapping), `src/core/export/renderData.ts` (HTML). Editor target shows preview rows; any other target shows placeholders for design-preview components and rows only from a confirmed snapshot. See `docs/audits/data-bound-components-audit.md` and D-030.

@@ -40,3 +40,5 @@ npm run build
 - Do not generalize the Excel LiveData contract to SharePoint Lists; list LiveData stays disabled until observed with approval.
 
 - The Browser Bridge extension (`browser-bridge-extension/`) is a development build: never install, load or publish it on the user's behalf; its manifest is pinned by `tests/bridge-manifest.test.ts` and must not gain permissions, host permissions, content scripts, storage or `externally_connectable` without a new audit. The only request policy is `src/core/bridge/allowlist.ts`. M6-A (real CLI) stays `BLOCKED_BY_CLI_AUTH_SETUP`.
+
+- Data-bound components: design-preview rows never export (validation blocks it), a snapshot is the only exportable mode and needs the informed confirmation; never persist sample rows; render list values as escaped text only; SharePoint List live data stays experimental-disabled (D-030).

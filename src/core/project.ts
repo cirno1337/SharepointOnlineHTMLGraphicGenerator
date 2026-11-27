@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_LIVE_SOURCES } from './livedata/constants';
+import { DataCardsSchema, DataKpiSchema, DataTableSchema } from './data/binding';
 import { DataSourceSchema, MAX_DATA_SOURCES } from './data/types';
 import { defaultLabelAdjacent, LiveSelectorSchema } from './livedata/selector';
 import { LiveSourceSchema } from './livedata/source';
@@ -99,9 +100,15 @@ export const ComponentSchema = z.discriminatedUnion('type', [
     criticalAt: z.number().finite().optional(),
     fallback: z.object({ value: text(200), importedAt: z.string().max(40).optional() }).optional(),
   }),
+  /** Data-bound components (M5): schema and field choices only; rows are memory-only unless a snapshot was confirmed. */
+  DataTableSchema,
+  DataKpiSchema,
+  DataCardsSchema,
 ]);
 export type Component = z.infer<typeof ComponentSchema>;
 export type ComponentType = Component['type'];
+/** Component types created with the Outline's Add buttons. Data components are created from a data source instead. */
+export type SimpleComponentType = Exclude<ComponentType, 'dataTable' | 'dataKpi' | 'dataCards'>;
 
 export const ProjectSchema = z.object({
   schemaVersion: z.literal(1),
@@ -143,7 +150,7 @@ export function newId(): string {
   return `c${Date.now().toString(36)}${counter}`;
 }
 
-export function newComponent(type: ComponentType): Component {
+export function newComponent(type: SimpleComponentType): Component {
   const id = newId();
   switch (type) {
     case 'heading':
