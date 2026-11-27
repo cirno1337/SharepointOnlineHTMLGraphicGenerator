@@ -82,3 +82,7 @@ Protocol, four-shape GET allow-list, mock transport and a tested permission draf
 
 ## D-026 Data minimisation defaults (2026-11-27)
 Schema persists; samples never do (memory only, at most 50 rows, selected fields, display names for people, attachments never read). System, hidden, unsupported and attachment fields are excluded by default. Type overrides are display-only. `.sphs-schema.json` carries no rows, identities, tokens or sharing links and rejects executable or sensitive content. SharePoint List LiveData is research only; its provider is a disabled placeholder (D-021 does not generalize to lists).
+
+
+## D-027 The browser session, not the CLI, is the preferred discovery path (2026-11-27)
+M6-A (real CLI) is blocked by CLI auth setup (organization-approved app id, a native optional dependency missing under Node 26), and Studio must not create app registrations or consent. M6-B showed that the four allow-listed same-origin GET shapes work in an authenticated SharePoint tab with no cookie or token extraction. Therefore the Browser Bridge (still unbuilt) is the planned primary connector and the CLI connector stays an optional fallback until a real M6-A succeeds. The connector priority in code (Browser Bridge, then CLI, then schema import) already matches this. Recommended extension permissions: `activeTab` + `scripting` on explicit click, a loopback host permission, optional SharePoint host permission only if a prototype needs it.

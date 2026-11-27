@@ -24,3 +24,10 @@ Not used: `m365 request` (accepts any URL with a token; no host allow-list was f
 - If the CLI is missing or signed out, Studio shows the guidance and the schema-import path stays available.
 - Windows: the `m365.cmd` shim is started through a shell only after every argument matches `^[A-Za-z0-9_\-.,:/@~]+$`; site URLs containing percent-encoded characters (for example spaces) are therefore refused on Windows with a clear message. Use schema import or the future Browser Bridge for such sites.
 - Real-environment status: `m365` is **not installed** in the development environment, so the slice was verified with a fake runner and fake spawn only. Acceptance for "schema and up to 50 items retrieved" against a real CLI is outstanding (M6).
+
+
+## M6-A status: BLOCKED_BY_CLI_AUTH_SETUP (2026-11-27)
+- CLI for Microsoft 365 **v12.0.0** was installed globally by the user; `m365 version` prints `"v12.0.0"`.
+- Login was **not completed**. (1) `m365 login --authType deviceCode` prompted for an `appId`: v12 requires an Entra app registration ID unless one is defined elsewhere, and none was supplied. (2) The login then crashed with `Cannot find package '@azure/msal-node-extensions'`: that package is an **optional** dependency of the CLI (`optionalDependencies`, absent from the installed copy) that did not install under the Node 26.13.1 installation (npm warned that `prebuild-install` is deprecated, suggesting a native addon). Whether Node 22 would fix it is a **hypothesis, untested**.
+- Not done, by decision: no app registration, client id, permission grant, admin consent, `m365 setup` or second CLI identity was created or requested; Node was not changed; the CLI token cache and connection files were not read; no tenant request was made through the CLI.
+- Consequence: the CLI connector stays an **optional fallback**. It is verified only against the documented commands, a fake runner and a real local companion process. It must not become the preferred connector until a real M6-A succeeds. Open: real exit codes, real person/lookup output shapes, `--properties RootFolder/ServerRelativeUrl`, the Windows percent-encoding limitation.

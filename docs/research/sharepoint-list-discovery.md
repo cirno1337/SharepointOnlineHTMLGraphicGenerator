@@ -37,3 +37,33 @@ The REST `Field` resource page and its property names (`InternalName`, `Title`, 
   - `m365 spo listitem list --webUrl <webUrl> (--listId | --listTitle | --listUrl) [--fields a,b] [--pageSize n] [--pageNumber n]` (pageSize default 5000; pageNumber is 0-based; without paging it returns all items; there is no `--id`/`--title` flag)
 - Exit codes on error are **not documented**: Studio treats a non-zero exit, a non-JSON body or a timeout as failure and classifies the error from sanitized stderr.
 - `m365 request` accepts any URL with a bearer token for it and no host allow-list was found (**UNVERIFIED that none exists**). Studio does **not** use it.
+
+
+## M6-B verification: read-only REST from an authenticated browser session (2026-11-27)
+
+Environment: SharePoint Online, one tenant, the AUTHOR browser session (a site collection administrator, so this verifies **shapes and connector behavior only**, never ordinary-user permissions). Target: an ordinary custom list (`BaseTemplate` 100, three items, 103 fields of which 43 visible) that the user chose as test data; its name, ids and values are not recorded. Five GET requests, all same-origin relative paths, `Accept: application/json;odata=nometadata`, each checked against the code allow-list (`assertReadOnlyRelativeGet`) before it ran. No POST, no `$batch`, no `contextinfo`, no digest, no permission or sharing endpoint, no cookies, tokens, headers or HAR read; nothing written to disk or Git.
+
+### Requests executed (sanitized shapes)
+1. `GET /_api/web/lists?$select=Id,Title,ItemCount,Hidden,BaseTemplate,RootFolder/ServerRelativeUrl&$expand=RootFolder&$top=500` (site inventory).
+2. `GET /_api/web/lists(guid'<id>')?$select=...&$expand=RootFolder` (list metadata).
+3. `GET /_api/web/lists(guid'<id>')/fields?$top=1000` (fields collection).
+4. `GET /_api/web/lists(guid'<id>')/items?$top=25&$select=<15 fields, people and lookups as X/Title>&$expand=<those>` (twice, once to read the person shape).
+A web-identity GET (`/_api/web`) is **not** in the four-shape allow-list and was not executed; it is not needed because list identity comes from the lists collection.
+
+### Verified
+- All requests returned HTTP 200 JSON with the results in a `value` array (no `d`/`results` wrapper in nometadata mode) and **no next link**: 107 lists, 103 fields, 3 items.
+- Lists: `Id`, `Title`, `ItemCount`, `Hidden`, `BaseTemplate` and `RootFolder.ServerRelativeUrl` (a string path) present on every list.
+- **The fields-collection GET shape works** (previously UNVERIFIED). Property names confirmed: `Id` (GUID string), `InternalName`, `Title`, `TypeAsString`, `FieldTypeKind` (number), `Required`, `Hidden`, `ReadOnlyField`, `Sealed`, `Indexed`, `EnforceUniqueValues`, `FromBaseType` (booleans) and `SchemaXml` (string, at most 5.7 KB) on all 103 fields; `AllowMultipleValues`, `LookupList`, `LookupField` on Lookup and User fields; `Choices` as an **array of strings** on Choice fields; `RichText` (boolean) on Note fields; `MaxLength` on Text; `DisplayFormat` (number); `SelectionMode` (number) on User fields; `CurrencyLocaleId` (number) even on a plain Number column.
+- Property differences from the assumptions: **`UserSelectionMode` does not exist** (`SelectionMode` does); `Decimals` and `Format` are **not properties** (decimals and date/choice format live in `SchemaXml` attributes such as `Decimals="2"`, `Format="DateOnly"`); `ResultType` is not a property (a Calculated column reports `OutputType`, a FieldType number, observed `2` = Text, and `ResultType="Text"` in its schema XML); `TermSetId` absent in this list. Many extra properties exist (for example `CustomFormatter`, which is column-formatting JSON and is never read or interpreted).
+- Items: both `Id` and `ID` are present; dates are ISO strings in UTC with a `Z` suffix; empty values are `null`; **an empty lookup is absent from the item** (not null); a person selected as `Author/Title` with `$expand` arrives as `{ "Title": "<display name>" }` only (no e-mail, login or claims); booleans are JSON booleans; Choice values are strings; Number values were all null in this list.
+- Field types actually observed: Text, Note, Number, Integer (hidden), Boolean, DateTime (date and time only), Choice, User, Lookup, Calculated (Text result), Attachments, Computed, Counter, Guid, File, ModStat, ContentTypeId. All 103 fields parse under the Studio native schema.
+- **UNVERIFIED_IN_TENANT** (not on this list): Currency, MultiChoice, UserMulti, LookupMulti, URL, Image/Thumbnail, Location, Taxonomy, date-only columns (so `DisplayFormat` 0, the `DateOnly` format of a plain DateTime column and the behavior of non-null lookup, number and multi-value item values are still unobserved), items beyond one page, and error responses (none occurred naturally; none were provoked).
+
+### Date and time
+Date-time columns return ISO UTC with `Z`; null for empty. Date-only values were not observed, so the `date-timezone` warning stays.
+
+### Corrections made from the observations
+Calculated result types now also read `OutputType`; number decimals and percentage are read from the schema XML and `ShowAsPercentage`; `SchemaXml` is truncated instead of failing a field; SharePoint-maintained base columns (read-only base columns other than ID, Created, Modified, Author, Editor) and the `_ColorHex0`/`_ColorTag0`/`_Emoji0` formatting helpers are classified as system fields; a same-origin path builder (`toSameOriginPath`) was added so the in-tab executor can only receive a site path plus an allow-listed plan path. Regression tests use synthetic shape-faithful fixtures (`tests/data-rest-shapes.test.ts`).
+
+### CLI comparison
+The real CLI could not be run (see `docs/connectors/m365-cli.md`: `BLOCKED_BY_CLI_AUTH_SETUP`), so every "CLI shape" entry is **UNKNOWN**; the CLI parsers remain compatible with the REST shapes because the CLI calls the same service, which is a hypothesis.

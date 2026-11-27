@@ -29,3 +29,19 @@ Exported HTML boundary (byte-identical exports with and without data sources; no
 
 ## Tenant actions that still need approval
 M6 read-only discovery on an authorized synthetic list (stop and ask if none exists); anything that creates lists/columns/data, changes permissions, generates a page from list LiveData or creates sharing links; installing an extension.
+
+
+## M6-B review (2026-11-27)
+Method: adversarial pass after the real read-only REST verification and the corrections. No further tenant request.
+
+| ID | Sev | Finding | Correction |
+|---|---|---|---|
+| G1 | MEDIUM (fixed) | Calculated columns report `OutputType` (a number), not `ResultType`; relying on the schema XML alone would fail if it were absent. | `OutputType` fallback; tests. |
+| G2 | MEDIUM (fixed) | Decimals and percentage are not properties; they were ignored. | Read from the schema XML and `ShowAsPercentage`; tests. |
+| G3 | MEDIUM (fixed) | `ComplianceAssetId` and the `_ColorHex0`/`_ColorTag0`/`_Emoji0` helper columns would have been offered as normal columns. | General rule for read-only base columns plus the helper pattern; tests. |
+| G4 | MEDIUM (fixed) | A long `SchemaXml` would have dropped the whole field (and with it part of the schema). | Truncated instead of failing; test. |
+| G5 | HIGH-risk class, none found, hardened | Absolute-URL substitution and path traversal in the in-tab executor input. | `toSameOriginPath` accepts only a validated site path plus an allow-listed plan path and returns a path, never a host; tests for absolute and protocol-relative URLs, dot segments, encoded dots/slashes, backslashes, queries, fragments. |
+| G6 | LOW (open) | The connector asks for one extra row (26) to detect truncation; the user-visible limit is 25. | The extra row is dropped before it reaches Studio; consider a "truncation unknown" mode that requests exactly 25. |
+| G7 | LOW (open) | Non-null lookup, number, URL, currency and multi-value item shapes, date-only columns and error bodies were not observable in this list. | Remain UNVERIFIED_IN_TENANT. |
+
+Reviewed and sound: people reduced to `{ Title }` by the request itself and again by the normalizer (no e-mail, login or claims in the observed data or the fixtures); empty lookups absent and handled; column-formatting JSON never read; samples memory only; no raw response, name, id, host or value in Git; exported HTML boundary tests unchanged and passing; the allow-list was not widened.

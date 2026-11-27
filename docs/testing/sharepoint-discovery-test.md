@@ -11,3 +11,7 @@ Only after the audit, with an **authorized synthetic list** (stop and ask if non
 2. REST property names (`Field` resource) and the GET form of the fields collection for the bridge request plan.
 3. Record sanitized results in `docs/research/sharepoint-list-discovery.md` (no hosts, ids, names).
 Not allowed without separate approval: creating a list, changing columns, adding data, changing permissions, generating a page from list LiveData, creating sharing links.
+
+
+## M6 status (2026-11-27)
+M6-A (real CLI): **BLOCKED_BY_CLI_AUTH_SETUP** (details in `docs/connectors/m365-cli.md`). M6-B (read-only REST from the authenticated browser session): done against one three-item test list; fields-collection GET shape, real property names, item shapes and the person/lookup/date behaviors listed in `docs/research/sharepoint-list-discovery.md` are verified; Currency, MultiChoice, UserMulti, LookupMulti, URL, Image, Location, Taxonomy, date-only columns, non-null lookups and numbers, paging and error bodies remain UNVERIFIED_IN_TENANT. Tests: `tests/data-rest-shapes.test.ts` (synthetic shape-faithful fixtures). M3 stays `BLOCKED_BY_CLI_AUTH_SETUP`; the four bridge request shapes are verified for reads (M4 request plan: feasible; extension not started).

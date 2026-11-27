@@ -59,3 +59,6 @@
 - Docs: architecture, connectors, discovery threat model, research references, test plan and audit.
 ### Not done
 - Real-CLI run, Browser Bridge extension, controlled tenant discovery (M6), SharePoint List LiveData (research only; provider disabled).
+
+### 0.4.0 addendum: M6-B (2026-11-27)
+- Verified the Browser Bridge read-only REST plan against a real three-item test list (fields collection GET, property names, item shapes). Corrections: calculated OutputType, number decimals/percentage from the schema XML, SharePoint-maintained base columns, tolerant SchemaXml, same-origin path builder. M6-A (real CLI) is BLOCKED_BY_CLI_AUTH_SETUP.
