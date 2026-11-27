@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_LIVE_SOURCES } from './livedata/constants';
+import { DataSourceSchema, MAX_DATA_SOURCES } from './data/types';
 import { defaultLabelAdjacent, LiveSelectorSchema } from './livedata/selector';
 import { LiveSourceSchema } from './livedata/source';
 
@@ -112,6 +113,8 @@ export const ProjectSchema = z.object({
     /** static-safe: no script, snapshot data only (default). interactive-safe: experimental LiveData runtime. */
     exportProfile: z.enum(['static-safe', 'interactive-safe']).default('static-safe'),
     liveSources: z.array(LiveSourceSchema).max(MAX_LIVE_SOURCES).default([]),
+    /** Design-time data sources: schema and field choices only, never sample rows. Not used by the exporter. */
+    dataSources: z.array(DataSourceSchema).max(MAX_DATA_SOURCES).default([]),
     components: z.array(ComponentSchema).max(500),
   }),
 });
@@ -128,6 +131,7 @@ export function emptyProject(): Project {
       accent: '#0f6cbd',
       exportProfile: 'static-safe',
       liveSources: [],
+      dataSources: [],
       components: [{ id: 'c1', type: 'heading', level: 1, text: 'Project status' }],
     },
   };

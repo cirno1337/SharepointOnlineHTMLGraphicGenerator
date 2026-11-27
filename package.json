@@ -15,6 +15,7 @@
     "test:e2e": "playwright test --trace off",
     "fixtures": "tsx scripts/make-fixtures.ts",
     "runtime": "tsx scripts/make-runtime.ts",
+    "companion": "tsx companion/main.ts",
     "schemas": "tsx scripts/make-schemas.ts",
     "validate-result": "tsx scripts/validate-result.ts"
   },
