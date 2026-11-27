@@ -46,6 +46,20 @@ export function assertReadOnlyRelativeGet(url: string): void {
     throw new ConnectorError('invalid-input', 'The request is not an allowed read-only SharePoint GET.');
   }
 }
+/**
+ * Builds the ONLY value the in-tab executor may fetch: a same-origin path (never an absolute URL, never a host)
+ * made of a validated site path plus an allow-listed plan path. The site path comes from the URL parser (dot
+ * segments, slashes and control characters already rejected); it is checked again here.
+ */
+export function toSameOriginPath(siteServerRelativeUrl: string, plan: string): string {
+  assertReadOnlyRelativeGet(plan);
+  const site = siteServerRelativeUrl === '/' ? '' : siteServerRelativeUrl.replace(/\/+$/, '');
+  const segments = site === '' ? [] : site.slice(1).split('/');
+  const ok = (site === '' || site.startsWith('/')) && !site.startsWith('//') && segments.every((s) => s !== '' && s !== '.' && s !== '..' && /^[A-Za-z0-9%._~!$'()*+,;=:@-]+$/.test(s) && !/%2e|%2f|%5c/i.test(s));
+  if (!ok) throw new ConnectorError('invalid-input', 'The site path is not valid for a same-origin request.');
+  return `${site}${plan}`;
+}
+
 export interface RestPlan {
   lists(): string;
   list(listId: string): string;

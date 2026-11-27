@@ -33,7 +33,11 @@ export const NativeFieldSchema = z.object({
   DisplayFormat: z.union([z.number(), z.string()]).optional(),
   RichText: bool,
   TermSetId: str,
-  SchemaXml: z.string().max(20000).optional(),
+  /** Observed up to about 5.7 KB per field; longer values are truncated instead of failing the whole schema. */
+  SchemaXml: z.string().transform((s) => s.slice(0, 20000)).optional(),
+  /** Calculated columns report their result type as a FieldType number (observed: 2 = Text). */
+  OutputType: z.union([z.number(), z.string()]).optional(),
+  ShowAsPercentage: bool,
   ResultType: str,
   SelectionMode: z.union([z.number(), z.string()]).optional(),
 });
@@ -131,9 +135,14 @@ export function mapNativeType(f: NativeSharePointField): MappedType {
         warnings.push(w('rich-text', 'Rich text can contain HTML. Studio treats it as untrusted and previews it as plain text.'));
       }
       break;
-    case 'number':
+    case 'number': {
       type = 'number';
+      // Observed: there is no `Decimals` property; the schema XML carries `Decimals="2"`. `ShowAsPercentage` is a property.
+      const dec = schemaAttr(f.SchemaXml, 'Decimals');
+      if (dec !== undefined && /^\d{1,2}$/.test(dec)) metadata.decimals = Number(dec);
+      if (f.ShowAsPercentage === true || (schemaAttr(f.SchemaXml, 'Percentage') ?? '').toLowerCase() === 'true') metadata.format = 'percentage';
       break;
+    }
     case 'integer':
       type = 'number';
       metadata.decimals = 0;
@@ -213,7 +222,8 @@ export function mapNativeType(f: NativeSharePointField): MappedType {
       if (f.TermSetId) metadata.taxonomyTermSetMasked = maskId(f.TermSetId);
       break;
     case 'calculated': {
-      const rt = (f.ResultType ?? schemaAttr(f.SchemaXml, 'ResultType') ?? '').toLowerCase();
+      const outputKind = f.OutputType !== undefined && Number.isInteger(Number(f.OutputType)) ? FIELD_TYPE_KIND[Number(f.OutputType)] : undefined;
+      const rt = (f.ResultType ?? schemaAttr(f.SchemaXml, 'ResultType') ?? (outputKind === 'Integer' ? 'number' : outputKind) ?? '').toLowerCase();
       const map: Record<string, StudioFieldType> = { text: 'text', number: 'number', currency: 'currency', boolean: 'boolean', datetime: dateKind(f) ?? 'datetime' };
       type = map[rt] ?? 'unknown';
       confidence = type === 'unknown' ? 'unknown' : 'inferred';
@@ -245,8 +255,19 @@ export function mapNativeType(f: NativeSharePointField): MappedType {
   return { type, nativeType: native, multiple, metadata, warnings, confidence };
 }
 
+/** Base-type columns users actually want (observed in a real list). Every other read-only base column is SharePoint-maintained. */
+const USEFUL_BASE_FIELDS = new Set(['ID', 'Id', 'Created', 'Modified', 'Author', 'Editor']);
+/** Modern list-formatting helper columns observed as _ColorHex0, _ColorTag0, _Emoji0. */
+const FORMAT_HELPER = /^_(ColorHex|ColorTag|Emoji)\d*$/;
+
 function isSystem(f: NativeSharePointField): boolean {
-  return f.Hidden === true || SYSTEM_FIELD_NAMES.has(f.InternalName) || (f.InternalName.startsWith('_') && f.FromBaseType === true);
+  return (
+    f.Hidden === true ||
+    SYSTEM_FIELD_NAMES.has(f.InternalName) ||
+    FORMAT_HELPER.test(f.InternalName) ||
+    (f.InternalName.startsWith('_') && f.FromBaseType === true) ||
+    (f.FromBaseType === true && f.ReadOnlyField === true && !USEFUL_BASE_FIELDS.has(f.InternalName))
+  );
 }
 
 /** Default inclusion: visible, supported, non-system and not attachments. Users can change it. */
