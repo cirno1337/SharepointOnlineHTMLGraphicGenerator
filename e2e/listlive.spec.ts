@@ -116,8 +116,8 @@ test('exported runtime in Chromium: projected Table/KPI/Cards, no network, no st
   for (const leak of ['Alex Example', '00000000-0000-4000', 'contoso']) expect(text, leak).not.toContain(leak);
   await page.locator('.sphs-list-live__refresh').first().click();
   await expect(page.locator('.sphs-list-live__refresh').first()).toBeDisabled(); // cooldown: no rapid refresh
-  const posts = await page.evaluate(() => (window as unknown as { __posts: unknown[] }).__posts);
-  expect(posts).toEqual([{ type: 'ka-html-viewer-refresh' }]);
+  // the message event is delivered asynchronously
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __posts: unknown[] }).__posts)).toEqual([{ type: 'ka-html-viewer-refresh' }]);
   expect(await page.evaluate(() => (window as unknown as { __storageTouched: boolean }).__storageTouched)).toBe(false);
   expect(requests.filter((u) => !u.startsWith('file:'))).toEqual([]);
 });
@@ -157,4 +157,27 @@ test('keyboard: the table region and the refresh control are reachable and label
   await expect(page.locator(':focus')).toHaveAttribute('role', 'region');
   await page.keyboard.press('Tab');
   await expect(page.locator(':focus')).toHaveText('Refresh data');
+});
+
+test('interactive live table: keyboard search, sort and pages; axe clean', async ({ page, browser }) => {
+  const it: DataTableComponent = { ...table, interactive: { search: true, sortable: true, pageSize: 10 } };
+  const path = writePage([it]);
+  const requests = await openAsHost(page, path, ok());
+  const s = page.locator('[data-sphs-list-live="table"]');
+  await expect(s.locator('tbody tr')).toHaveCount(10);
+  await page.keyboard.press('Tab');
+  await expect(page.locator(':focus')).toHaveAttribute('type', 'search');
+  await page.keyboard.type('Synthetic item 2');
+  await expect(s.locator('p.sphs-data-note[role="status"]')).toContainText('matching rows');
+  await page.keyboard.press('Tab'); // rows per page
+  await page.keyboard.press('Tab'); // region
+  await page.keyboard.press('Tab'); // first sort button
+  await expect(page.locator(':focus')).toHaveText('Title');
+  await page.keyboard.press('Enter');
+  await expect(s.locator('th[aria-sort]')).toHaveAttribute('aria-sort', 'descending');
+  await page.locator('input[type="search"]').fill('');
+  await s.getByRole('button', { name: 'Next page' }).click();
+  await expect(s.locator('p.sphs-data-note[role="status"]')).toContainText('Page 2 of 3');
+  expect(requests.filter((u) => !u.startsWith('file:'))).toEqual([]);
+  expect(await axeViolations(browser, path, ok())).toEqual([]);
 });

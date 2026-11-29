@@ -130,5 +130,11 @@ export const DATA_CSS = `
 .sphs-list-live__title{font-size:1.1rem;margin:0}
 .sphs-list-live__fallback{padding:.3rem .6rem;border:1px dashed currentColor;border-radius:4px;font-weight:600}
 .sphs-list-live__message{font-weight:600}
+.sphs-itable__controls,.sphs-itable__pager{display:flex;flex-wrap:wrap;gap:.75rem;align-items:flex-end;margin:.4rem 0}
+.sphs-itable__controls label{display:flex;flex-direction:column;gap:.2rem;font-size:.9rem}
+.sphs-itable__controls input,.sphs-itable__controls select,.sphs-itable__pager button{font:inherit;padding:.3rem .5rem;border:1px solid #616161;border-radius:4px;background:#fff;color:inherit}
+.sphs-itable__sort{font:inherit;font-weight:600;border:0;background:none;padding:0;cursor:pointer;text-align:left;color:inherit;text-decoration:underline}
+.sphs-itable button:focus-visible,.sphs-itable input:focus-visible,.sphs-itable select:focus-visible{outline:3px solid #005a9e;outline-offset:2px}
+.sphs-itable__pager button:disabled{opacity:.6;cursor:default}
 .sphs-accent-0{border-left-color:#0f6cbd}.sphs-accent-1{border-left-color:#0b6a0b}.sphs-accent-2{border-left-color:#8a5a00}.sphs-accent-3{border-left-color:#a4262c}.sphs-accent-4{border-left-color:#5c2e91}.sphs-accent-5{border-left-color:#005b70}.sphs-accent-6{border-left-color:#4a4a4a}
 `.trim();

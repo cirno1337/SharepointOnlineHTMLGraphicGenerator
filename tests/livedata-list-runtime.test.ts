@@ -70,7 +70,8 @@ describe('List LiveData manifest and export', () => {
     const entries = JSON.parse(m![1]!) as Record<string, unknown>[];
     expect(entries).toEqual([{ kind: 'list', spItemUrl: KEY, webUrl: WEB, listId: LIST_ID }]);
     expect(isValidListManifestEntry(entries[0])).toBe(true);
-    expect(html).not.toMatch(/ms-sp-authoring-source|cslViewLink|"label"|sharing|:x:\/|guestaccess/i);
+    expect(m![1]).not.toMatch(/label|sharing|:x:\/|guestaccess|cslViewLink/i);
+    expect(html).not.toMatch(/ms-sp-authoring-source|cslViewLink|guestaccess|sharing/i);
     expect(html).toContain(`<script>\n${LIST_RUNTIME_SOURCE}\n</script>`);
     expect(validateHtml(html, { profile: 'interactive-safe' }).filter((i) => i.severity === 'error')).toEqual([]);
   });
@@ -193,5 +194,56 @@ describe('List LiveData runtime in a page (jsdom, synthetic __LD_RESULTS__)', ()
     const s = doc.querySelector('[data-sphs-list-live]')!;
     expect(s.getAttribute('data-sphs-state')).toBe('TYPE_WARNING');
     expect(s.querySelector('.sphs-list-live__meta')?.textContent).toContain('shown as text');
+  });
+});
+
+describe('Interactive table (live, Interactive Safe)', () => {
+  const it2: DataTableComponent = { ...table, interactive: { search: true, sortable: true, pageSize: 10 } };
+  it('pure state: search over projected columns only, sort, pages, bounded search text', async () => {
+    const { interactiveTableState } = await import('../src/core/data/interactiveTable');
+    const proj = projectListLiveData(LIST_FX.result, ['Title', 'SyntheticCol12'], LIST_SCHEMA);
+    if (!proj.ok) throw new Error('fixture');
+    const fields = proj.value.fields;
+    const all = interactiveTableState(proj.value.records, fields, LIST_SCHEMA, { search: '', page: 1, pageSize: 10 });
+    expect(all).toMatchObject({ total: 23, matched: 23, pageCount: 3, page: 1, firstShown: 1, lastShown: 10 });
+    expect(all.rows).toHaveLength(10);
+    const last = interactiveTableState(proj.value.records, fields, LIST_SCHEMA, { search: '', page: 99, pageSize: 10 });
+    expect(last).toMatchObject({ page: 3, firstShown: 21, lastShown: 23 });
+    const open = interactiveTableState(proj.value.records, fields, LIST_SCHEMA, { search: 'OPEN', page: 1, pageSize: 25 });
+    expect(open.matched).toBe(proj.value.records.filter((r) => r.values.SyntheticCol12 === 'Open').length);
+    // a value of an unprojected field can never be found
+    expect(interactiveTableState(proj.value.records, fields, LIST_SCHEMA, { search: 'Alex Example', page: 1, pageSize: 25 }).matched).toBe(0);
+    const desc = interactiveTableState(proj.value.records, fields, LIST_SCHEMA, { search: '', sort: { field: 'Title', direction: 'desc' }, page: 1, pageSize: 25 });
+    expect(desc.columns[0]!.sort).toBe('descending');
+    expect(desc.rows[0]![0]! > desc.rows[1]![0]!).toBe(true);
+    expect(interactiveTableState(proj.value.records, fields, LIST_SCHEMA, { search: '', sort: { field: 'Author', direction: 'asc' }, page: 1, pageSize: 25 }).columns.some((c) => c.sort)).toBe(false);
+    expect(interactiveTableState(proj.value.records, fields, LIST_SCHEMA, { search: 'x'.repeat(5000), page: 1, pageSize: 25 }).matched).toBe(0);
+  });
+
+  it('runtime: search, sort buttons with aria-sort, pager and live status, all as text', async () => {
+    const { doc } = await run(renderPage(project([it2])), ok);
+    const s = doc.querySelector('[data-sphs-list-live]')!;
+    expect(s.querySelectorAll('tbody tr')).toHaveLength(10);
+    expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toBe('LiveData: Showing 1–10 of 23 rows. Page 1 of 3.');
+    const next = [...s.querySelectorAll('button')].find((b) => b.textContent === 'Next page') as HTMLButtonElement;
+    next.click();
+    expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toContain('Page 2 of 3');
+    const input = s.querySelector('input[type="search"]') as HTMLInputElement;
+    expect(input.closest('label')?.textContent).toContain('Search Items');
+    input.value = 'synthetic item 1';
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event('input'));
+    expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toMatch(/matching rows \(23 in total\)/);
+    const sortBtn = s.querySelector('th button.sphs-itable__sort') as HTMLButtonElement;
+    sortBtn.click(); // the initial sort is Title ascending: one click reverses it
+    expect(s.querySelector('th[aria-sort]')?.getAttribute('aria-sort')).toBe('descending');
+    input.value = '<img src=x onerror=alert(1)>';
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event('input'));
+    expect(s.querySelector('img')).toBeNull();
+    expect(s.querySelector('tbody td')?.textContent).toBe('No rows match the search.');
+  });
+
+  it('interactive tables are refused outside live mode', () => {
+    const snapT: DataTableComponent = { ...it2, binding: { ...it2.binding, mode: 'snapshot' } };
+    expect(validateProject(project([snapT]), { listLiveEnabled: true, listLivePermissionTest: true }).some((i) => i.code === 'table-interactive-needs-live')).toBe(true);
   });
 });

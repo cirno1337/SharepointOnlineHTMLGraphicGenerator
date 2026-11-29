@@ -229,7 +229,30 @@ export function DataComponentEditor({ component: c, dataSources, onChange }: Pro
             <input aria-label="Maximum visible rows" inputMode="numeric" value={c.maxRows} onChange={(e) => onChange({ ...c, maxRows: Math.max(1, Math.min(MAX_COMPONENT_ROWS, Number(e.target.value) || MAX_COMPONENT_ROWS)) })} />
           </label>
           <h4>Behavior</h4>
-          <p className="muted">The initial sort and the filters above are applied when the page is built. Search, live sorting and pagination need scripts, which Static Safe pages do not have; they are not available yet.</p>
+          <p className="muted">The initial sort and the filters above are applied when the page is built.</p>
+          <label>
+            <input type="checkbox" checked={!!c.interactive} disabled={c.binding.mode !== 'live'} onChange={(e) => onChange({ ...c, interactive: e.target.checked ? { search: true, sortable: true, pageSize: 25 } : undefined })} /> Interactive table: search, sortable columns and pages (Live SharePoint List mode only)
+          </label>
+          {c.interactive && (
+            <>
+              <label>
+                <input type="checkbox" checked={c.interactive.search} onChange={(e) => onChange({ ...c, interactive: { ...(c.interactive as NonNullable<typeof c.interactive>), search: e.target.checked } })} /> Search box
+              </label>
+              <label>
+                <input type="checkbox" checked={c.interactive.sortable} onChange={(e) => onChange({ ...c, interactive: { ...(c.interactive as NonNullable<typeof c.interactive>), sortable: e.target.checked } })} /> Sortable columns
+              </label>
+              <label className="field">
+                Rows per page
+                <select aria-label="Rows per page" value={c.interactive.pageSize} onChange={(e) => onChange({ ...c, interactive: { ...(c.interactive as NonNullable<typeof c.interactive>), pageSize: Number(e.target.value) === 10 ? 10 : Number(e.target.value) === 50 ? 50 : 25 } })}>
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                </select>
+              </label>
+              <p className="muted">Search and sorting run in the page on the columns of this table only. No network request is made.</p>
+            </>
+          )}
+          {c.binding.mode !== 'live' && <p className="muted">Static Safe and snapshot tables have no script, so search, sorting and pages are not available for them.</p>}
           <h4>Accessibility</h4>
           <p className="muted">The title becomes the table caption.</p>
           <label className="field">

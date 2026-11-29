@@ -87,6 +87,7 @@ function validateData(project: Project, opts: ValidateProjectOptions = {}): Issu
     if (c.type === 'dataKpi' ? !c.label.trim() : !c.caption.trim()) warn('data-label', `${c.type === 'dataKpi' ? 'Data KPI needs a label.' : 'Add a caption so the component has an accessible name.'}`);
     const sameName = page.components.filter((o) => isDataComponent(o) && o.type === c.type && o.id !== c.id && (o.type === 'dataKpi' ? o.label : o.caption) === label).length;
     if (label.trim() && sameName > 0) warn('data-duplicate-label', 'Another component of this kind has the same title; screen reader users cannot tell them apart. Give each its own title.');
+    if (c.type === 'dataTable' && c.interactive && c.binding.mode !== 'live') err('table-interactive-needs-live', 'Interactive tables (search, sorting, pages) need Live SharePoint List mode and the Interactive Safe runtime. Turn off "Interactive table" for snapshot tables.');
     const r = resolveData(c, page.dataSources, { target: 'export', previews: {}, connected: [] });
     if (r.state === 'missing-source') err('data-source-missing', `"${label || c.type}": ${r.message}`);
     else if (r.state === 'missing-field') err('data-field-missing', `"${label || c.type}": ${r.message}`);

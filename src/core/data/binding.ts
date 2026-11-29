@@ -67,6 +67,14 @@ export const DataTableSchema = z.object({
   striped: z.boolean().default(false),
   maxRows: z.number().int().min(1).max(MAX_COMPONENT_ROWS).default(MAX_COMPONENT_ROWS),
   emptyText: text(200).default('No rows to show.'),
+  /** Interactive Safe live tables only: client-side search, sorting and pages over the projected rows. */
+  interactive: z
+    .object({
+      search: z.boolean().default(true),
+      sortable: z.boolean().default(true),
+      pageSize: z.union([z.literal(10), z.literal(25), z.literal(50)]).default(25),
+    })
+    .optional(),
   binding: DataBindingSchema,
 });
 

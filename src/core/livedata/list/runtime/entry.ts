@@ -8,6 +8,7 @@
  * `npm run runtime:list` (src/core/livedata/list/runtime/entry.ts). */
 import type { DataCardsComponent, DataComponent, DataKpiComponent, DataTableComponent } from '../../../data/binding';
 import { neededFields } from '../../../data/bindingCore';
+import { interactiveTableState, PAGE_SIZES, type InteractiveQuery, type PageSize } from '../../../data/interactiveTable';
 import type { DataSource, StudioField } from '../../../data/types';
 import { cardsViewModel, kpiViewModel, resolveData, tableViewModel, type DataContext, type Resolved } from '../../../data/viewModel';
 import { LIST_FRESHNESS_HINT } from '../constants';
@@ -52,7 +53,130 @@ function timeText(d: Date, lang: string): string {
   }
 }
 
+let uid = 0;
+/** Search, sort and pages over the projected rows only (Interactive Safe). Re-renders the body with textContent. */
+function renderInteractiveTable(c: DataTableComponent, r: Resolved, lang: string): HTMLElement {
+  const opts = c.interactive ?? { search: true, sortable: true, pageSize: 25 as PageSize };
+  const fields = c.binding.fields.map((n) => r.schema?.fields.find((f) => f.internalName === n)).filter((f): f is StudioField => !!f);
+  const schema = r.schema as NonNullable<Resolved['schema']>;
+  const initialSort = c.binding.sorts[0];
+  const q: InteractiveQuery = { search: '', page: 1, pageSize: opts.pageSize, ...(initialSort ? { sort: { field: initialSort.field, direction: initialSort.direction } } : {}) };
+  const id = `sphs-it-${++uid}`;
+  const root = el('div', 'sphs-itable');
+  const controls = el('div', 'sphs-itable__controls');
+  let search: HTMLInputElement | null = null;
+  if (opts.search) {
+    const lab = el('label', 'sphs-itable__search');
+    lab.appendChild(document.createTextNode(`Search ${c.caption || 'table'}`));
+    search = el('input');
+    search.type = 'search';
+    search.maxLength = 200;
+    search.setAttribute('aria-controls', `${id}-table`);
+    lab.appendChild(search);
+    controls.appendChild(lab);
+  }
+  const sizeLab = el('label', 'sphs-itable__size');
+  sizeLab.appendChild(document.createTextNode('Rows per page'));
+  const size = el('select');
+  for (const n of PAGE_SIZES) {
+    const o = el('option', undefined, String(n));
+    o.value = String(n);
+    if (n === q.pageSize) o.selected = true;
+    size.appendChild(o);
+  }
+  sizeLab.appendChild(size);
+  controls.appendChild(sizeLab);
+  root.appendChild(controls);
+  const wrap = el('div', 'sphs-scroll');
+  wrap.setAttribute('role', 'region');
+  wrap.setAttribute('aria-label', `${c.caption || 'Data'} (table)`);
+  wrap.tabIndex = 0;
+  const table = el('table', ['sphs-data-table', c.density === 'dense' ? 'sphs-dense' : '', c.striped ? 'sphs-striped' : ''].filter(Boolean).join(' '));
+  table.id = `${id}-table`;
+  table.appendChild(el('caption', undefined, c.caption));
+  const thead = el('thead');
+  const hr = el('tr');
+  thead.appendChild(hr);
+  table.appendChild(thead);
+  const tb = el('tbody');
+  table.appendChild(tb);
+  wrap.appendChild(table);
+  root.appendChild(wrap);
+  const pager = el('div', 'sphs-itable__pager');
+  const prev = el('button', undefined, 'Previous page');
+  prev.type = 'button';
+  const next = el('button', undefined, 'Next page');
+  next.type = 'button';
+  const status = el('p', 'sphs-data-note');
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  pager.appendChild(prev);
+  pager.appendChild(next);
+  root.appendChild(pager);
+  root.appendChild(status);
+  const draw = () => {
+    const st = interactiveTableState(r.records, fields, schema, q, lang);
+    q.page = st.page;
+    hr.textContent = '';
+    for (const col of st.columns) {
+      const th = el('th');
+      th.scope = 'col';
+      if (col.sort) th.setAttribute('aria-sort', col.sort);
+      if (opts.sortable) {
+        const btn = el('button', 'sphs-itable__sort', col.header);
+        btn.type = 'button';
+        btn.addEventListener('click', () => {
+          q.sort = { field: col.name, direction: q.sort?.field === col.name && q.sort.direction === 'asc' ? 'desc' : 'asc' };
+          q.page = 1;
+          draw();
+          (hr.querySelectorAll('button')[st.columns.findIndex((x) => x.name === col.name)] as HTMLButtonElement | undefined)?.focus();
+        });
+        th.appendChild(btn);
+      } else th.textContent = col.header;
+      hr.appendChild(th);
+    }
+    tb.textContent = '';
+    if (st.rows.length === 0) {
+      const tr = el('tr');
+      const td = el('td', undefined, st.matched === 0 && q.search ? 'No rows match the search.' : c.emptyText);
+      td.colSpan = Math.max(1, st.columns.length);
+      tr.appendChild(td);
+      tb.appendChild(tr);
+    }
+    for (const row of st.rows) {
+      const tr = el('tr');
+      for (const v of row) tr.appendChild(el('td', undefined, v));
+      tb.appendChild(tr);
+    }
+    prev.disabled = st.page <= 1;
+    next.disabled = st.page >= st.pageCount;
+    status.textContent = `LiveData: ${st.status}`;
+  };
+  search?.addEventListener('input', () => {
+    q.search = search?.value ?? '';
+    q.page = 1;
+    draw();
+  });
+  size.addEventListener('change', () => {
+    const n = Number(size.value);
+    q.pageSize = (PAGE_SIZES as readonly number[]).includes(n) ? (n as PageSize) : 25;
+    q.page = 1;
+    draw();
+  });
+  prev.addEventListener('click', () => {
+    q.page -= 1;
+    draw();
+  });
+  next.addEventListener('click', () => {
+    q.page += 1;
+    draw();
+  });
+  draw();
+  return root;
+}
+
 function renderTable(c: DataTableComponent, r: Resolved, lang: string): HTMLElement {
+  if (c.interactive && r.origin === 'live' && r.schema) return renderInteractiveTable(c, r, lang);
   const vm = tableViewModel(c, r, lang);
   const wrap = el('div', 'sphs-scroll');
   wrap.setAttribute('role', 'region');
