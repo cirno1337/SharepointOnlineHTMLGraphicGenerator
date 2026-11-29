@@ -10,6 +10,7 @@ export default defineConfig({
     { name: 'data', testMatch: /(^|[\\/])data\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'components', testMatch: /(^|[\\/])components\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'bridge', testMatch: /(^|[\\/])bridge\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
+    { name: 'listlive', testMatch: /(^|[\\/])listlive\.spec\.ts$/, use: { baseURL: 'http://localhost:4174' } },
   ],
   use: {
     // Optional: use a pre-installed Chromium (e.g. CI image) instead of Playwright's own download.
@@ -27,7 +28,7 @@ export default defineConfig({
       url: 'http://localhost:4174',
       reuseExistingServer: true,
       timeout: 120_000,
-      env: { VITE_EXPERIMENTAL_EXCEL_LIVE: 'true' },
+      env: { VITE_EXPERIMENTAL_EXCEL_LIVE: 'true', VITE_EXPERIMENTAL_LIST_LIVE: 'true' },
     },
   ],
 });

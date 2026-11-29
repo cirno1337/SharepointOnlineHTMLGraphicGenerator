@@ -1,0 +1,160 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { DataCardsComponent, DataComponent, DataKpiComponent, DataTableComponent } from '../src/core/data/binding';
+import type { DataSource } from '../src/core/data/types';
+import { renderPage } from '../src/core/export/render';
+import { listSpItemUrl } from '../src/core/livedata/list/provider';
+import { emptyProject, type Project } from '../src/core/project';
+import { LIST_FX, LIST_SCHEMA, withContent } from '../tests/listLiveFixtures';
+
+/**
+ * EXPERIMENTAL SharePoint List LiveData. Synthetic data only (contoso host, fake GUIDs, invented values). Exported pages
+ * are rendered from the core and opened as the SharePoint host would (results injected before the page runs). This
+ * shows Studio's runtime behavior; it does not prove SharePoint behavior (see L2-RB-01).
+ */
+const FLAGGED = 'http://localhost:4174';
+const DEFAULT = 'http://localhost:4173';
+const WEB = 'https://contoso.sharepoint.com/sites/Synthetic';
+const LIST_ID = '11111111-2222-4333-8444-555555555555';
+const KEY = listSpItemUrl(WEB, LIST_ID);
+
+const source: DataSource = {
+  id: 'live1',
+  displayName: 'Synthetic list',
+  kind: 'sharepoint-list',
+  connection: { connector: 'schema-import', profileAlias: 'schema', siteAlias: 'con***/sites/Synthetic', listTitle: 'Synthetic list' },
+  schema: LIST_SCHEMA,
+  fieldSettings: Object.fromEntries(LIST_SCHEMA.fields.map((f) => [f.internalName, { include: !f.system }])),
+  acceptedSuggestionIds: [],
+  rejectedSuggestionIds: [],
+  live: { kind: 'sharepoint-list-livedata', webUrl: WEB, listId: LIST_ID, acknowledgedExperimental: true },
+};
+const b = (fields: string[], extra: Partial<DataTableComponent['binding']> = {}) => ({ dataSourceId: 'live1', fields, filters: [], sorts: [], mode: 'live' as const, ...extra });
+const table: DataTableComponent = { id: 't1', type: 'dataTable', caption: 'Items', showHeader: true, density: 'comfortable', striped: false, maxRows: 25, emptyText: 'No rows to show.', binding: b(['Title', 'SyntheticCol12'], { sorts: [{ field: 'Title', direction: 'asc' }] }) };
+const kpi: DataKpiComponent = { id: 'k1', type: 'dataKpi', label: 'Open items', calc: { fn: 'count' }, prefix: '', suffix: '', emptyText: 'No value', binding: b([], { filters: [{ field: 'SyntheticCol12', op: 'equals', value: 'Open' }] }) };
+const cards: DataCardsComponent = { id: 'c1', type: 'dataCards', caption: 'Cards', titleField: 'Title', statusField: 'SyntheticCol12', columns: 3, density: 'comfortable', statusAccent: true, maxCards: 12, emptyText: 'No items to show.', binding: b(['Title', 'SyntheticCol12']) };
+
+function project(components: DataComponent[]): Project {
+  const p = emptyProject();
+  return { ...p, page: { ...p.page, exportProfile: 'interactive-safe', dataSources: [source], components: [...p.page.components, ...components] } };
+}
+
+function writePage(components: DataComponent[] = [table, kpi, cards]): string {
+  const path = join(mkdtempSync(join(tmpdir(), 'sphs-list-')), 'list-live.html');
+  writeFileSync(path, renderPage(project(components)), 'utf8');
+  return path;
+}
+
+async function openAsHost(page: Page, path: string, results: unknown | undefined): Promise<string[]> {
+  const requests: string[] = [];
+  page.on('request', (r) => requests.push(r.url()));
+  await page.addInitScript(
+    ([res]) => {
+      const w = window as unknown as Record<string, unknown>;
+      if (res !== undefined) w.__LD_RESULTS__ = res;
+      w.__posts = [];
+      window.addEventListener('message', (e) => (w.__posts as unknown[]).push(e.data));
+      w.__storageTouched = false;
+      for (const name of ['localStorage', 'sessionStorage', 'indexedDB']) {
+        try {
+          Object.defineProperty(window, name, {
+            get() {
+              w.__storageTouched = true;
+              throw new Error('storage blocked');
+            },
+          });
+        } catch {
+          /* ignore */
+        }
+      }
+    },
+    [results],
+  );
+  await page.goto(pathToFileURL(path).href);
+  return requests;
+}
+
+const ok = () => ({ [KEY]: { ...LIST_FX.result, spItemUrl: KEY } });
+
+test('the default build keeps Live SharePoint List disabled', async ({ page }) => {
+  await page.goto(DEFAULT);
+  await page.getByTestId('open-project').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project([table]))) });
+  await page.getByRole('button', { name: /^Data table: Items/ }).first().click();
+  const live = page.getByLabel('Export mode').locator('option[value="live"]');
+  await expect(live).toBeDisabled();
+  await expect(page.getByTestId('list-live-config')).toHaveCount(0);
+});
+
+test('flagged build: live mode, source configuration with every notice, and the export gate', async ({ page }) => {
+  await page.goto(FLAGGED);
+  await page.getByTestId('open-project').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project([table]))) });
+  await page.getByRole('button', { name: /^Data table: Items/ }).first().click();
+  await expect(page.getByLabel('Export mode')).toHaveValue('live');
+  const cfg = page.getByTestId('list-live-config');
+  await expect(cfg).toBeVisible();
+  for (const t of ["SharePoint's HTML Page host may deliver additional list fields to the page frame. Studio immediately discards fields not selected by this component.", 'Studio has observed List LiveData only on a small test list.', 'List LiveData permission isolation has not yet been validated.', 'tenant-sensitive']) await expect(cfg).toContainText(t);
+  await expect(cfg.getByRole('status')).toContainText('con***.sharepoint.com');
+  await expect(cfg.getByRole('status')).not.toContainText(LIST_ID);
+  await expect(page.getByText('Export of live list components stays blocked until the controlled permission test (L2-PERM) passes.', { exact: false }).first()).toBeVisible();
+  // invalid identifiers cannot be saved
+  await cfg.getByLabel('List LiveData list id').fill('not-a-guid');
+  await expect(cfg.getByRole('button', { name: 'Save List LiveData source' })).toBeDisabled();
+});
+
+test('exported runtime in Chromium: projected Table/KPI/Cards, no network, no storage, fixed refresh message', async ({ page }) => {
+  const requests = await openAsHost(page, writePage(), ok());
+  await expect(page.locator('[data-sphs-list-live="table"]')).toHaveAttribute('data-sphs-state', 'LIVE');
+  await expect(page.locator('[data-sphs-list-live="table"] tbody tr')).toHaveCount(23);
+  await expect(page.locator('[data-sphs-list-live="kpi"] .sphs-kpi__value')).not.toHaveText('');
+  await expect(page.locator('[data-sphs-list-live="kpi"]')).toContainText('Calculated from the LiveData rows currently delivered by SharePoint (23 rows).');
+  await expect(page.locator('[data-sphs-list-live="cards"] li')).toHaveCount(12);
+  const text = await page.locator('body').innerText();
+  for (const leak of ['Alex Example', '00000000-0000-4000', 'contoso']) expect(text, leak).not.toContain(leak);
+  await page.locator('.sphs-list-live__refresh').first().click();
+  await expect(page.locator('.sphs-list-live__refresh').first()).toBeDisabled(); // cooldown: no rapid refresh
+  const posts = await page.evaluate(() => (window as unknown as { __posts: unknown[] }).__posts);
+  expect(posts).toEqual([{ type: 'ka-html-viewer-refresh' }]);
+  expect(await page.evaluate(() => (window as unknown as { __storageTouched: boolean }).__storageTouched)).toBe(false);
+  expect(requests.filter((u) => !u.startsWith('file:'))).toEqual([]);
+});
+
+async function axeViolations(browser: Browser, path: string, results: unknown): Promise<unknown[]> {
+  const context = await browser.newContext({ bypassCSP: true });
+  const page = await context.newPage();
+  await openAsHost(page, path, results);
+  await page.waitForSelector('[data-sphs-list-live]:not([data-sphs-state="LOADING"])');
+  await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+  const v = await page.evaluate(async () => {
+    const w = window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
+    return (await w.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } })).violations.map((x) => ({ id: x.id, nodes: x.nodes.slice(0, 2).map((n) => n.html.slice(0, 160)) }));
+  });
+  await context.close();
+  return v;
+}
+
+test('axe: live, loading-replaced states, access denied, no prefetch, malformed, empty list and snapshot fallback', async ({ browser }) => {
+  const snapTable: DataTableComponent = { ...table, binding: { ...table.binding, snapshot: { takenAt: '2026-11-01T10:00:00.000Z', confirmedAt: '2026-11-01T10:00:00.000Z', fields: ['Title', 'SyntheticCol12'], rows: [{ id: '1', values: { Title: 'Snapshot row', SyntheticCol12: 'Open' } }], partial: false, filtersKey: '[]' } } };
+  const cases: [string, unknown, DataComponent[]?][] = [
+    ['live', ok()],
+    ['denied', { [KEY]: { error: 'x', errorCode: 'accessDenied' } }],
+    ['no-prefetch', undefined],
+    ['malformed', { [KEY]: withContent('{"headers":') }],
+    ['empty', { [KEY]: withContent({ headers: LIST_FX.result.content ? (JSON.parse(LIST_FX.result.content) as { headers: string[] }).headers : [], rows: [] }) }],
+    ['fallback', undefined, [snapTable, kpi]],
+  ];
+  for (const [name, res, comps] of cases) {
+    expect(await axeViolations(browser, writePage(comps), res), name).toEqual([]);
+  }
+});
+
+test('keyboard: the table region and the refresh control are reachable and labelled', async ({ page }) => {
+  await openAsHost(page, writePage([table]), ok());
+  await page.keyboard.press('Tab');
+  await expect(page.locator(':focus')).toHaveAttribute('role', 'region');
+  await page.keyboard.press('Tab');
+  await expect(page.locator(':focus')).toHaveText('Refresh data');
+});

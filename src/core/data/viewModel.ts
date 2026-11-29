@@ -43,6 +43,8 @@ export interface LiveListRows {
   records: StudioRecord[];
   deliveredRows: number;
   loadedAt: string;
+  /** Studio's mock LiveData preview (memory-only sample rows), never real LiveData. */
+  mock?: boolean;
 }
 
 export interface DataContext {
@@ -67,6 +69,8 @@ export interface Resolved {
   /** True when more rows existed than were read: numbers describe a sample, not the whole list. */
   sample: boolean;
   origin: 'preview' | 'snapshot' | 'live' | 'none';
+  /** Live rows that come from Studio's mock preview, not from SharePoint. */
+  mock?: boolean;
 }
 
 export const STATE_MESSAGE: Record<Exclude<DataState, 'ready' | 'empty' | 'missing-field' | 'invalid-calculation' | 'error' | 'snapshot-stale'>, string> = {
@@ -102,7 +106,7 @@ export function resolveData(c: DataComponent, dataSources: DataSource[], ctx?: D
     try {
       const filtered = applyFilters(live.records, schema, b.filters as FilterSpec[]);
       const sorted = b.sorts.length > 0 ? sortRecords(filtered, schema, b.sorts as SortSpec[]) : filtered;
-      return { state: sorted.length === 0 && c.type !== 'dataKpi' ? 'empty' : 'ready', message: '', schema, source, records: sorted, rowsRead: live.deliveredRows, sample: false, origin: 'live' };
+      return { state: sorted.length === 0 && c.type !== 'dataKpi' ? 'empty' : 'ready', message: '', schema, source, records: sorted, rowsRead: live.deliveredRows, sample: false, origin: 'live', ...(live.mock ? { mock: true } : {}) };
     } catch {
       return none('error', 'This component could not be calculated.', { schema, source });
     }
@@ -240,7 +244,7 @@ export function tableViewModel(c: DataTableComponent, r: Resolved, lang = 'en'):
     dup.add(key);
     if (f.type === 'unknown') warnings.push(`The column "${f.displayName}" has an unknown type and is shown as plain text.`);
   }
-  const provenance = r.origin === 'snapshot' ? 'Snapshot' : r.origin === 'live' ? 'LiveData' : 'Preview';
+  const provenance = r.origin === 'snapshot' ? 'Snapshot' : r.origin === 'live' ? (r.mock ? 'Mock LiveData preview' : 'LiveData') : 'Preview';
   const note = r.state === 'ready' ? `${provenance}: showing ${shownRecords.length} of ${r.records.length} row${r.records.length === 1 ? '' : 's'}${r.sample ? ' (a sample of a larger list)' : ''}${sort ? `; sorted by ${columns.find((x) => x.name === sort.field)?.header ?? sort.field} ${sort.direction === 'asc' ? 'ascending' : 'descending'}` : ''}.` : '';
   return { state: r.state, message: r.message, caption: c.caption, columns, rows, total: r.records.length, shown: shownRecords.length, note, warnings };
 }
@@ -274,7 +278,8 @@ export function kpiViewModel(c: DataKpiComponent, r: Resolved, lang = 'en'): Kpi
   const what = field ? `${fnText} ${field.displayName}` : fnText;
   const where = c.binding.filters.length > 0 ? ` where ${c.binding.filters.map((f) => describeFilter(f as FilterSpec, r.schema as StudioDataSetSchema)).join(' and ')}` : '';
   if (r.origin === 'live') {
-    return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. Calculated from the LiveData rows currently delivered by SharePoint (${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'}).` };
+    const scope = r.mock ? `Mock LiveData preview from ${r.rowsRead} sample row${r.rowsRead === 1 ? '' : 's'}; in SharePoint it is calculated from the LiveData rows currently delivered by SharePoint` : `Calculated from the LiveData rows currently delivered by SharePoint (${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'})`;
+    return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. ${scope}.` };
   }
   const basis = `${r.origin === 'snapshot' ? 'snapshot' : 'preview'} of ${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'}${r.sample ? ' (a sample, not the whole list)' : ''}`;
   return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. Based on a ${basis}.` };
@@ -311,6 +316,6 @@ export function cardsViewModel(c: DataCardsComponent, r: Resolved, lang = 'en'):
     const idx = choices.indexOf(status);
     return { title: val(rec, c.titleField), subtitle: val(rec, c.subtitleField), body: val(rec, c.bodyField), status, meta: val(rec, c.metaField), accent: idx >= 0 ? idx % 6 : status ? 6 : -1 };
   });
-  const note = r.state === 'ready' ? `${r.origin === 'snapshot' ? 'Snapshot' : r.origin === 'live' ? 'LiveData' : 'Preview'}: showing ${cards.length} of ${r.records.length} item${r.records.length === 1 ? '' : 's'}${r.sample ? ' (a sample of a larger list)' : ''}.` : '';
+  const note = r.state === 'ready' ? `${r.origin === 'snapshot' ? 'Snapshot' : r.origin === 'live' ? (r.mock ? 'Mock LiveData preview' : 'LiveData') : 'Preview'}: showing ${cards.length} of ${r.records.length} item${r.records.length === 1 ? '' : 's'}${r.sample ? ' (a sample of a larger list)' : ''}.` : '';
   return { state: r.state, message: r.message, caption: c.caption, cards, total: r.records.length, labels, note };
 }

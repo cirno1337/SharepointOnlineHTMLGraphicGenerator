@@ -4,6 +4,8 @@ import { draftFor, previewProject, type DraftKind } from '../core/data/drafts';
 import { buildSnapshot, SNAPSHOT_CONSENT, snapshotSummary, type SnapshotSummary } from '../core/data/snapshot';
 import type { DataSource } from '../core/data/types';
 import type { DataContext, PreviewSample } from '../core/data/viewModel';
+import { LIST_LIVE_WARNING, LIST_PERMISSION_NOTICE, LIST_PROJECTION_NOTICE, LIST_VOLUME_NOTICE } from '../core/livedata/list/constants';
+import { maskListLive } from '../core/livedata/list/provider';
 import { renderPage } from '../core/export/render';
 import { DataComponentEditor } from './DataComponentEditor';
 
@@ -77,18 +79,70 @@ interface SnapshotProps {
   dataSources: DataSource[];
   previews: Record<string, PreviewSample | 'expired'>;
   onChange: (c: DataComponent) => void;
+  /** EXPERIMENTAL List LiveData build flag (VITE_EXPERIMENTAL_LIST_LIVE). */
+  listLiveEnabled?: boolean;
+  onDataSourceChange?: (ds: DataSource) => void;
+}
+
+const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const WEB_RE = /^https:\/\/[a-z0-9-]+\.sharepoint\.com\/(?:sites|teams)\/[A-Za-z0-9_.~%-]+(?:\/[A-Za-z0-9_.~%-]+){0,4}$/i;
+
+/** List LiveData configuration of the component's data source (experimental). Identifiers are tenant-sensitive. */
+function ListLiveConfig({ source, onDataSourceChange }: { source: DataSource; onDataSourceChange?: (ds: DataSource) => void }) {
+  const [webUrl, setWebUrl] = useState(source.live?.webUrl ?? '');
+  const [listId, setListId] = useState(source.live?.listId ?? '');
+  const [ack, setAck] = useState(source.live?.acknowledgedExperimental ?? false);
+  const webOk = WEB_RE.test(webUrl.trim().replace(/\/+$/, ''));
+  const idOk = GUID_RE.test(listId.trim());
+  const save = () => {
+    if (!webOk || !idOk || !onDataSourceChange) return;
+    onDataSourceChange({ ...source, live: { kind: 'sharepoint-list-livedata', webUrl: webUrl.trim().replace(/\/+$/, ''), listId: listId.trim().toLowerCase(), acknowledgedExperimental: ack } });
+  };
+  return (
+    <fieldset data-testid="list-live-config">
+      <legend>List LiveData source (experimental)</legend>
+      <p className="muted">{LIST_LIVE_WARNING}</p>
+      <ul className="muted">
+        <li>{LIST_PROJECTION_NOTICE}</li>
+        <li>{LIST_VOLUME_NOTICE}</li>
+        <li>{LIST_PERMISSION_NOTICE}</li>
+        <li>The site address and list id are written into the exported page and the project file. Treat both as tenant-sensitive.</li>
+      </ul>
+      <label className="field">
+        SharePoint site address
+        <input aria-label="List LiveData site address" value={webUrl} placeholder="https://tenant.sharepoint.com/sites/name" spellCheck={false} onChange={(e) => setWebUrl(e.target.value)} aria-invalid={webUrl !== '' && !webOk} />
+      </label>
+      <label className="field">
+        List id (GUID)
+        <input aria-label="List LiveData list id" value={listId} spellCheck={false} onChange={(e) => setListId(e.target.value)} aria-invalid={listId !== '' && !idOk} />
+      </label>
+      <label>
+        <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> I understand that List LiveData is experimental, undocumented and not yet validated for permission isolation.
+      </label>
+      <button type="button" onClick={save} disabled={!webOk || !idOk || !onDataSourceChange}>
+        Save List LiveData source
+      </button>
+      {source.live && (
+        <p role="status">
+          Configured: {maskListLive(source.live.webUrl, source.live.listId)}
+          {source.live.acknowledgedExperimental ? '' : ' (not yet acknowledged)'}.
+        </p>
+      )}
+    </fieldset>
+  );
 }
 
 /** Export mode of a data component and the explicit, informed snapshot confirmation. */
-export function ExportModeControls({ component: c, dataSources, previews, onChange }: SnapshotProps) {
+export function ExportModeControls({ component: c, dataSources, previews, onChange, listLiveEnabled = false, onDataSourceChange }: SnapshotProps) {
   const [pending, setPending] = useState<{ summary: SnapshotSummary; component: DataComponent } | null>(null);
   const source = dataSources.find((d) => d.id === c.binding.dataSourceId);
   const sample = source ? previews[source.id] : undefined;
   const live = typeof sample === 'object' ? sample : null;
 
-  function setMode(mode: 'design-preview' | 'snapshot') {
+  function setMode(mode: 'design-preview' | 'snapshot' | 'live') {
     const rest = { ...c.binding, mode };
-    if (mode === 'design-preview') delete rest.snapshot; // rows are never kept unless a snapshot is the chosen mode
+    // rows are never kept unless a snapshot is chosen; a live component may keep one as its labelled fallback
+    if (mode === 'design-preview') delete rest.snapshot;
     onChange({ ...c, binding: rest } as DataComponent);
     setPending(null);
   }
@@ -105,15 +159,17 @@ export function ExportModeControls({ component: c, dataSources, previews, onChan
       <h4 id={`mode-h-${c.id}`}>Export behavior</h4>
       <label className="field">
         Mode
-        <select aria-label="Export mode" value={c.binding.mode === 'live' ? 'live' : c.binding.mode} onChange={(e) => (e.target.value === 'snapshot' ? setMode('snapshot') : e.target.value === 'design-preview' ? setMode('design-preview') : undefined)}>
+        <select aria-label="Export mode" value={c.binding.mode} onChange={(e) => (e.target.value === 'snapshot' ? setMode('snapshot') : e.target.value === 'design-preview' ? setMode('design-preview') : e.target.value === 'live' && listLiveEnabled ? setMode('live') : undefined)}>
           <option value="design-preview">Design preview (shown in Studio only, blocks export)</option>
           <option value="snapshot">Snapshot (embeds a confirmed copy of the rows)</option>
-          <option value="live" disabled title="Microsoft documents live SharePoint List data for HTML Pages, but Studio has not yet verified the runtime binding contract.">
-            Live SharePoint List (experimental, contract not yet verified)
+          <option value="live" disabled={!listLiveEnabled} title="Microsoft documents live SharePoint List data for HTML Pages; Studio observed the contract once in one test tenant.">
+            {listLiveEnabled ? 'Live SharePoint List (experimental, observed once)' : 'Live SharePoint List (experimental, contract not yet verified)'}
           </option>
         </select>
       </label>
-      <p className="muted">Live SharePoint List: Experimental. Microsoft documents live SharePoint List data for HTML Pages, but Studio has not yet verified the runtime binding contract, so it is not available.</p>
+      {!listLiveEnabled && <p className="muted">Live SharePoint List: Experimental. Microsoft documents live SharePoint List data for HTML Pages, but Studio has not yet verified the runtime binding contract, so it is not available in this build.</p>}
+      {listLiveEnabled && c.binding.mode === 'live' && source && <ListLiveConfig key={source.id} source={source} {...(onDataSourceChange ? { onDataSourceChange } : {})} />}
+      {listLiveEnabled && c.binding.mode === 'live' && <p className="muted">Studio shows a labelled mock LiveData preview from the sample rows. In SharePoint the page reads the rows the host delivers. An embedded snapshot, if any, is shown as a labelled fallback when live data is unavailable.</p>}
       {c.binding.mode === 'design-preview' && <p className="muted">This component shows memory-only preview rows in Studio. Nothing from SharePoint is exported until you embed a snapshot.</p>}
       {c.binding.mode === 'snapshot' && (
         <>

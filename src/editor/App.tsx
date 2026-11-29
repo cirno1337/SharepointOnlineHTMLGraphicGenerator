@@ -45,7 +45,17 @@ export function App() {
   }, []);
   const onExpireAll = useCallback(() => setPreviews((p) => Object.fromEntries(Object.keys(p).map((k) => [k, 'expired' as const]))), []);
   const onPreviewRequestDone = useCallback(() => setPreviewRequest(null), []);
-  const dataCtx: DataContext = useMemo(() => ({ target: 'editor', previews, connected: connectedIds }), [previews, connectedIds]);
+  // EXPERIMENTAL List LiveData: in Studio a live component shows a labelled MOCK preview built from the memory-only sample rows
+  const dataCtx: DataContext = useMemo(() => {
+    const live: NonNullable<DataContext['live']> = {};
+    if (LIST_LIVE_ENABLED) {
+      for (const ds of project.page.dataSources) {
+        const p = previews[ds.id];
+        if (ds.live && p && p !== 'expired') live[ds.id] = { records: p.rows, deliveredRows: p.rows.length, loadedAt: p.at, mock: true };
+      }
+    }
+    return { target: 'editor', previews, connected: connectedIds, live };
+  }, [previews, connectedIds, project.page.dataSources]);
 
   // html is what an export would contain (no preview rows): it is what gets validated. The canvas shows ditorHtml.
   const html = useMemo(() => renderPage(project), [project]);
@@ -224,7 +234,7 @@ export function App() {
           )}
           {LIVE_ENABLED && <LiveDataPanel project={project} dispatch={dispatch} scenario={scenario} onScenario={setScenario} />}
           <TenantExportPanel project={project} hasErrors={hasErrors} liveEnabled={LIVE_ENABLED} />
-          <Inspector component={selected} workbook={workbook} pick={pick} liveSources={project.page.liveSources} dataSources={project.page.dataSources} previews={previews} onChange={update} />
+          <Inspector component={selected} workbook={workbook} pick={pick} liveSources={project.page.liveSources} dataSources={project.page.dataSources} previews={previews} onChange={update} listLiveEnabled={LIST_LIVE_ENABLED} onDataSourceChange={(ds) => dispatch({ type: 'page', patch: { dataSources: project.page.dataSources.map((d) => (d.id === ds.id ? ds : d)) } })} />
           <ValidationPanel issues={issues} />
           <CapabilitiesPanel />
         </div>

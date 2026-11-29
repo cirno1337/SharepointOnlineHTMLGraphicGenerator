@@ -17,6 +17,9 @@ interface Props {
   workbook: WorkbookData | null;
   pick: Pick | null;
   liveSources: LiveSource[];
+  /** EXPERIMENTAL List LiveData build flag. */
+  listLiveEnabled?: boolean;
+  onDataSourceChange?: (ds: DataSource) => void;
   dataSources: DataSource[];
   previews: Record<string, PreviewSample | 'expired'>;
   onChange: (c: Component) => void;
@@ -311,7 +314,7 @@ function BindingEditor({ component, workbook, pick, onChange }: { component: Ext
   );
 }
 
-export function Inspector({ component, workbook, pick, liveSources, dataSources, previews, onChange }: Props) {
+export function Inspector({ component, workbook, pick, liveSources, dataSources, previews, onChange, listLiveEnabled = false, onDataSourceChange }: Props) {
   if (!component) {
     return (
       <section aria-labelledby="insp-h" className="panel">
@@ -327,7 +330,7 @@ export function Inspector({ component, workbook, pick, liveSources, dataSources,
       {isDataComponent(c) && (
         <>
           <DataComponentEditor component={c} dataSources={dataSources} onChange={onChange} />
-          <ExportModeControls component={c} dataSources={dataSources} previews={previews} onChange={onChange} />
+          <ExportModeControls component={c} dataSources={dataSources} previews={previews} onChange={onChange} listLiveEnabled={listLiveEnabled} {...(onDataSourceChange ? { onDataSourceChange } : {})} />
         </>
       )}
       {c.type === 'heading' && (
