@@ -1,0 +1,1 @@
+Synthetic, shape-faithful SharePoint List LiveData results (L1). Shape observed once in one tenant: 78 internal-name headers including base/system/person fields, 23 positional rows, every cell a string, no metadata or error. All names and values here are invented (contoso, Alex Example, Synthetic*). No tenant value or identifier.

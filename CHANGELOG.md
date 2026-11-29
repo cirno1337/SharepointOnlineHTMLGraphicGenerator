@@ -101,3 +101,10 @@
 
 ### M4.1 addendum: controlled Edge retest (2026-11-29)
 - Docs only: M4.1-RB-01 PASS in real Edge (PAUSED detection, fast failure, three reconnects across 30 s, 2 min and 5 min idle, B2 display, Disconnect). B1 resolved in the controlled test, B2 resolved; UX1 (manual reconnect) recorded as LOW.
+
+
+## Unreleased: L1 SharePoint List LiveData research (2026-11-29)
+### Added (research only; nothing enabled)
+- Observed contract and experiment ledger for SharePoint List LiveData (manifest, result shape, refresh, variants, CSP, edit mode, threat notes).
+- `src/core/livedata/research/listRows.ts`: defensive reader for the observed `rows` result that projects to allow-listed fields; synthetic fixtures `tests/fixtures/livedata-list/`; 6 tests. Not imported by any runtime.
+- `INTERNAL_NAME_RE` exported from `src/core/data/types.ts`.

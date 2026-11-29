@@ -37,7 +37,7 @@ export type DisplayType = z.infer<typeof DisplayTypeSchema>;
 
 /** Names that must never become object keys (prototype pollution) or internal names. */
 export const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const INTERNAL_NAME_RE = /^[A-Za-z_][A-Za-z0-9_.$-]{0,127}$/;
+export const INTERNAL_NAME_RE = /^[A-Za-z_][A-Za-z0-9_.$-]{0,127}$/;
 export const InternalNameSchema = z
   .string()
   .regex(INTERNAL_NAME_RE, 'Internal names use letters, digits, _ . $ - and must not start with a digit.')
