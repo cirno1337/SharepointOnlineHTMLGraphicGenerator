@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { BridgeBroker } from '../src/core/bridge/broker';
 import { MAX_MINIMIZED_BYTES } from '../src/core/bridge/minimized';
-import { EXTENSION_OPERATIONS, MAX_REQUEST_BYTES, PairingVerifier, REQUEST_TTL_MS, signRequest, type BridgeOperation, type PairingChallenge, type RejectReason, type SignedRequest } from '../src/core/bridge/protocol';
+import { deriveResumeKey, EXTENSION_OPERATIONS, MAX_REQUEST_BYTES, PAIRING_TTL_MS, PairingVerifier, randomToken, REQUEST_TTL_MS, signRequest, timingSafeEqualStr, type BridgeOperation, type PairingChallenge, type RejectReason, type SignedRequest } from '../src/core/bridge/protocol';
 import { bridgeOperationOf } from '../src/core/connectors/cli/companionClient';
 import { validateCliOperation, type CliOperationRunner } from '../src/core/connectors/cli/operations';
 import { ConnectorError } from '../src/core/connectors/types';
@@ -19,6 +19,8 @@ export interface CompanionServerOptions {
   pollHoldMs?: number;
   /** How long Studio waits for the tab's answer. */
   jobTimeoutMs?: number;
+  /** How long a reconnect challenge stays valid (the companion's pairing window; default 2 minutes). */
+  resumeTtlMs?: number;
 }
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -51,7 +53,16 @@ export function createCompanionServer(options: CompanionServerOptions): Server {
   const broker = options.broker ?? new BridgeBroker({ now });
   const studioVerifier = new PairingVerifier(options.challenge, now);
   const allowed = new Set(options.allowedOrigins);
-  let ext: { origin: string; verifier: PairingVerifier } | null = null;
+  /**
+   * The pinned extension and its current worker epoch. Epoch 1 signs with the pairing nonce; every resumed epoch signs
+   * with its own key derived from a one-time salt (see /v1/bridge/reconnect). Requests of an older epoch fail the MAC.
+   */
+  let ext: { origin: string; verifier: PairingVerifier; key: string; epoch: number } | null = null;
+  /** At most one outstanding reconnect challenge: single use, short-lived, only while the extension is paused. */
+  let resume: { salt: string; expiresAt: number } | null = null;
+  /** The salt of a resume connect that is being verified right now (a concurrent attempt is told to retry). */
+  let claiming: string | null = null;
+  const resumeTtlMs = options.resumeTtlMs ?? PAIRING_TTL_MS;
   let respId = 0;
 
   const send = (res: ServerResponse, status: number, body: unknown, origin?: string) => {
@@ -92,7 +103,7 @@ export function createCompanionServer(options: CompanionServerOptions): Server {
   const signedAnswer = async (res: ServerResponse, localPort: number, body: unknown, origin: string) => {
     const payload = JSON.stringify(body);
     respId += 1;
-    const request = await signRequest(options.challenge.nonce, { pairingId: options.challenge.pairingId, requestId: respId, expiresAt: now() + REQUEST_TTL_MS - 1000, operation: 'job', host: options.challenge.host, origin: `http://127.0.0.1:${localPort}` }, payload);
+    const request = await signRequest(ext?.key ?? options.challenge.nonce, { pairingId: options.challenge.pairingId, requestId: respId, expiresAt: now() + REQUEST_TTL_MS - 1000, operation: 'job', host: options.challenge.host, origin: `http://127.0.0.1:${localPort}` }, payload);
     // Host permission normally makes CORS unnecessary; the exact extension origin is echoed so a stricter browser also works.
     const headers = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'access-control-allow-origin': origin, vary: 'Origin' };
     res.writeHead(200, headers);
@@ -139,19 +150,69 @@ export function createCompanionServer(options: CompanionServerOptions): Server {
         try {
           broker.assertAlive();
         } catch (e) {
+          resume = null;
           return failWith(res, e);
         }
-        const verifier = ext?.verifier ?? new PairingVerifier({ ...options.challenge, origin, allowedOperations: EXTENSION_OPERATIONS as BridgeOperation[] }, now);
+        const salt = route === 'connect' ? resumeSaltOf(env.payload) : undefined;
+        let verifier: PairingVerifier;
+        let key = options.challenge.nonce;
+        let claimed: { salt: string; expiresAt: number } | null = null;
+        if (salt !== undefined) {
+          // a restarted worker proving the session relationship with a fresh, single-use, unexpired challenge
+          if (claiming !== null && timingSafeEqualStr(claiming, salt)) return reject(res, 409, 'resume-busy');
+          if (!ext || !resume || !timingSafeEqualStr(resume.salt, salt)) return reject(res, 401, 'resume-unknown');
+          if (now() > resume.expiresAt) return reject(res, 401, 'resume-expired');
+          // audit M1: a reconnect is only for a paused extension; a live one invalidates any outstanding code
+          if (broker.extensionState() !== 'paused') {
+            resume = null;
+            return reject(res, 409, 'extension-connected');
+          }
+          // claimed synchronously, before any await: a concurrent connect with the same code finds nothing to use
+          claimed = resume;
+          resume = null;
+          claiming = salt;
+          key = await deriveResumeKey(options.challenge.nonce, options.challenge.pairingId, salt);
+          verifier = new PairingVerifier({ ...options.challenge, nonce: key, expiresAt: claimed.expiresAt, origin, allowedOperations: EXTENSION_OPERATIONS as BridgeOperation[] }, now);
+        } else {
+          verifier = ext?.verifier ?? new PairingVerifier({ ...options.challenge, origin, allowedOperations: EXTENSION_OPERATIONS as BridgeOperation[] }, now);
+        }
         const verdict = await verifier.verify(env.request, env.payload, origin, options.challenge.host);
-        if (!verdict.ok) return reject(res, statusFor(verdict.reason), verdict.reason);
-        ext ??= { origin, verifier };
+        if (claimed) claiming = null;
+        if (!verdict.ok) {
+          if (claimed && resume === null && broker.extensionState() === 'paused') resume = claimed; // a refused attempt does not burn the user's code
+          return reject(res, statusFor(verdict.reason), verdict.reason);
+        }
+        // audit L3: a request verified under an epoch that was replaced while it was being checked is not acted on
+        if (!claimed && ext && ext.verifier !== verifier) return reject(res, 401, 'stale-epoch');
+        if (claimed && ext) ext = { origin, verifier, key, epoch: ext.epoch + 1 }; // the code is consumed for good
+        // audit M1: a verified request of the current epoch proves the worker is live: no reconnect code stays usable
+        else if (route === 'poll' || route === 'deliver') resume = null;
+        ext ??= { origin, verifier, key, epoch: 1 };
         try {
           if (route === 'connect') {
             broker.extensionConnect();
-            return await signedAnswer(res, localPort, { connected: true }, origin);
+            return await signedAnswer(res, localPort, { connected: true, epoch: ext.epoch }, origin);
           }
           if (route === 'poll') {
-            const job = await broker.poll(options.pollHoldMs ?? 25_000);
+            const ac = new AbortController();
+            let dispatched: string | null = null;
+            // the held request closing before an answer means the worker was terminated: Studio sees "paused" at once
+            res.on('close', () => {
+              if (res.writableFinished) return;
+              ac.abort();
+              if (dispatched) broker.dispatchLost(dispatched); // audit M2: a job handed to a dead poll fails fast
+            });
+            // audit L4: the socket may already be gone (closed while the request was being verified)
+            if (req.socket.destroyed || res.destroyed) {
+              broker.extensionLost();
+              return;
+            }
+            const job = await broker.poll(options.pollHoldMs ?? 25_000, ac.signal);
+            if (ac.signal.aborted) {
+              if (job) broker.dispatchLost(job.jobId);
+              return;
+            }
+            dispatched = job?.jobId ?? null;
             return await signedAnswer(res, localPort, { job }, origin);
           }
           if (route === 'deliver') {
@@ -166,7 +227,7 @@ export function createCompanionServer(options: CompanionServerOptions): Server {
       }
 
       // ---- Studio routes ------------------------------------------------------------------------------------
-      if (url !== '/v1/op' && url !== '/v1/bridge/status' && url !== '/v1/bridge/job' && url !== '/v1/bridge/disconnect') return reject(res, 404, 'not-found');
+      if (url !== '/v1/op' && url !== '/v1/bridge/status' && url !== '/v1/bridge/job' && url !== '/v1/bridge/disconnect' && url !== '/v1/bridge/reconnect') return reject(res, 404, 'not-found');
       if (!origin || !allowed.has(origin)) return reject(res, 403, 'wrong-origin');
       if (req.method === 'OPTIONS') {
         res.writeHead(204, { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '60', vary: 'Origin' });
@@ -183,6 +244,7 @@ export function createCompanionServer(options: CompanionServerOptions): Server {
       try {
         broker.assertAlive();
       } catch (e) {
+        resume = null;
         return failWith(res, e, origin);
       }
 
@@ -193,13 +255,27 @@ export function createCompanionServer(options: CompanionServerOptions): Server {
         if (!v.ok) return reject(res, statusFor(v.reason), v.reason, origin);
         broker.touch();
         const s = broker.status();
-        return send(res, 200, { ok: true, host: options.challenge.host, extensionConnected: s.extensionConnected, busy: s.busy, ended: s.ended, idleExpiresAt: s.idleExpiresAt, maxExpiresAt: s.maxExpiresAt, pairingExpiresAt: options.challenge.expiresAt }, origin);
+        return send(res, 200, { ok: true, host: options.challenge.host, extensionConnected: s.extensionConnected, extension: s.extension, lastExtensionContactAt: s.lastExtensionContactAt, busy: s.busy, ended: s.ended, idleExpiresAt: s.idleExpiresAt, maxExpiresAt: s.maxExpiresAt, idleMs: s.idleMs, maxMs: s.maxMs, pairingExpiresAt: options.challenge.expiresAt, resumeExpiresAt: resume && now() <= resume.expiresAt ? resume.expiresAt : null }, origin);
+      }
+
+      if (url === '/v1/bridge/reconnect') {
+        if (env.request.operation !== 'reconnect') return reject(res, 403, 'operation-not-allowed', origin);
+        const v = await studioVerifier.verify(env.request, env.payload, origin, options.challenge.host);
+        if (!v.ok) return reject(res, statusFor(v.reason), v.reason, origin);
+        broker.touch();
+        const state = broker.status().extension;
+        if (!ext || state === 'waiting') return reject(res, 409, 'extension-not-connected', origin);
+        if (state === 'connected') return reject(res, 409, 'extension-connected', origin);
+        // a fresh salt replaces any earlier one: only the newest reconnect code works
+        resume = { salt: randomToken(16), expiresAt: now() + resumeTtlMs };
+        return send(res, 200, { ok: true, resumeSalt: resume.salt, resumeExpiresAt: resume.expiresAt }, origin);
       }
 
       if (url === '/v1/bridge/disconnect') {
         if (env.request.operation !== 'disconnect') return reject(res, 403, 'operation-not-allowed', origin);
         const v = await studioVerifier.verify(env.request, env.payload, origin, options.challenge.host);
         if (!v.ok) return reject(res, statusFor(v.reason), v.reason, origin);
+        resume = null;
         broker.disconnect();
         return send(res, 200, { ok: true }, origin);
       }
@@ -252,6 +328,16 @@ export function createCompanionServer(options: CompanionServerOptions): Server {
       if (!res.headersSent) reject(res, 500, 'internal-error');
     });
   });
+}
+
+/** The optional resume salt of an extension connect payload ({} or {"resumeSalt":"..."}). */
+function resumeSaltOf(payload: string): string | undefined {
+  try {
+    const p = JSON.parse(payload) as { resumeSalt?: unknown } | null;
+    return p && typeof p.resumeSalt === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(p.resumeSalt) ? p.resumeSalt : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function newJobId(): string {

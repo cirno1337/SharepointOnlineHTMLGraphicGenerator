@@ -51,7 +51,7 @@ const sessionMs = limit('session-hours', 3_600_000, SESSION_MAX_MS, MAX_SESSION_
 const challenge = createPairing({ host, origin: origins[0] as string, allowedOperations: STUDIO_OPERATIONS, ttlMs: pairingMs });
 // one pairing is bound to exactly one origin (the first --origin)
 const broker = new BridgeBroker({ maxMs: sessionMs });
-const server = createCompanionServer({ challenge, runner: new NodeCliRunner(), allowedOrigins: [origins[0] as string], broker });
+const server = createCompanionServer({ challenge, runner: new NodeCliRunner(), allowedOrigins: [origins[0] as string], broker, resumeTtlMs: pairingMs });
 
 // F11: the process ends with the session (idle 30 min, 2 h maximum, explicit Disconnect) and never restarts one;
 // an unpaired companion also exits after 30 minutes.

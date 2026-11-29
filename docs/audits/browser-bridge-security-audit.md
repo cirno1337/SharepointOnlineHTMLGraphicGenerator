@@ -57,8 +57,8 @@ Loopback: extension service worker `fetch` POST to `http://127.0.0.1:<port>/v1/b
 | M3 | LOW (accepted) | Studio's 3 s status poll counts as activity, so an open Studio page keeps the idle timer alive. | By design; the 2 h absolute limit still ends it; a closed page lets idle expire. |
 | U1 | RESOLVED (2026-11-29) | `http://127.0.0.1/*` is expected to cover any port; a CORS fallback (exact extension origin echoed, preflight answered) exists in case it does not. | Five random companion ports worked in Edge. |
 | U2 | OBSERVED (2026-11-29), see B1 | The MV3 service worker may be suspended during a long poll; the session would then end and the user reconnects (no data loss, nothing persisted). | Confirmed in Edge; now finding B1. |
-| B1 | MEDIUM (open, availability) | Edge suspends the service worker about 30 s after the last extension event; a pending long-poll `fetch` does not keep it alive. The in-memory session is lost, Studio keeps showing "Connected" for up to 45 s (`EXTENSION_SEEN_MS`) and the next job ends with "The request timed out." Nothing is read or exposed. | Workaround: start the reads right after connecting (all three finished in about 3 s). A fix (keep-alive without new permissions, or Studio detecting the lost worker sooner) needs a design and a new audit; not changed. |
-| B2 | LOW (open, UX) | Studio's Edge status text says "2 hours maximum" even when the companion runs with `--session-hours 8`. | Text only; the companion enforces the chosen length. |
+| B1 | MEDIUM (fixed in M4.1, see below) | Edge suspends the service worker about 30 s after the last extension event; a pending long-poll `fetch` does not keep it alive. The in-memory session is lost, Studio keeps showing "Connected" for up to 45 s (`EXTENSION_SEEN_MS`) and the next job ends with "The request timed out." Nothing is read or exposed. | Workaround: start the reads right after connecting (all three finished in about 3 s). A fix (keep-alive without new permissions, or Studio detecting the lost worker sooner) needs a design and a new audit; not changed. |
+| B2 | LOW (fixed in M4.1) | Studio's Edge status text says "2 hours maximum" even when the companion runs with `--session-hours 8`. | Text only; the companion enforces the chosen length. |
 | U3 | PARTLY VERIFIED (2026-11-29) | `tab.url` availability and the `activeTab` grant lifetime when the popup closes (design assumes the grant persists for the tab until cross-origin navigation). If it does not, STOP: propose an optional host permission for the one tenant host. | `tab.url` and the grant worked after the popup closed for the seconds the reads took; a longer gap is untested (B1). |
 | U4 | UNVERIFIED_IN_TENANT | Item shapes for URL, image, location, taxonomy, multi-value, date-only (still unobserved) and error bodies; the prototype transfers none of the object-valued types except people and lookups. | Unchanged from M6-B. |
 
@@ -73,3 +73,28 @@ The user approved this exact manifest on 2026-11-27 for a controlled developer i
 
 ## Controlled real-browser validation (2026-11-29)
 **M5-RB-10 PASS.** In Edge DevTools Network on the SharePoint tab the user observed GET requests only, in four path categories (lists collection, selected list metadata, fields, items), and no POST, PATCH, PUT, DELETE, MERGE, `contextinfo`, `$batch`, permission, sharing or role-assignment endpoint. The rebuilt manifest was unchanged and byte-identical to the approved build (`permissions: activeTab, scripting`; `host_permissions: http://127.0.0.1/*`; no cookies, history, webRequest, webRequestBlocking, storage, tabs, downloads, nativeMessaging, content scripts or SharePoint host permission). Sanitized case table: `docs/testing/browser-bridge-test.md`. Controlled M4 validation is closed with B1 (MEDIUM, availability) and B2 (LOW) open and U3 partly verified.
+
+## M4.1 lifecycle hardening audit (2026-11-29)
+Scope: B1 (MV3 worker suspension) and B2 (negotiated timing). Design and state table: `docs/architecture/browser-bridge-lifecycle.md`. The manifest is byte-identical to the approved one: no permission, host permission, storage, alarms, content script, `externally_connectable` or keep-alive was added.
+
+**B1: FIXED (design C, explicit fast reconnect).** Liveness replaces the 45 s window. CONNECTED means a poll is held, a job is in progress, or the last contact is at most 3 s old. A closed poll connection marks the extension PAUSED at once. A job fails with `extension-paused` immediately, or within the 3 s pickup grace, never by a 30 s timeout. Recovery uses a companion-issued, single-use, short-lived resume salt (only while paused) and a reconnect code carrying a key derived from the pairing nonce. Each resumed worker gets a new epoch with its own key and request ids, and old-epoch traffic fails the MAC. Automatic resume is not possible under the approved manifest: there is no wake channel and no in-memory storage without `storage`. That option is documented for a future approval. **B2: FIXED.** Studio shows the companion's `idleMs`/`maxMs`. Error texts and labels no longer state fixed lengths.
+
+Independent adversarial review of the implementation (a separate reviewer, read-only):
+
+| ID | Sev | Finding | Status |
+|---|---|---|---|
+| R1 | BLOCKER | none | - |
+| R2 | HIGH | none (checked: HMAC domain separation, the code never carries the nonce, the epoch key cannot sign Studio routes, old-epoch MACs fail, answers use the epoch key, origin and host pins unchanged, no persistence) | - |
+| L-M1 | MEDIUM (fixed) | A reconnect code stayed usable after a false pause once the live worker polled again; a local holder of the code could take over a live session. | A resume is accepted only while paused; a verified current-epoch poll or deliver, Disconnect and session end clear the challenge; test "audit M1". |
+| L-M2 | MEDIUM (fixed) | A job handed to a poll whose connection then closed, or held by the previous epoch, stayed pending until the 30 s timeout (stale Connected). | `dispatchLost` fails it with `extension-paused`; a new epoch fails an old dispatched job; test "audit M2". |
+| L-L3 | LOW (fixed) | A request verified under an epoch replaced during its verification was still acted on. | Re-check after verify, `stale-epoch`. |
+| L-L4 | LOW (fixed) | A poll whose socket closed during verification was held for 25 s. | Checked before `broker.poll`; paused at once. |
+| L-L5 | LOW (fixed) | A failing resume attempt made a concurrent correct one report the code as used. | Concurrent attempt gets `resume-busy` ("try again"); the salt is restored only while still paused. |
+| L-L6 | LOW (fixed) | The original pairing code after epoch 2 gave a misleading message. | Mapped to the "already used, use the reconnect code" text; test. |
+| L-L7 | LOW (fixed) | Studio kept offering sample reads while PAUSED. | The read button is enabled only while CONNECTED (reads still fail fast otherwise). |
+| L-L8 | LOW (fixed) | The resume challenge was not cleared on Disconnect or session end. | Cleared. |
+| L-L9 | LOW (fixed) | A second connect in a connected worker could reset keys under the running loop. | Refused while connected; test. |
+| R3 | LOW (accepted) | The reconnect code is shown in Studio and can be copied to the clipboard; a same-user local process could read it. | It is single use, bound to the pinned extension origin, expires with the pairing window and is refused while the extension is live. A same-user process is out of scope (M2). |
+| U3 | PARTLY VERIFIED | `activeTab` across a worker restart. | Not needed by design C: every reconnect is a click on the action (a fresh grant) and the tab URL is re-validated before any request. |
+
+Readiness: `READY_FOR_M4_1_CONTROLLED_RETEST` (M4.1-RB-01 in `docs/testing/browser-bridge-test.md`; the extension must be reloaded because its code changed, the manifest did not).

@@ -16,11 +16,12 @@ export const REQUEST_TTL_MS = 30_000;
 /**
  * `schema` and `preview` are Studio requests (read categories); `connect`, `poll` and `deliver` are the extension's
  * requests; `job` is the companion's signed answer to the extension (so a fake companion cannot feed it work);
- * `disconnect` ends the session (sent by either side).
+ * `disconnect` ends the session (sent by either side); `reconnect` is Studio asking the companion for a one-time
+ * resume challenge after the extension's worker was suspended (M4.1).
  */
-export type BridgeOperation = 'schema' | 'preview' | 'connect' | 'poll' | 'deliver' | 'job' | 'disconnect';
+export type BridgeOperation = 'schema' | 'preview' | 'connect' | 'poll' | 'deliver' | 'job' | 'disconnect' | 'reconnect';
 
-export const STUDIO_OPERATIONS: BridgeOperation[] = ['schema', 'preview', 'disconnect'];
+export const STUDIO_OPERATIONS: BridgeOperation[] = ['schema', 'preview', 'disconnect', 'reconnect'];
 export const EXTENSION_OPERATIONS: BridgeOperation[] = ['connect', 'poll', 'deliver', 'disconnect'];
 
 /** Session lifetimes (F11): idle 30 min, absolute 2 h, pairing 2 min (above). */
@@ -30,24 +31,38 @@ export const SESSION_MAX_MS = 2 * 60 * 60_000;
 export const MAX_PAIRING_TTL_MS = 10 * 60_000;
 export const MAX_SESSION_MS = 8 * 60 * 60_000;
 
-/** `<pairingId>.<nonce>.<port>.<sharepointHost>`: what the companion prints for the Browser Bridge. Not persisted. */
+/**
+ * `<pairingId>.<nonce>.<port>.<sharepointHost>`: what the companion prints for the Browser Bridge. Not persisted.
+ * A reconnect code (M4.1) is `r.<resumeSalt>.<pairingId>.<epochKey>.<port>.<host>`: `nonce` then holds the epoch key
+ * derived from the pairing nonce and a one-time salt issued by the companion, never the pairing nonce itself.
+ */
 export interface BridgeCode {
   pairingId: string;
   nonce: string;
   port: number;
   host: string;
+  /** Present only in a reconnect code. */
+  resumeSalt?: string;
 }
 
 export function formatBridgeCode(c: BridgeCode): string {
-  return `${c.pairingId}.${c.nonce}.${c.port}.${c.host}`;
+  const base = `${c.pairingId}.${c.nonce}.${c.port}.${c.host}`;
+  return c.resumeSalt ? `r.${c.resumeSalt}.${base}` : base;
 }
 
 export function parseBridgeCode(text: string): BridgeCode | null {
-  const m = /^([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{32,128})\.(\d{2,5})\.([a-z0-9][a-z0-9.-]{3,120})$/.exec(text.trim());
+  let rest = text.trim();
+  let resumeSalt: string | undefined;
+  const r = /^r\.([A-Za-z0-9_-]{16,64})\.(.+)$/.exec(rest);
+  if (r) {
+    resumeSalt = r[1] as string;
+    rest = r[2] as string;
+  }
+  const m = /^([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{32,128})\.(\d{2,5})\.([a-z0-9][a-z0-9.-]{3,120})$/.exec(rest);
   if (!m) return null;
   const port = Number(m[3]);
   if (port < 1024 || port > 65535) return null;
-  return { pairingId: m[1] as string, nonce: m[2] as string, port, host: (m[4] as string).toLowerCase() };
+  return { pairingId: m[1] as string, nonce: m[2] as string, port, host: (m[4] as string).toLowerCase(), ...(resumeSalt ? { resumeSalt } : {}) };
 }
 
 export interface PairingChallenge {
@@ -78,6 +93,15 @@ export function randomToken(bytes = 32): string {
 async function hmac(secret: string, message: string): Promise<string> {
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return b64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(message))));
+}
+
+/**
+ * Key of one resumed worker epoch: HMAC(pairing nonce, ["resume", pairingId, salt]). Only a holder of the pairing
+ * nonce (Studio, the companion) can compute it, so a reconnect code never reveals the nonce, and a key is useless once
+ * its salt is consumed, superseded or expired.
+ */
+export function deriveResumeKey(nonce: string, pairingId: string, salt: string): Promise<string> {
+  return hmac(nonce, JSON.stringify(['resume', pairingId, salt]));
 }
 
 export async function sha256b64(text: string): Promise<string> {

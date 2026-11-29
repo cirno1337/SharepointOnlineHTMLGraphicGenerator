@@ -48,3 +48,20 @@ Not checked in this run: the service worker console (the `127.0.0.1` POSTs from 
 
 ### Earlier observations (2026-11-27, reported by the user, not recorded at the time)
 The user reported these from the first real-browser M5 run; they were not written down that day and were not re-observed on 2026-11-29: Data Table showed 23 rows; Data KPI showed 17 with "based on a sample of 23 rows"; Data Cards showed 12 cards; the saved project contained no sample rows; reopening required reconnect, and reconnect restored Table/KPI/Cards without recreating them; Disconnect expired the preview data; design-preview export was blocked.
+
+## M4.1 automated lifecycle tests
+`tests/bridge-lifecycle.test.ts` (14 tests) and two e2e tests in `e2e/bridge.spec.ts`. A worker is "terminated" by destroying its in-flight requests and dropping its memory (`killableFetch` in `tests/bridgeHarness.ts`). This **simulates** the event; it does not prove that Edge behaves this way. Covered: an active worker completes an operation; a terminated worker shows PAUSED at once (poll connection closed) or after the 3 s grace (silent stop); a read fails fast with `extension-paused` (under 1 s, no 30 s timeout); the companion session survives; a reconnect code starts epoch 2 and reads continue without re-pairing; no reconnect code while live or before the first connect; old-epoch traffic rejected (`bad-mac`); a used, replaced, expired or forged code and another extension origin are refused; two workers racing with one code, only one wins; the original pairing code is refused after a worker restart (message points to the reconnect code); wrong tenant or lookalike tab on wake refused before any request (code not consumed); navigation after the reconnect refused per job; idle, maximum-length and Disconnect end any resume; negotiated timing 2 h default, 8 h chosen (unit and e2e); the manifest has no new permission, host permission, storage or wake surface. The e2e test also runs axe on the PAUSED/RECONNECTING controls and checks the copy button.
+
+## M4.1-RB-01: controlled Edge retest (prepared, NOT executed; needs approval)
+Not a content test: only the list names and one schema read of the approved test list. Read-only.
+Prerequisite: the extension code changed (manifest byte-identical), so the unpacked build must be reloaded: `npm run bridge:build`, then `edge://extensions` and **Reload** on "SharePoint HTML Studio Bridge (development build)". Confirm that the permissions shown did not change.
+1. Fresh companion (`--pairing-minutes 10 --session-hours 8`), pair Studio, open the test list tab, click the extension, paste the code, **Connect current tab**.
+2. Immediately **Load lists**: expect "N lists found".
+3. Wait 45 to 60 s doing nothing. If possible, check `edge://extensions` for "service worker (Inactive)".
+4. Without opening the popup, look at Studio's Edge status, then click **Load schema**.
+5. Record one of: `AUTO_RESUMED` (not expected with this design), `PAUSED_AND_FAST_RECONNECT` (target: Studio shows "Edge paused the SharePoint connection..." within about 3 s and the click fails at once with that text), `TIMEOUT` (unacceptable: "The request timed out." or a wait of 30 s), `ERROR` (anything else; note the text).
+6. If PAUSED: **Create reconnect code**, **Copy reconnect code**, click the extension on the same tab, paste, **Connect current tab**. Expect CONNECTED within about 3 s, then **Load schema** works without a new companion or pairing.
+7. Repeat steps 3 to 6 after about 2 minutes and about 5 minutes in the same companion session.
+8. Negative check (optional): paste the reconnect code a second time in the popup; expect "This reconnect code is not valid (already used or replaced)...".
+9. **Disconnect**; the companion exits.
+Record only the outcomes above and the timings (no host, site, list or values).

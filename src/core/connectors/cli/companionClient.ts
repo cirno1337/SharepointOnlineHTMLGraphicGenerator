@@ -70,7 +70,7 @@ export class CompanionCliRunner implements CliOperationRunner {
     }
     if (!res.ok || !body.ok || !body.result) {
       const reason = String(body.reason ?? res.status).slice(0, 40);
-      const hint = reason === 'replay' ? ' Studio was reloaded since pairing: restart the companion and pair again.' : reason === 'expired-pairing' ? ' The 2 minute pairing window passed: restart the companion and pair again.' : '';
+      const hint = reason === 'replay' ? ' Studio was reloaded since pairing: restart the companion and pair again.' : reason === 'expired-pairing' ? ' The pairing window passed: restart the companion and pair again.' : '';
       throw new ConnectorError('access-denied', `The companion refused the request (${reason}).${hint}`);
     }
     return body.result;

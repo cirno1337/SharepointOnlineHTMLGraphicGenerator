@@ -88,3 +88,13 @@
 - M5-RB-10 PASS: GET-only SharePoint boundary observed by the user in Edge DevTools (four path categories, no write verb, `contextinfo`, `$batch`, permission, sharing or role-assignment endpoint).
 - U1 resolved, U2 observed as finding B1 (service worker suspended about 30 s after connecting; next job times out), U3 partly verified; new LOW finding B2 (status text shows 2 hours with `--session-hours 8`).
 - 2026-11-27 component observations recorded as user-reported only.
+
+
+## Unreleased: M4.1 Browser Bridge MV3 lifecycle hardening (2026-11-29)
+### Fixed
+- B1: a suspended extension service worker no longer leaves Studio "Connected" until a 30 s timeout. Liveness model in the broker, immediate `extension-paused` failure, PAUSED/RECONNECTING states, one-time reconnect code with worker epochs (companion route `/v1/bridge/reconnect`, Studio operation `reconnect`).
+- B2: Studio shows the companion's negotiated idle and maximum session length; fixed lengths removed from labels and messages.
+### Security
+- Independent review findings M1, M2, L3 to L9 fixed (see the audit). Manifest unchanged.
+### Tests
+- `tests/bridge-lifecycle.test.ts` (17), 2 e2e tests (PAUSED, fast failure, reconnect, axe, 8 h timing).

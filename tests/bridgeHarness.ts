@@ -30,11 +30,11 @@ export interface Companion {
   code: string;
 }
 
-export async function startCompanion(o: { studioOrigin?: string; challenge?: PairingChallenge; broker?: BrokerOptions; pollHoldMs?: number; jobTimeoutMs?: number; now?: () => number } = {}): Promise<Companion> {
+export async function startCompanion(o: { studioOrigin?: string; challenge?: PairingChallenge; broker?: BrokerOptions; pollHoldMs?: number; jobTimeoutMs?: number; resumeTtlMs?: number; now?: () => number } = {}): Promise<Companion> {
   const studioOrigin = o.studioOrigin ?? STUDIO_ORIGIN;
   const challenge = o.challenge ?? createPairing({ host: FIXTURE_HOST, origin: studioOrigin, allowedOperations: STUDIO_OPERATIONS, ...(o.now ? { now: o.now() } : {}) });
   const broker = new BridgeBroker({ ...(o.now ? { now: o.now } : {}), ...(o.broker ?? {}) });
-  const opts: CompanionServerOptions = { challenge, runner: noRunner, allowedOrigins: [studioOrigin], broker, ...(o.pollHoldMs !== undefined ? { pollHoldMs: o.pollHoldMs } : {}), ...(o.jobTimeoutMs !== undefined ? { jobTimeoutMs: o.jobTimeoutMs } : {}), ...(o.now ? { now: o.now } : {}) };
+  const opts: CompanionServerOptions = { challenge, runner: noRunner, allowedOrigins: [studioOrigin], broker, ...(o.pollHoldMs !== undefined ? { pollHoldMs: o.pollHoldMs } : {}), ...(o.jobTimeoutMs !== undefined ? { jobTimeoutMs: o.jobTimeoutMs } : {}), ...(o.resumeTtlMs !== undefined ? { resumeTtlMs: o.resumeTtlMs } : {}), ...(o.now ? { now: o.now } : {}) };
   const server = createCompanionServer(opts);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   servers.push(server);
@@ -129,3 +129,42 @@ export function makeStudio(c: Companion, o: { fetchImpl?: typeof fetch; origin?:
 }
 
 export const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * A worker's network stack that can be terminated: kill() destroys every in-flight request (as when Edge terminates a
+ * suspended service worker) and makes later calls fail. This simulates the lifecycle; it does not prove Edge behavior.
+ */
+export function killableFetch(origin: string): { fetchImpl: typeof fetch; kill: () => void } {
+  const live = new Set<import('node:http').ClientRequest>();
+  let dead = false;
+  const fetchImpl = ((input: string | URL | Request, init?: RequestInit) =>
+    new Promise<Response>((resolve, reject) => {
+      if (dead) return reject(new TypeError('Failed to fetch'));
+      const u = new URL(String(input));
+      const headers: Record<string, string> = { ...(init?.headers as Record<string, string> | undefined), origin };
+      const req = request({ host: u.hostname, port: u.port, path: u.pathname + u.search, method: init?.method ?? 'GET', headers }, (res) => {
+        let b = '';
+        res.on('data', (c: Buffer) => (b += c.toString()));
+        res.on('end', () => {
+          live.delete(req);
+          if (dead) return reject(new TypeError('Failed to fetch'));
+          resolve({ ok: (res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300, status: res.statusCode ?? 0, json: () => Promise.resolve(JSON.parse(b) as unknown), text: () => Promise.resolve(b) } as unknown as Response);
+        });
+      });
+      live.add(req);
+      req.on('error', (e) => {
+        live.delete(req);
+        reject(e);
+      });
+      if (typeof init?.body === 'string') req.write(init.body);
+      req.end();
+    })) as typeof fetch;
+  return {
+    fetchImpl,
+    kill: () => {
+      dead = true;
+      for (const r of live) r.destroy();
+      live.clear();
+    },
+  };
+}

@@ -40,7 +40,7 @@ describe('companion bridge routes: extension side', () => {
     const c = await startCompanion();
     const r = await http(c.port, { path: '/v1/bridge/connect', headers: extHeaders, body: await body(c, 'connect') });
     expect(r.status).toBe(200);
-    expect(JSON.parse(r.json.payload as string)).toEqual({ connected: true });
+    expect(JSON.parse(r.json.payload as string)).toEqual({ connected: true, epoch: 1 });
     expect(r.json.request).toMatchObject({ operation: 'job', host: FIXTURE_HOST, origin: `http://127.0.0.1:${c.port}` });
     expect(c.broker.extensionConnected()).toBe(true);
   });
@@ -119,7 +119,7 @@ describe('companion bridge routes: Studio side and general hardening', () => {
     expect(noBody.status).toBe(405);
     const ok = await http(c.port, { path: '/v1/bridge/status', headers: studioHeaders, body: await body(c, 'schema', '{}', { origin: STUDIO_ORIGIN }) });
     expect(ok.status).toBe(200);
-    expect(Object.keys(ok.json).sort()).toEqual(['busy', 'ended', 'extensionConnected', 'host', 'idleExpiresAt', 'maxExpiresAt', 'ok', 'pairingExpiresAt']);
+    expect(Object.keys(ok.json).sort()).toEqual(['busy', 'ended', 'extension', 'extensionConnected', 'host', 'idleExpiresAt', 'idleMs', 'lastExtensionContactAt', 'maxExpiresAt', 'maxMs', 'ok', 'pairingExpiresAt', 'resumeExpiresAt']);
     expect(JSON.stringify(ok.json)).not.toContain(c.challenge.nonce);
     const wrongOrigin = await http(c.port, { path: '/v1/bridge/status', headers: { ...studioHeaders, origin: 'http://evil.example' }, body: await body(c, 'schema') });
     expect(wrongOrigin.status).toBe(403);

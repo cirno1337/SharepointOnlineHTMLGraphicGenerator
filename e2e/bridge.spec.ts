@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdtempSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FIXTURE_LIST_ID, FIXTURE_LIST_URL } from '../tests/dataFixtures';
-import { closeAll, makeExtension, startCompanion } from '../tests/bridgeHarness';
+import { closeAll, EXT_ORIGIN, killableFetch, makeExtension, startCompanion } from '../tests/bridgeHarness';
 
 /**
  * Browser Bridge in a real browser: Studio talks to a REAL companion over HTTP; the extension is played by Node-side code
@@ -144,4 +145,69 @@ test('Edge session: the extension refuses a tab on another site and Studio repor
   await expect(page.getByTestId('data-message')).toContainText('sample rows were denied');
   await expect(page.getByTestId('schema-grid')).toBeVisible(); // the schema is kept
   await expect(page.getByTestId('sample-grid')).toHaveCount(0);
+});
+
+test('M4.1: a terminated extension worker shows PAUSED, a read fails fast, and a reconnect code resumes the same session', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: STUDIO });
+  const comp = await startCompanion({ studioOrigin: STUDIO, pollHoldMs: 5000, jobTimeoutMs: 30_000 });
+  const k1 = killableFetch(EXT_ORIGIN);
+  const w1 = makeExtension(comp, { fetchImpl: k1.fetchImpl });
+  await page.getByLabel('Site or list URL').fill(FIXTURE_LIST_URL);
+  await page.getByLabel('Edge pairing code').fill(comp.code);
+  await page.getByRole('button', { name: 'Pair with companion' }).click();
+  expect((await w1.session.connect(comp.code, 1)).ok).toBe(true);
+  const status = page.getByTestId('edge-status');
+  await expect(status).toHaveAttribute('data-state', 'CONNECTED', { timeout: 10_000 });
+  await expect(status).toContainText('idle timeout 30 minutes, 2 hours maximum'); // B2: negotiated values
+  await page.getByRole('button', { name: 'Load lists' }).click();
+  await expect(page.getByTestId('data-message')).toContainText('lists found');
+
+  // Edge terminates the suspended worker: Studio stops saying Connected within one status poll
+  await page.waitForTimeout(300);
+  k1.kill();
+  await expect(status).toHaveAttribute('data-state', 'PAUSED', { timeout: 5_000 });
+  await expect(status).toContainText('Edge paused the SharePoint connection');
+  const t0 = Date.now();
+  await page.getByRole('button', { name: 'Load schema' }).click();
+  await expect(page.getByTestId('data-message')).toContainText('Edge paused the SharePoint connection. Click the extension on the SharePoint tab to reconnect.');
+  expect(Date.now() - t0).toBeLessThan(3_000); // never a 30 s "request timed out"
+  await expect(page.getByTestId('data-message')).not.toContainText('timed out');
+
+  await page.getByRole('button', { name: 'Create reconnect code' }).click();
+  await expect(status).toHaveAttribute('data-state', 'RECONNECTING');
+  const rc = await page.getByLabel('Reconnect code').inputValue();
+  expect(rc.startsWith('r.')).toBe(true);
+  expect(rc).not.toContain(comp.challenge.nonce);
+  // the PAUSED/RECONNECTING controls are accessible (axe on the data sources panel)
+  await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+  const violations = await page.evaluate(async () => {
+    const w = window as unknown as { axe: { run: (c: Element, o: object) => Promise<{ violations: { id: string }[] }> } };
+    const el = document.querySelector('[data-testid=edge-reconnect]')?.closest('section') ?? document.body;
+    return (await w.axe.run(el, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((v) => v.id);
+  });
+  expect(violations).toEqual([]);
+  await page.getByRole('button', { name: 'Copy reconnect code' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(rc);
+
+  const w2 = makeExtension(comp); // a fresh worker: empty memory
+  expect(await w2.session.connect(rc, 1)).toEqual({ ok: true });
+  await expect(status).toHaveAttribute('data-state', 'CONNECTED', { timeout: 10_000 });
+  await expect(page.getByTestId('edge-reconnect')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Load schema' }).click();
+  await expect(page.getByTestId('data-message')).toContainText('fields discovered');
+  expect(w1.page.calls).toHaveLength(1);
+  expect(w2.page.calls.length).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.getByTestId('data-message')).toContainText('Disconnected');
+});
+
+test('M4.1 B2: Studio shows the companion session length (8 hours when chosen)', async ({ page }) => {
+  const comp = await startCompanion({ studioOrigin: STUDIO, pollHoldMs: 300, broker: { maxMs: 8 * 3_600_000 } });
+  const ext = makeExtension(comp);
+  await page.getByLabel('Site or list URL').fill(FIXTURE_LIST_URL);
+  await page.getByLabel('Edge pairing code').fill(comp.code);
+  await page.getByRole('button', { name: 'Pair with companion' }).click();
+  expect((await ext.session.connect(comp.code, 1)).ok).toBe(true);
+  await expect(page.getByTestId('edge-status')).toContainText('idle timeout 30 minutes, 8 hours maximum', { timeout: 10_000 });
+  await ext.session.disconnect();
 });

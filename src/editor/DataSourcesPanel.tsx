@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseBridgeCode } from '../core/bridge/protocol';
 import { BridgeConnector } from '../core/connectors/bridge/connector';
-import { RelayTransport, type RelaySessionStatus } from '../core/connectors/bridge/relayClient';
+import { RelayTransport, type ReconnectCode, type RelaySessionStatus } from '../core/connectors/bridge/relayClient';
 import { CompanionCliRunner, parsePairingCode } from '../core/connectors/cli/companionClient';
 import { M365CliConnector } from '../core/connectors/cli/connector';
 import { SchemaImportConnector } from '../core/connectors/schemaImport';
@@ -38,6 +38,31 @@ interface Props {
 
 const DISPLAY_LABEL: Record<DisplayType, string> = { default: 'Default', percentage: 'Percentage', duration: 'Duration', category: 'Category', status: 'Status', date: 'Date', 'image-link': 'Image link', 'status-badge': 'Status badge' };
 const SAFE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,59}$/;
+
+/** "2 hours", "1 hour", "30 minutes": the companion's negotiated values (B2), never constants of Studio. */
+export function formatDuration(ms: number | null): string {
+  if (ms === null || !Number.isFinite(ms) || ms <= 0) return 'unknown';
+  if (ms % 3_600_000 === 0) {
+    const h = ms / 3_600_000;
+    return h === 1 ? '1 hour' : `${h} hours`;
+  }
+  const m = Math.round(ms / 60_000);
+  return m === 1 ? '1 minute' : `${m} minutes`;
+}
+
+/**
+ * Edge session connection state (M4.1). CONNECTED means the extension demonstrated liveness recently (the companion
+ * decides), not merely that it connected once. DISCONNECTED, EXPIRED and ERROR clear the session display.
+ */
+export type EdgeConnectionState = 'CONNECTING' | 'CONNECTED' | 'PAUSED' | 'RECONNECTING' | 'DISCONNECTED' | 'EXPIRED' | 'ERROR';
+
+export function edgeConnectionState(edge: RelaySessionStatus | null, reconnect: ReconnectCode | null, nowMs: number): EdgeConnectionState {
+  if (!edge) return 'DISCONNECTED';
+  if (edge.ended) return edge.ended === 'disconnected' ? 'DISCONNECTED' : 'EXPIRED';
+  if (edge.extension === 'connected') return 'CONNECTED';
+  if (edge.extension === 'paused') return reconnect && reconnect.expiresAt > nowMs ? 'RECONNECTING' : 'PAUSED';
+  return 'CONNECTING';
+}
 
 function errorText(e: unknown): string {
   return e instanceof ConnectorError ? `${ERROR_MESSAGES[e.code]}${e.message && e.message !== ERROR_MESSAGES[e.code] ? ` ${e.message}` : ''}` : 'The operation failed.';
@@ -76,6 +101,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
   const [method, setMethod] = useState<'edge' | 'cli'>('edge');
   const [edge, setEdge] = useState<RelaySessionStatus | null>(null);
   const [nowMs, setNowMs] = useState(0);
+  const [reconnect, setReconnect] = useState<ReconnectCode | null>(null);
   const messageRef = useRef<HTMLParagraphElement | null>(null);
   const [confirmPreview, setConfirmPreview] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -237,6 +263,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
     relay.current = null;
     connector.current = null;
     setEdge(null);
+    setReconnect(null);
     setConnected(false);
     setIdentity(null);
     setLists([]);
@@ -298,6 +325,36 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
   const suggestions = selected ? suggest(selected.schema, includedFields(selected, showSystem), samples[selected.id]?.rows) : [];
   const canRead = !!selected && !!session && session.sourceId === selected.id && connected;
   const edgeActive = edge !== null && edge.ended === null;
+  const edgeState = edgeConnectionState(edge, reconnect, nowMs);
+  // audit L7: reads through the Edge session are offered only while the extension is demonstrably live
+  const canReadNow = canRead && (activeKind.current !== 'browser-bridge' || edgeState === 'CONNECTED');
+
+  /** PAUSED: ask the companion for a one-time reconnect challenge (no new pairing, no companion restart). */
+  async function createReconnectCode() {
+    const r = relay.current;
+    if (!r) return;
+    setBusy(true);
+    try {
+      const rc = await r.reconnectCode();
+      setNowMs(Date.now());
+      setReconnect(rc);
+      setMessage({ kind: 'ok', text: 'Reconnect code ready. Click the extension on the SharePoint tab, paste it and choose Connect current tab.' });
+    } catch (e) {
+      setMessage({ kind: 'error', text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyReconnectCode() {
+    if (!reconnect) return;
+    try {
+      await navigator.clipboard.writeText(reconnect.code);
+      setMessage({ kind: 'ok', text: 'Reconnect code copied. Paste it into the extension on the SharePoint tab.' });
+    } catch {
+      setMessage({ kind: 'error', text: 'Copying failed. Select the reconnect code and copy it yourself.' });
+    }
+  }
   const connectedIds = useMemo(() => (connected && session ? [session.sourceId] : []), [connected, session]);
   useEffect(() => {
     onConnectedChange(connectedIds);
@@ -319,9 +376,11 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
         (s) => {
           setNowMs(Date.now());
           setEdge(s);
+          if (s.extension === 'connected') setReconnect(null);
         },
         (e: unknown) => {
           setEdge(null);
+          setReconnect(null);
           setConnected(false);
           setSession(null);
           onExpireAll();
@@ -415,14 +474,14 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
               Uses the SharePoint tab you are already signed in to, read-only, through the development extension. Start the companion yourself: <code>npm run companion -- --host {target?.tenantHost ?? 'tenant.sharepoint.com'} --origin {window.location.origin}</code>, paste its pairing code here, then click the extension on the SharePoint tab and enter the same code there. Studio never reads cookies or tokens.
             </p>
             <label className="field">
-              Pairing code (valid 2 minutes)
+              Pairing code
               <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} aria-label="Edge pairing code" />
             </label>
             <div className="row wrap">
               <button type="button" onClick={() => void pairEdge()} disabled={busy}>
                 Pair with companion
               </button>
-              <button type="button" onClick={() => void loadEdgeLists()} disabled={busy || !edge?.extensionConnected || connected}>
+              <button type="button" onClick={() => void loadEdgeLists()} disabled={busy || !edge || edge.extension === 'waiting' || connected}>
                 Load lists
               </button>
               <button type="button" onClick={() => void disconnectEdge()} disabled={!edge}>
@@ -430,17 +489,38 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
               </button>
             </div>
             {edge && (
-              <p data-testid="edge-status" role="status">
-                {edge.extensionConnected ? (
+              <p data-testid="edge-status" data-state={edgeState} role="status">
+                {edgeState === 'CONNECTED' && (
                   <>
-                    Connected through Edge: <strong>{maskHost(edge.host)}</strong>. Session ends at {new Date(Math.min(edge.idleExpiresAt ?? Infinity, edge.maxExpiresAt ?? Infinity)).toLocaleTimeString()} unless you disconnect sooner (idle timeout 30 minutes, 2 hours maximum).
+                    Connected through Edge: <strong>{maskHost(edge.host)}</strong>. Session ends at {new Date(Math.min(edge.idleExpiresAt ?? Infinity, edge.maxExpiresAt ?? Infinity)).toLocaleTimeString()} unless you disconnect sooner (idle timeout {formatDuration(edge.idleMs)}, {formatDuration(edge.maxMs)} maximum).
                   </>
-                ) : (
+                )}
+                {edgeState === 'CONNECTING' && (
                   <>
                     Waiting for the extension on <strong>{maskHost(edge.host)}</strong>. Pairing window: {Math.max(0, Math.round((edge.pairingExpiresAt - nowMs) / 1000))} s left.
                   </>
                 )}
+                {edgeState === 'PAUSED' && <>Edge paused the SharePoint connection. Click the extension on the SharePoint tab to reconnect: create a reconnect code below, then paste it into the extension.</>}
+                {edgeState === 'RECONNECTING' && reconnect && <>Waiting for the extension to reconnect. The reconnect code works once and expires in {Math.max(0, Math.round((reconnect.expiresAt - nowMs) / 1000))} s.</>}
               </p>
+            )}
+            {edge && (edgeState === 'PAUSED' || edgeState === 'RECONNECTING') && (
+              <div className="row wrap" data-testid="edge-reconnect">
+                <button type="button" onClick={() => void createReconnectCode()} disabled={busy}>
+                  {edgeState === 'RECONNECTING' ? 'Create a new reconnect code' : 'Create reconnect code'}
+                </button>
+                {edgeState === 'RECONNECTING' && reconnect && (
+                  <>
+                    <label className="field">
+                      Reconnect code
+                      <input readOnly value={reconnect.code} aria-label="Reconnect code" spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
+                    </label>
+                    <button type="button" onClick={() => void copyReconnectCode()}>
+                      Copy reconnect code
+                    </button>
+                  </>
+                )}
+              </div>
             )}
           </>
         )}
@@ -456,7 +536,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
             <input value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" />
           </label>
           <label className="field">
-            Pairing code (valid 2 minutes)
+            Pairing code
             <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} />
           </label>
         </div>
@@ -586,7 +666,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
                 Rows to read (maximum {MAX_PREVIEW_ROWS})
                 <input value={rows} inputMode="numeric" onChange={(e) => setRows(Math.max(1, Math.min(MAX_PREVIEW_ROWS, Number(e.target.value) || DEFAULT_PREVIEW_ROWS)))} />
               </label>
-              <button type="button" onClick={() => setConfirmPreview(selected.id)} disabled={busy}>
+              <button type="button" onClick={() => setConfirmPreview(selected.id)} disabled={busy || !canReadNow}>
                 Read {rows} sample rows
               </button>
               {(confirmPreview === selected.id || previewRequest === selected.id) && (

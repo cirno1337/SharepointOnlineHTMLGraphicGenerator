@@ -107,6 +107,7 @@ export type ConnectorErrorCode =
   | 'companion-unavailable'
   | 'session-expired'
   | 'extension-not-connected'
+  | 'extension-paused'
   | 'tab-mismatch'
   | 'sharepoint-session-expired'
   | 'response-too-large'
@@ -145,11 +146,12 @@ export const ERROR_MESSAGES: Record<ConnectorErrorCode, string> = {
   'malformed-output': 'The response could not be read.',
   'unsupported-operation': 'This connector does not support that operation.',
   'invalid-input': 'The request was not valid.',
-  'pairing-expired': 'The 2 minute pairing window passed. Restart the companion and pair again.',
+  'pairing-expired': 'The pairing window passed. Restart the companion and pair again.',
   replay: 'This pairing was already used by another Studio page. Restart the companion and pair again.',
   'companion-unavailable': 'The local companion is not reachable. Start it and check the port.',
-  'session-expired': 'The bridge session ended (idle 30 minutes, 2 hours maximum, or disconnected). Start a new pairing.',
+  'session-expired': 'The bridge session ended (idle timeout, maximum session length, or disconnected). Start a new pairing.',
   'extension-not-connected': 'The browser extension is not connected. Open the SharePoint tab, click the extension and connect it with the pairing code.',
+  'extension-paused': 'Edge paused the SharePoint connection. Click the extension on the SharePoint tab to reconnect.',
   'tab-mismatch': 'This tab does not match the SharePoint site requested by Studio.',
   'sharepoint-session-expired': 'The SharePoint session in the connected tab has expired, or SharePoint could not be reached. Reload the tab, sign in and connect again.',
   'response-too-large': 'SharePoint returned more data than the bridge allows. Choose fewer fields or a smaller list.',

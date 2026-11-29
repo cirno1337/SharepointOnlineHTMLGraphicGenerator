@@ -92,6 +92,8 @@ export class BridgeSession {
 
   /** Called when the user clicks "Connect current tab". `tabId` must be the tab the popup showed. */
   async connect(codeText: string, tabId: number): Promise<{ ok: true } | { ok: false; message: string }> {
+    // audit L9: one session per worker; a second connect would reset the running loop's keys underneath it
+    if (this.status.state === 'connected') return { ok: false, message: 'Already connected. Disconnect first to connect another tab.' };
     const code = parseBridgeCode(codeText);
     if (!code) return { ok: false, message: 'The pairing code is not valid.' };
     const tab = await this.deps.tabs.get(tabId).catch(() => null);
@@ -104,7 +106,8 @@ export class BridgeSession {
     this.verifier = new PairingVerifier({ pairingId: code.pairingId, nonce: code.nonce, expiresAt: this.startedAt + MAX_SESSION_MS, host: code.host, origin: `http://127.0.0.1:${code.port}`, allowedOperations: ['job'] }, this.deps.now);
     let answer: { status: number; body: unknown };
     try {
-      answer = await this.call('connect', '{}');
+      // a reconnect code (after Edge suspended the previous worker) starts a new worker epoch on the same session
+      answer = await this.call('connect', code.resumeSalt ? JSON.stringify({ resumeSalt: code.resumeSalt }) : '{}');
     } catch {
       this.reset();
       return { ok: false, message: 'The Studio companion is not reachable. Start it and check the pairing code.' };
@@ -113,7 +116,7 @@ export class BridgeSession {
     if (!connected) {
       const reason = String((answer.body as { reason?: string } | null)?.reason ?? answer.status);
       this.reset();
-      return { ok: false, message: reason === 'expired-pairing' ? 'The pairing code has expired. Restart the companion and pair again.' : reason === 'replay' ? 'This pairing was already used. Restart the companion and pair again.' : 'The companion refused the connection.' };
+      return { ok: false, message: connectRefusal(reason, code.resumeSalt !== undefined) };
     }
     this.status = { state: 'connected', hostMasked: maskHost(code.host) };
     void this.loop();
@@ -198,4 +201,16 @@ export class BridgeSession {
       /* the companion times the job out; nothing is retried */
     }
   }
+}
+
+/** Popup text for a refused connect. A used pairing code after a worker restart points to Studio's reconnect code. */
+export function connectRefusal(reason: string, isReconnectCode = true): string {
+  if (reason === 'expired-pairing') return 'The pairing code has expired. Restart the companion and pair again.';
+  // audit L6: the original pairing code after a resumed epoch fails the MAC; it is still "already used"
+  if (reason === 'replay' || (!isReconnectCode && reason === 'bad-mac')) return 'This pairing code was already used. If Edge paused the connection, use the reconnect code Studio shows.';
+  if (reason === 'resume-expired') return 'This reconnect code has expired. Create a new one in Studio.';
+  if (reason === 'resume-busy') return 'Another reconnect with this code is in progress. Wait a moment and try again.';
+  if (reason === 'extension-connected') return 'The extension is already connected; this reconnect code is no longer needed.';
+  if (reason === 'resume-unknown' || reason === 'bad-mac') return 'This reconnect code is not valid (already used or replaced). Create a new one in Studio.';
+  return 'The companion refused the connection.';
 }
