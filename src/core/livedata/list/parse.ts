@@ -1,4 +1,4 @@
-import { FORBIDDEN_KEYS, INTERNAL_NAME_RE } from '../../data/types';
+import { FORBIDDEN_KEYS, INTERNAL_NAME_RE } from '../../data/names';
 import { LIST_LIMITS, LIST_LIVE_FORMAT } from './constants';
 
 /**

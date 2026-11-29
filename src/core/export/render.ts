@@ -3,10 +3,12 @@ import { STUDIO_BUILD } from '../version';
 import { snapshotProvider } from '../providers';
 import { FRESHNESS_HINT } from '../livedata/constants';
 import type { LiveSelector } from '../livedata/selector';
-import { compileManifest, type CompiledManifest } from '../livedata/manifest';
+import { compileManifest, type CompiledManifest, safeJsonForScript } from '../livedata/manifest';
 import { RUNTIME_SOURCE } from '../livedata/runtime';
 import type { DataContext } from '../data/viewModel';
 import { isDataComponent } from '../data/binding';
+import { compileListManifestEntry, type ListManifestEntry } from '../livedata/list/provider';
+import { LIST_RUNTIME_SOURCE } from '../livedata/list/runtime';
 import { escapeHtml, formatCell } from './escape';
 import { DATA_CSS, renderDataComponent } from './renderData';
 
@@ -86,6 +88,8 @@ const LIVE_CSS = `
 interface RenderOptions {
   interactive: boolean;
   manifest: CompiledManifest | null;
+  /** data source id -> index of its list entry in the combined manifest */
+  listIndex: Map<string, number>;
   dataSources: Project['page']['dataSources'];
   data: DataContext | undefined;
   lang: string;
@@ -169,7 +173,7 @@ function tableData(c: Extract<Component, { type: 'table' }>) {
 }
 
 function renderComponent(c: Component, ctx: RenderContext | undefined, opts: RenderOptions): string {
-  if (isDataComponent(c)) return renderDataComponent(c, opts.dataSources, opts.data, opts.lang);
+  if (isDataComponent(c)) return renderDataComponent(c, opts.dataSources, opts.data, opts.lang, { interactive: opts.interactive, listIndex: opts.listIndex });
   switch (c.type) {
     case 'liveKpi':
       return renderLiveKpi(c, opts);
@@ -215,10 +219,30 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
   const liveIds = new Set(page.components.flatMap((c) => (c.type === 'liveKpi' ? [c.sourceId] : [])));
   const hasLive = liveIds.size > 0 || page.components.some((c) => c.type === 'liveKpi');
   const manifest = interactive && hasLive ? compileManifest(page.liveSources, liveIds) : null;
-  const opts: RenderOptions = { interactive, manifest, dataSources: page.dataSources, data, lang };
+  // EXPERIMENTAL List LiveData: one minimum manifest entry per used list source, appended after the Excel entries
+  const listEntries: ListManifestEntry[] = [];
+  const listIndex = new Map<string, number>();
+  if (interactive && !(data && data.target === 'editor')) {
+    for (const c of page.components) {
+      if (!isDataComponent(c) || c.binding.mode !== 'live' || listIndex.has(c.binding.dataSourceId)) continue;
+      const src = page.dataSources.find((d) => d.id === c.binding.dataSourceId);
+      const e = src ? compileListManifestEntry(src) : null;
+      if (!e) continue;
+      listIndex.set(c.binding.dataSourceId, (manifest?.entries.length ?? 0) + listEntries.length);
+      listEntries.push(e);
+    }
+  }
+  const hasListLive = listEntries.length > 0;
+  const opts: RenderOptions = { interactive, manifest, listIndex, dataSources: page.dataSources, data, lang };
   const body = page.components.map((c) => renderComponent(c, ctx, opts)).join('\n');
-  const css = CSS.replace('__ACCENT__', accent) + (interactive && hasLive ? `\n${LIVE_CSS}` : '') + (page.components.some(isDataComponent) ? `\n${DATA_CSS}` : '');
-  const scripts = interactive && hasLive ? `\n${manifest?.scriptTag ?? ''}\n<script>\n${RUNTIME_SOURCE}\n</script>` : '';
+  const css = CSS.replace('__ACCENT__', accent) + (interactive && (hasLive || hasListLive) ? `\n${LIVE_CSS}` : '') + (page.components.some(isDataComponent) ? `\n${DATA_CSS}` : '');
+  let manifestTag = manifest?.scriptTag ?? '';
+  if (hasListLive) {
+    const all = [...(manifest?.entries.map((e) => ({ spItemUrl: e.spItemUrl, fileName: e.fileName })) ?? []), ...listEntries.map((e) => ({ kind: e.kind, spItemUrl: e.spItemUrl, webUrl: e.webUrl, listId: e.listId }))];
+    manifestTag = `<script type="application/json" class="ka-livedata-manifest">${safeJsonForScript(all)}</script>`;
+  }
+  const runtimes = [interactive && hasLive ? `<script>\n${RUNTIME_SOURCE}\n</script>` : '', hasListLive ? `<script>\n${LIST_RUNTIME_SOURCE}\n</script>` : ''].filter(Boolean);
+  const scripts = runtimes.length > 0 ? `\n${manifestTag}\n${runtimes.join('\n')}` : '';
   return `<!doctype html>
 <html lang="${escapeHtml(lang)}">
 <head>

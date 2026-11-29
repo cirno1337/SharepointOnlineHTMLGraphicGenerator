@@ -10,7 +10,7 @@ import { emptyProject, LEGACY_CELL_NOTICE, parseProject, type Component } from '
 import { BASELINE_TEMPLATE_NAME, buildBaselineProject } from '../core/templates/baseline';
 import { validateHtml, validateProject } from '../core/validate';
 import { downloadText, safeFileName } from './download';
-import { LIVE_ENABLED } from './flags';
+import { LIST_LIVE_ENABLED, LIST_LIVE_PERMISSION_TEST, LIVE_ENABLED } from './flags';
 import { Inspector } from './Inspector';
 import { DataSourcesPanel } from './DataSourcesPanel';
 import { LiveDataPanel } from './LiveDataPanel';
@@ -63,7 +63,7 @@ export function App() {
     return [...out.entries()];
   }, [project.page.components, project.page.dataSources, dataCtx]);
   const issues = useMemo(
-    () => [...validateProject(project, { liveEnabled: LIVE_ENABLED }), ...validateHtml(html, { profile: project.page.exportProfile })],
+    () => [...validateProject(project, { liveEnabled: LIVE_ENABLED, listLiveEnabled: LIST_LIVE_ENABLED, listLivePermissionTest: LIST_LIVE_PERMISSION_TEST }), ...validateHtml(html, { profile: project.page.exportProfile })],
     [project, html],
   );
   const interactive = project.page.exportProfile === 'interactive-safe';

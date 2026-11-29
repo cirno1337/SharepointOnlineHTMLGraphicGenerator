@@ -1,5 +1,5 @@
 import type { StudioDataSetSchema, StudioField, StudioRecord, StudioValue } from '../../data/types';
-import { FORBIDDEN_KEYS } from '../../data/types';
+import { FORBIDDEN_KEYS } from '../../data/names';
 import { coerceLiveValue, type CoerceWarning } from './coerce';
 import { LIST_LIMITS, LIST_VOLUME_WARNINGS } from './constants';
 import { parseListResult, type ListParseCode } from './parse';

@@ -1,0 +1,264 @@
+/* SharePoint HTML Studio: List LiveData runtime. EXPERIMENTAL, observed contract observed-2026-11-list-r1.
+ *
+ * Reads the list rows that the SharePoint HTML viewer injects into this frame (window.__LD_RESULTS__), projects them
+ * at once to the fields each component declares (the host delivers every field), and renders Data Table, KPI and
+ * Cards with textContent only. It makes NO network request, uses NO browser storage, keeps no raw result and logs
+ * nothing. The only message it posts is the fixed refresh request observed on Microsoft-generated pages.
+ * Undocumented: Microsoft may change or remove this behavior without notice. Built from TypeScript by
+ * `npm run runtime:list` (src/core/livedata/list/runtime/entry.ts). */
+import type { DataCardsComponent, DataComponent, DataKpiComponent, DataTableComponent } from '../../../data/binding';
+import { neededFields } from '../../../data/bindingCore';
+import type { DataSource, StudioField } from '../../../data/types';
+import { cardsViewModel, kpiViewModel, resolveData, tableViewModel, type DataContext, type Resolved } from '../../../data/viewModel';
+import { LIST_FRESHNESS_HINT } from '../constants';
+import { lookupListResult } from '../parse';
+import { projectListLiveData, type ProjectionWarning } from '../project';
+import { listStateMessage, type ListLiveState } from './states';
+
+interface Cfg {
+  v: 1;
+  src: number;
+  comp: DataComponent;
+  fields: StudioField[];
+  sourceId: string;
+  lang: string;
+}
+
+const REFRESH_TYPE = 'ka-html-viewer-refresh';
+const COOLDOWN_MS = 8000;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function readManifest(): unknown[] {
+  const s = document.querySelector('script.ka-livedata-manifest');
+  try {
+    const v: unknown = JSON.parse(s?.textContent ?? '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+function timeText(d: Date, lang: string): string {
+  try {
+    return new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }).format(d);
+  } catch {
+    return d.toISOString().slice(11, 16);
+  }
+}
+
+function renderTable(c: DataTableComponent, r: Resolved, lang: string): HTMLElement {
+  const vm = tableViewModel(c, r, lang);
+  const wrap = el('div', 'sphs-scroll');
+  wrap.setAttribute('role', 'region');
+  wrap.setAttribute('aria-label', `${c.caption || 'Data'} (table)`);
+  wrap.tabIndex = 0;
+  const table = el('table', ['sphs-data-table', c.density === 'dense' ? 'sphs-dense' : '', c.striped ? 'sphs-striped' : ''].filter(Boolean).join(' '));
+  table.appendChild(el('caption', undefined, c.caption));
+  const thead = el('thead');
+  if (!c.showHeader) thead.className = 'sphs-sr-only';
+  const hr = el('tr');
+  for (const col of vm.columns) {
+    const th = el('th', undefined, col.header);
+    th.scope = 'col';
+    if (col.sort) th.setAttribute('aria-sort', col.sort);
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr);
+  table.appendChild(thead);
+  const tb = el('tbody');
+  if (vm.rows.length === 0) {
+    const tr = el('tr');
+    const td = el('td', undefined, c.emptyText);
+    td.colSpan = Math.max(1, vm.columns.length);
+    tr.appendChild(td);
+    tb.appendChild(tr);
+  }
+  for (const row of vm.rows) {
+    const tr = el('tr');
+    for (const v of row) tr.appendChild(el('td', undefined, v));
+    tb.appendChild(tr);
+  }
+  table.appendChild(tb);
+  wrap.appendChild(table);
+  wrap.appendChild(el('p', 'sphs-data-note', `${vm.note}${vm.warnings.length ? ` ${vm.warnings.join(' ')}` : ''}`));
+  return wrap;
+}
+
+function renderKpi(c: DataKpiComponent, r: Resolved, lang: string): HTMLElement {
+  const vm = kpiViewModel(c, r, lang);
+  const box = el('div', 'sphs-data-kpi__live');
+  box.appendChild(el('strong', 'sphs-kpi__value', vm.value));
+  box.appendChild(el('span', 'sphs-data-note', vm.description));
+  return box;
+}
+
+function renderCards(c: DataCardsComponent, r: Resolved, lang: string): HTMLElement {
+  const vm = cardsViewModel(c, r, lang);
+  const box = el('div');
+  if (vm.cards.length === 0) {
+    box.appendChild(el('p', 'sphs-data-note', c.emptyText));
+    return box;
+  }
+  const ul = el('ul', `sphs-cards sphs-cards--c${c.columns}${c.density === 'compact' ? ' sphs-compact' : ''}`);
+  ul.setAttribute('role', 'list');
+  for (const card of vm.cards) {
+    const li = el('li', `sphs-card${c.statusAccent && card.accent >= 0 ? ` sphs-accent-${card.accent}` : ''}`);
+    li.appendChild(el('strong', 'sphs-card__title', card.title || '(no title)'));
+    if (card.subtitle) li.appendChild(el('span', 'sphs-card__subtitle', card.subtitle));
+    if (card.body) li.appendChild(el('span', 'sphs-card__body', card.body));
+    if (card.status) {
+      const s = el('span', 'sphs-card__status');
+      if (vm.labels.status) s.appendChild(el('span', 'sphs-sr-only', `${vm.labels.status}: `));
+      s.appendChild(document.createTextNode(card.status));
+      li.appendChild(s);
+    }
+    if (card.meta) {
+      const m = el('span', 'sphs-card__meta');
+      if (vm.labels.meta) m.appendChild(el('span', 'sphs-sr-only', `${vm.labels.meta}: `));
+      m.appendChild(document.createTextNode(card.meta));
+      li.appendChild(m);
+    }
+    ul.appendChild(li);
+  }
+  box.appendChild(ul);
+  box.appendChild(el('p', 'sphs-data-note', vm.note));
+  return box;
+}
+
+function renderResolved(c: DataComponent, r: Resolved, lang: string): HTMLElement | null {
+  if (r.state !== 'ready' && r.state !== 'empty') return null;
+  if (c.type === 'dataTable') return renderTable(c, r, lang);
+  if (c.type === 'dataKpi') return r.state === 'ready' ? renderKpi(c, r, lang) : null;
+  return renderCards(c, r, lang);
+}
+
+function warningText(ws: ProjectionWarning[]): string {
+  const out: string[] = [];
+  if (ws.some((w) => w.code === 'uncoerced-number' || w.code === 'uncoerced-date' || w.code === 'uncoerced-boolean' || w.code === 'unverified-type')) out.push('Some values could not be read in their column type and are shown as text.');
+  if (ws.some((w) => w.code === 'rows-over-500' || w.code === 'rows-over-2000' || w.code === 'payload-near-limit' || w.code === 'projection-capped')) out.push('This list is large; SharePoint may not deliver every row.');
+  return out.join(' ');
+}
+
+function setState(section: HTMLElement, state: ListLiveState): void {
+  section.setAttribute('data-sphs-state', state);
+}
+
+export function renderSection(section: HTMLElement, manifest: unknown[], results: unknown, now: Date): ListLiveState {
+  const body = section.querySelector<HTMLElement>('.sphs-list-live__body');
+  const meta = section.querySelector<HTMLElement>('.sphs-list-live__meta');
+  if (!body || !meta) return 'ERROR_WITHOUT_FALLBACK';
+  let cfg: Cfg;
+  try {
+    cfg = JSON.parse(section.getAttribute('data-sphs-cfg') ?? '') as Cfg;
+  } catch {
+    body.textContent = listStateMessage('MALFORMED_DATA');
+    setState(section, 'ERROR_WITHOUT_FALLBACK');
+    return 'ERROR_WITHOUT_FALLBACK';
+  }
+  const lang = typeof cfg.lang === 'string' ? cfg.lang : 'en';
+  const entry = manifest[cfg.src] as { kind?: unknown; spItemUrl?: unknown } | undefined;
+  const schema = { id: cfg.sourceId, displayName: '', sourceKind: 'sharepoint-list' as const, fields: Array.isArray(cfg.fields) ? cfg.fields : [], refreshedAt: '' };
+  const source = { id: cfg.sourceId, schema, live: { kind: 'sharepoint-list-livedata' } } as unknown as DataSource;
+  let state: ListLiveState = 'LIVE';
+  let failure: ListLiveState | null = null;
+  let warnings: ProjectionWarning[] = [];
+  let ctx: DataContext | null = null;
+  if (!entry || entry.kind !== 'list' || typeof entry.spItemUrl !== 'string') failure = 'ERROR_WITHOUT_FALLBACK';
+  else {
+    const found = lookupListResult(results, entry.spItemUrl);
+    if (!found.ok) failure = 'NO_PREFETCH';
+    else {
+      const p = projectListLiveData(found.raw, neededFields(cfg.comp), schema);
+      if (!p.ok) {
+        failure = p.code === 'host-error' ? (/denied|forbidden|unauthori[sz]ed|401|403|access/i.test(p.hostErrorCode ?? '') ? 'HOST_ACCESS_DENIED' : 'HOST_ERROR') : p.code === 'unsupported-format' ? 'UNSUPPORTED_FORMAT' : p.code === 'payload-too-large' || p.code === 'too-many-rows' || p.code === 'too-many-headers' ? 'PAYLOAD_TOO_LARGE' : 'MALFORMED_DATA';
+      } else {
+        warnings = p.value.warnings;
+        if (warnings.some((w) => w.code === 'field-missing')) failure = 'FIELD_MISSING';
+        else ctx = { target: 'export', previews: {}, connected: [], live: { [cfg.sourceId]: { records: p.value.records, deliveredRows: p.value.deliveredRows, loadedAt: now.toISOString() } } };
+      }
+    }
+  }
+  body.textContent = '';
+  if (ctx) {
+    const r = resolveData(cfg.comp, [source], ctx);
+    const node = renderResolved(cfg.comp, r, lang);
+    if (node) body.appendChild(node);
+    else body.textContent = r.message || listStateMessage('ERROR_WITHOUT_FALLBACK');
+    const w = warningText(warnings);
+    if (w) state = 'TYPE_WARNING';
+    meta.textContent = `Loaded from SharePoint at ${timeText(now, lang)}.${w ? ` ${w}` : ''}`;
+    meta.hidden = false;
+    setState(section, state);
+    return state;
+  }
+  // failure: an explicitly labelled snapshot fallback if the component has one, never presented as live
+  const snap = cfg.comp.binding.snapshot;
+  const message = listStateMessage(failure ?? 'ERROR_WITHOUT_FALLBACK');
+  if (snap) {
+    const comp = { ...cfg.comp, binding: { ...cfg.comp.binding, mode: 'snapshot' as const } } as DataComponent;
+    const r = resolveData(comp, [{ ...source, live: undefined } as DataSource], { target: 'export', previews: {}, connected: [] });
+    const node = renderResolved(comp, r, lang);
+    if (node) {
+      body.appendChild(el('p', 'sphs-list-live__fallback', `Snapshot fallback (taken ${snap.takenAt.slice(0, 16).replace('T', ' ')} UTC), not live data. ${message}`));
+      body.appendChild(node);
+      setState(section, 'SNAPSHOT_FALLBACK');
+      return 'SNAPSHOT_FALLBACK';
+    }
+  }
+  body.appendChild(el('p', 'sphs-list-live__message', message));
+  setState(section, failure ?? 'ERROR_WITHOUT_FALLBACK');
+  return failure ?? 'ERROR_WITHOUT_FALLBACK';
+}
+
+let lastRefresh = 0;
+function wireRefresh(section: HTMLElement): void {
+  const btn = section.querySelector<HTMLButtonElement>('.sphs-list-live__refresh');
+  const status = section.querySelector<HTMLElement>('.sphs-list-live__refresh-status');
+  if (!btn) return;
+  btn.hidden = false;
+  btn.addEventListener('click', () => {
+    const t = Date.now();
+    if (t - lastRefresh < COOLDOWN_MS) {
+      if (status) status.textContent = 'Please wait a few seconds before refreshing again.';
+      return;
+    }
+    lastRefresh = t;
+    btn.disabled = true;
+    if (status) status.textContent = 'Refreshing…';
+    window.parent.postMessage({ type: REFRESH_TYPE }, '*');
+    setTimeout(() => {
+      btn.disabled = false;
+    }, COOLDOWN_MS);
+  });
+}
+
+export function start(): void {
+  const sections = Array.from(document.querySelectorAll<HTMLElement>('[data-sphs-list-live]'));
+  if (sections.length === 0) return;
+  const manifest = readManifest();
+  const results = (window as unknown as { __LD_RESULTS__?: unknown }).__LD_RESULTS__;
+  const now = new Date();
+  for (const s of sections) {
+    try {
+      renderSection(s, manifest, results, now);
+    } catch {
+      const body = s.querySelector<HTMLElement>('.sphs-list-live__body');
+      if (body) body.textContent = listStateMessage('ERROR_WITHOUT_FALLBACK');
+      setState(s, 'ERROR_WITHOUT_FALLBACK');
+    }
+    wireRefresh(s);
+    const hint = s.querySelector<HTMLElement>('.sphs-list-live__hint');
+    if (hint) hint.textContent = LIST_FRESHNESS_HINT;
+  }
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+}

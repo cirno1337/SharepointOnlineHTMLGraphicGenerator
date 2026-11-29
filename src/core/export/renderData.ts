@@ -1,5 +1,7 @@
 import type { DataComponent } from '../data/binding';
+import { LIST_FRESHNESS_HINT, LIST_PROJECTION_NOTICE } from '../livedata/list/constants';
 import type { DataSource } from '../data/types';
+import { neededFields as neededFieldsOf } from '../data/bindingCore';
 import { cardsViewModel, kpiViewModel, resolveData, tableViewModel, type DataContext } from '../data/viewModel';
 import { escapeHtml } from './escape';
 
@@ -18,7 +20,44 @@ function stateBlock(title: string, message: string, id: string): string {
   return `<div class="sphs-data-state" role="status" data-sphs-data-state="1" id="${domId(id)}"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(message)}</span></div>`;
 }
 
-export function renderDataComponent(c: DataComponent, dataSources: DataSource[], ctx: DataContext | undefined, lang: string): string {
+export interface LiveRenderOptions {
+  interactive: boolean;
+  /** data source id -> manifest index of its List LiveData entry */
+  listIndex: Map<string, number>;
+}
+
+/**
+ * Placeholder for an EXPERIMENTAL live list component in an export: the page runtime fills it from
+ * window.__LD_RESULTS__. The config carries the component and ONLY the schema of the fields it needs (no other column
+ * name, no row, no identifier: the list address is in the manifest only).
+ */
+function renderListLivePlaceholder(c: DataComponent, source: DataSource, index: number, lang: string): string {
+  const needed = new Set(neededFieldsOf(c));
+  const fields = source.schema.fields.filter((f) => needed.has(f.internalName));
+  const cfg = { v: 1, src: index, comp: c, fields, sourceId: source.id, lang };
+  const id = domId(c.id);
+  const title = c.type === 'dataKpi' ? c.label : c.caption || 'Data';
+  const kind = c.type === 'dataTable' ? 'table' : c.type === 'dataKpi' ? 'kpi' : 'cards';
+  const head = c.type === 'dataKpi' ? `<span class="sphs-kpi__label" id="${id}-label">${escapeHtml(title)}</span>` : `<h2 class="sphs-list-live__title" id="${id}-label">${escapeHtml(title)}</h2>`;
+  return (
+    `<section class="sphs-list-live${c.type === 'dataKpi' ? ' sphs-kpi sphs-data-kpi' : ''}" role="group" aria-labelledby="${id}-label" data-sphs-list-live="${kind}" data-sphs-state="LOADING" data-sphs-cfg="${escapeHtml(JSON.stringify(cfg))}">` +
+    head +
+    `<div class="sphs-list-live__body" role="status" aria-live="polite">Loading live data…</div>` +
+    `<p class="sphs-list-live__meta sphs-data-note" hidden></p>` +
+    `<button type="button" class="sphs-live__refresh sphs-list-live__refresh" hidden>Refresh data</button>` +
+    `<span class="sphs-list-live__refresh-status" role="status" aria-live="polite"></span>` +
+    `<small class="sphs-list-live__hint sphs-data-note">${escapeHtml(LIST_FRESHNESS_HINT)}</small>` +
+    `<small class="sphs-sr-only">${escapeHtml(LIST_PROJECTION_NOTICE)}</small>` +
+    `</section>`
+  );
+}
+
+export function renderDataComponent(c: DataComponent, dataSources: DataSource[], ctx: DataContext | undefined, lang: string, live?: LiveRenderOptions): string {
+  if (c.binding.mode === 'live' && live?.interactive && (!ctx || ctx.target !== 'editor')) {
+    const source = dataSources.find((d) => d.id === c.binding.dataSourceId);
+    const index = live.listIndex.get(c.binding.dataSourceId);
+    if (source && index !== undefined) return renderListLivePlaceholder(c, source, index, lang);
+  }
   const resolved = resolveData(c, dataSources, ctx ?? EXPORT_DATA_CONTEXT);
   const title = c.type === 'dataKpi' ? c.label : c.caption || 'Data';
   if (c.type === 'dataTable') {
@@ -87,5 +126,9 @@ export const DATA_CSS = `
 .sphs-card__title{font-size:1.05rem}
 .sphs-card__subtitle,.sphs-card__meta{color:var(--muted);font-size:.9rem}
 .sphs-card__status{align-self:flex-start;padding:.05rem .5rem;border:1px solid currentColor;border-radius:999px;font-size:.8rem;font-weight:600}
+.sphs-list-live{display:flex;flex-direction:column;gap:.4rem}
+.sphs-list-live__title{font-size:1.1rem;margin:0}
+.sphs-list-live__fallback{padding:.3rem .6rem;border:1px dashed currentColor;border-radius:4px;font-weight:600}
+.sphs-list-live__message{font-weight:600}
 .sphs-accent-0{border-left-color:#0f6cbd}.sphs-accent-1{border-left-color:#0b6a0b}.sphs-accent-2{border-left-color:#8a5a00}.sphs-accent-3{border-left-color:#a4262c}.sphs-accent-4{border-left-color:#5c2e91}.sphs-accent-5{border-left-color:#005b70}.sphs-accent-6{border-left-color:#4a4a4a}
 `.trim();

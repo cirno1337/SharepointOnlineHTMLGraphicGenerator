@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AggFn, FilterOp } from './transform';
-import { InternalNameSchema, type StudioField, type StudioFieldType } from './types';
+import { InternalNameSchema, type StudioFieldType } from './types';
 
 /**
  * Provider-neutral data binding for page components (M5). A binding says WHICH data source, WHICH fields and WHICH
@@ -13,8 +13,8 @@ import { InternalNameSchema, type StudioField, type StudioFieldType } from './ty
  *    the Excel LiveData contract is NOT assumed to apply to lists.
  */
 export const BINDING_MODES = ['design-preview', 'snapshot', 'live'] as const;
-export const MAX_COMPONENT_ROWS = 25;
-export const MAX_CARDS = 12;
+import { MAX_CARDS, MAX_COMPONENT_ROWS } from './bindingCore';
+export { MAX_CARDS, MAX_COMPONENT_ROWS };
 export const MAX_SNAPSHOT_ROWS = 25;
 
 export const FILTER_OPS = ['equals', 'not-equals', 'contains', 'starts-with', 'ends-with', 'is-blank', 'is-not-blank', 'gt', 'gte', 'lt', 'lte', 'before', 'after', 'between', 'includes'] as const satisfies readonly FilterOp[];
@@ -108,34 +108,8 @@ export function isDataComponent(c: { type: string }): c is DataComponent {
   return (DATA_COMPONENT_TYPES as readonly string[]).includes(c.type);
 }
 
-/** Field names a component needs from the rows (display, calculation, filters, sorting). */
-export function neededFields(c: DataComponent): string[] {
-  const names = new Set<string>(c.binding.fields);
-  if (c.type === 'dataKpi' && c.calc.field) names.add(c.calc.field);
-  if (c.type === 'dataCards') for (const n of [c.titleField, c.subtitleField, c.bodyField, c.statusField, c.metaField]) if (n) names.add(n);
-  for (const f of c.binding.filters) names.add(f.field);
-  for (const s of c.binding.sorts) names.add(s.field);
-  return [...names];
-}
-
-const NUMERIC: StudioFieldType[] = ['number', 'currency', 'counter'];
-const DATES: StudioFieldType[] = ['date', 'datetime'];
-const TEXTLIKE: StudioFieldType[] = ['text', 'long-text', 'choice', 'multi-choice', 'person', 'multi-person', 'lookup', 'multi-lookup', 'url'];
-
-/** Aggregations that are valid for a column. "count" (rows) needs no column and is always available. */
-export function validAggregations(f: Pick<StudioField, 'type'> | undefined): AggFn[] {
-  if (!f) return ['count'];
-  if (NUMERIC.includes(f.type)) return ['count', 'count-non-empty', 'sum', 'average', 'min', 'max'];
-  if (DATES.includes(f.type)) return ['count', 'count-non-empty', 'min', 'max'];
-  if (TEXTLIKE.includes(f.type)) return ['count', 'count-non-empty', 'distinct-count'];
-  if (f.type === 'boolean') return ['count', 'count-non-empty'];
-  return ['count'];
-}
-
-export function isCalcValid(fn: AggFn, f: Pick<StudioField, 'type'> | undefined): boolean {
-  if (fn === 'count') return true;
-  return !!f && validAggregations(f).includes(fn);
-}
+import { DATES, NUMERIC, TEXTLIKE } from './bindingCore';
+export { neededFields, validAggregations, isCalcValid } from './bindingCore';
 
 /** Filter operators offered for a column type (never an operator that cannot work on it). */
 export function validFilterOps(type: StudioFieldType): FilterOp[] {

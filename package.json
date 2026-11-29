@@ -21,7 +21,8 @@
     "bridge:test": "vitest run tests/bridge-",
     "bridge:build": "vite build --config browser-bridge-extension/vite.config.ts",
     "schemas": "tsx scripts/make-schemas.ts",
-    "validate-result": "tsx scripts/validate-result.ts"
+    "validate-result": "tsx scripts/validate-result.ts",
+    "runtime:list": "tsx scripts/make-list-runtime.ts"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

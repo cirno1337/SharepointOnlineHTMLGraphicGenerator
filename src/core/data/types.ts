@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FORBIDDEN_KEYS, INTERNAL_NAME_RE } from './names';
 
 /**
  * Provider-neutral data model (M1). SharePoint, Excel and CSV all normalise into these types.
@@ -35,9 +36,7 @@ export const DISPLAY_TYPES = ['default', 'percentage', 'duration', 'category', '
 export const DisplayTypeSchema = z.enum(DISPLAY_TYPES);
 export type DisplayType = z.infer<typeof DisplayTypeSchema>;
 
-/** Names that must never become object keys (prototype pollution) or internal names. */
-export const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-export const INTERNAL_NAME_RE = /^[A-Za-z_][A-Za-z0-9_.$-]{0,127}$/;
+export { FORBIDDEN_KEYS, INTERNAL_NAME_RE };
 export const InternalNameSchema = z
   .string()
   .regex(INTERNAL_NAME_RE, 'Internal names use letters, digits, _ . $ - and must not start with a digit.')
@@ -131,6 +130,20 @@ export const DataSourceSchema = z.object({
   }),
   schema: StudioDataSetSchemaSchema,
   fieldSettings: z.record(InternalNameSchema, FieldSettingSchema),
+  /**
+   * EXPERIMENTAL SharePoint List LiveData configuration (observed contract observed-2026-11-list-r1). The web URL and
+   * list id are tenant-sensitive: they are written into the exported manifest and the project file (Studio warns
+   * before saving), and are masked in diagnostics.
+   */
+  live: z
+    .object({
+      kind: z.literal('sharepoint-list-livedata'),
+      webUrl: z.string().max(400).regex(/^https:\/\/[a-z0-9-]+\.sharepoint\.com\/(?:sites|teams)\/[A-Za-z0-9_.~%-]+(?:\/[A-Za-z0-9_.~%-]+){0,4}$/i, 'Use the https address of the SharePoint site (https://tenant.sharepoint.com/sites/name).'),
+      listId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'The list id is a GUID.'),
+      acknowledgedExperimental: z.boolean().default(false),
+      lastValidatedAt: z.string().max(40).optional(),
+    })
+    .optional(),
   acceptedSuggestionIds: z.array(z.string().max(120)).max(100).default([]),
   rejectedSuggestionIds: z.array(z.string().max(120)).max(100).default([]),
 });

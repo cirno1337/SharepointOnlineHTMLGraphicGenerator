@@ -5,6 +5,9 @@ import { INTERACTIVE_CSP, STATIC_CSP } from './export/render';
 import { LIVEDATA_WARNING, MAX_LIVE_SOURCES, PERMISSION_BLOCKER_NOTICE, SELECTOR_SEMANTICS_NOTICE } from './livedata/constants';
 import { validateSelector } from './livedata/selector';
 import { RUNTIME_SOURCE } from './livedata/runtime';
+import { LIST_PERMISSION_NOTICE } from './livedata/list/constants';
+import { isValidListManifestEntry, validateListLiveSource } from './livedata/list/provider';
+import { LIST_RUNTIME_SOURCE } from './livedata/list/runtime';
 import { parseSpItemUrl, validateLiveSourceShape } from './livedata/source';
 import { LEGACY_CELL_NOTICE, type ExportProfile, type Project } from './project';
 
@@ -19,6 +22,13 @@ export interface Issue {
 export interface ValidateProjectOptions {
   /** VITE_EXPERIMENTAL_EXCEL_LIVE. When false, any Live Excel component is an error. */
   liveEnabled?: boolean;
+  /** VITE_EXPERIMENTAL_LIST_LIVE. When false, any live list binding is an error. */
+  listLiveEnabled?: boolean;
+  /**
+   * Only for an approved controlled tenant test build (VITE_EXPERIMENTAL_LIST_LIVE_TENANT_TEST=true). Until
+   * permission isolation is validated (L2-PERM), a live list export is blocked otherwise.
+   */
+  listLivePermissionTest?: boolean;
 }
 
 /** Validate the authored project (accessibility + data integrity). */
@@ -57,7 +67,7 @@ export function validateProject(project: Project, opts: ValidateProjectOptions =
       }
     }
   }
-  issues.push(...validateData(project));
+  issues.push(...validateData(project, opts));
   issues.push(...validateLive(project, opts));
   return issues;
 }
@@ -66,7 +76,7 @@ export const DATA_PREVIEW_EXPORT_ERROR = 'This component uses SharePoint List pr
 export const DATA_LIVE_DISABLED_ERROR = 'Live SharePoint List is experimental and disabled: Studio has not yet verified the runtime binding contract. Choose Snapshot export instead.';
 
 /** Data-bound components (M5): preview rows never export; only a confirmed snapshot can. */
-function validateData(project: Project): Issue[] {
+function validateData(project: Project, opts: ValidateProjectOptions = {}): Issue[] {
   const issues: Issue[] = [];
   const { page } = project;
   for (const c of page.components) {
@@ -83,7 +93,17 @@ function validateData(project: Project): Issue[] {
     else if (r.state === 'invalid-calculation') err('data-calc-invalid', `"${label || c.type}": ${r.message}`);
     else if (r.state === 'snapshot-stale') err('data-snapshot-stale', `"${label || c.type}": ${r.message}`)
     else if (c.binding.mode === 'design-preview') err('data-preview-not-exportable', DATA_PREVIEW_EXPORT_ERROR);
-    else if (c.binding.mode === 'live') err('data-live-disabled', DATA_LIVE_DISABLED_ERROR);
+    else if (c.binding.mode === 'live') {
+      const src = page.dataSources.find((d) => d.id === c.binding.dataSourceId);
+      if (!opts.listLiveEnabled) err('data-live-disabled', DATA_LIVE_DISABLED_ERROR);
+      else if (!src) err('data-source-missing', `"${label || c.type}": the data source is missing.`);
+      else {
+        for (const i of validateListLiveSource(src)) (i.severity === 'error' ? err : warn)(i.code, i.message);
+        if (page.exportProfile !== 'interactive-safe') err('list-live-needs-interactive', 'Live list components need the Interactive Safe export profile.');
+        if (!opts.listLivePermissionTest) err('list-live-permission-gate', `${LIST_PERMISSION_NOTICE} Export of live list components stays blocked until the controlled permission test (L2-PERM) passes.`);
+        if (c.binding.snapshot) warn('list-live-fallback', 'The embedded snapshot is shown, labelled as a fallback, when live data is unavailable. Anyone who can view the page receives it.');
+      }
+    }
     else if (!c.binding.snapshot) err('data-snapshot-missing', 'Snapshot mode needs a confirmed snapshot: open the component settings and embed one.');
     else {
       const n = c.binding.snapshot.rows.length;
@@ -188,6 +208,13 @@ function validateManifestBody(body: string, add: (severity: Severity, code: stri
   for (const e of parsed as unknown[]) {
     const o = e as Record<string, unknown> | null;
     const keys = o && typeof o === 'object' ? Object.keys(o).sort().join(',') : '';
+    if (keys === 'kind,listId,spItemUrl,webUrl') {
+      if (!isValidListManifestEntry(o)) {
+        add('error', 'manifest-invalid', 'A List LiveData manifest entry must contain exactly kind "list", spItemUrl "list:<webUrl>/<listId>", webUrl and listId.');
+        return;
+      }
+      continue;
+    }
     if (!o || typeof o !== 'object' || keys !== 'fileName,spItemUrl' || typeof o.spItemUrl !== 'string' || typeof o.fileName !== 'string' || !parseSpItemUrl(o.spItemUrl)) {
       add('error', 'manifest-invalid', 'Each LiveData manifest entry must contain exactly spItemUrl (observed shape) and fileName.');
       return;
@@ -206,6 +233,7 @@ export function validateHtml(html: string, opts: ValidateHtmlOptions = {}): Issu
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
   let manifestCount = 0;
   let runtimeCount = 0;
+  let listRuntimeCount = 0;
   let otherCount = 0;
   for (const [, attrs = '', body = ''] of scripts) {
     if (/\bsrc\s*=/i.test(attrs)) add('error', 'external-script', 'External scripts are not supported by SharePoint HTML Pages.');
@@ -221,14 +249,15 @@ export function validateHtml(html: string, opts: ValidateHtmlOptions = {}): Issu
     }
     if (!isManifest) {
       if (body.trim() === RUNTIME_SOURCE) runtimeCount += 1;
+      else if (body.trim() === LIST_RUNTIME_SOURCE) listRuntimeCount += 1;
       else otherCount += 1;
     }
   }
   if (opts.profile === 'interactive-safe') {
     if (otherCount > 0) add('error', 'unexpected-script', "Interactive Safe exports may contain only Studio's own inline runtime and the LiveData manifest.");
-    if (runtimeCount > 1 || manifestCount > 1) add('error', 'duplicate-livedata-script', 'The page contains more than one runtime or manifest.');
-    if (runtimeCount === 1 && manifestCount === 0) add('error', 'runtime-without-manifest', 'The LiveData runtime has no valid source manifest.');
-    if (manifestCount === 1 && runtimeCount === 0) add('error', 'manifest-without-runtime', 'The LiveData manifest has no runtime.');
+    if (runtimeCount > 1 || listRuntimeCount > 1 || manifestCount > 1) add('error', 'duplicate-livedata-script', 'The page contains more than one runtime or manifest.');
+    if (runtimeCount + listRuntimeCount > 0 && manifestCount === 0) add('error', 'runtime-without-manifest', 'The LiveData runtime has no valid source manifest.');
+    if (manifestCount === 1 && runtimeCount + listRuntimeCount === 0) add('error', 'manifest-without-runtime', 'The LiveData manifest has no runtime.');
   } else if (scripts.length > 0) {
     if (opts.profile === 'static-safe') add('error', 'script-in-static', 'Static Safe exports must not contain any script.');
     else add('warning', 'inline-script', 'Page contains inline script; review manually (Studio itself exports none).');

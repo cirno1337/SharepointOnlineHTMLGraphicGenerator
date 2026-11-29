@@ -83,11 +83,17 @@ describe('connector code never touches credentials', () => {
   });
 });
 
-describe('SharePoint List LiveData stays disabled', () => {
-  it('has a disabled provider that cannot compile, and nothing in the exporter mentions list live bindings', async () => {
-    const { SHAREPOINT_LIST_LIVE_PROVIDER: p } = await import('../src/core/data/listLiveProvider');
-    expect(p).toMatchObject({ capability: 'unsupported', enabled: false });
-    expect(() => p.compile()).toThrow(/not implemented/);
-    for (const f of walk('src/core/export')) expect(read(f)).not.toMatch(/sharepoint-list-livedata|listLive/i);
+describe('SharePoint List LiveData is experimental and off by default', () => {
+  it('the provider is disabled unless VITE_EXPERIMENTAL_LIST_LIVE is exactly "true"', async () => {
+    const { isListLiveEnabled } = await import('../src/core/livedata/list/provider');
+    expect(isListLiveEnabled(undefined)).toBe(false);
+    expect(isListLiveEnabled({})).toBe(false);
+    expect(isListLiveEnabled({ VITE_EXPERIMENTAL_LIST_LIVE: '1' })).toBe(false);
+    expect(isListLiveEnabled({ VITE_EXPERIMENTAL_LIST_LIVE: 'true' })).toBe(true);
+  });
+  it('the List LiveData runtime has no connector, bridge, CLI, localhost, network or storage vocabulary', async () => {
+    const { LIST_RUNTIME_SOURCE } = await import('../src/core/livedata/list/runtime');
+    const rt = LIST_RUNTIME_SOURCE.toLowerCase();
+    for (const w of ['m365', 'companion', 'pairing', '127.0.0.1', 'localhost', 'chrome.', 'spawn', 'fetch(', 'xmlhttprequest', 'websocket', 'eventsource', 'localstorage', 'sessionstorage', 'indexeddb', 'document.cookie', 'innerhtml', 'console.', 'eval(', 'new function', 'z.object(', 'zoderror']) expect(rt, w).not.toContain(w);
   });
 });

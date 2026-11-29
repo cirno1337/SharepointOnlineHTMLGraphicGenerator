@@ -1,4 +1,5 @@
-import { isCalcValid, MAX_CARDS, MAX_COMPONENT_ROWS, neededFields, type DataCardsComponent, type DataComponent, type DataKpiComponent, type DataTableComponent } from './binding';
+import type { DataCardsComponent, DataComponent, DataKpiComponent, DataTableComponent } from './binding';
+import { isCalcValid, MAX_CARDS, MAX_COMPONENT_ROWS, MAX_LIVE_TABLE_ROWS, neededFields } from './bindingCore';
 import { aggregate, applyFilters, sortRecords, type FilterSpec, type SortSpec } from './transform';
 import type { DataSource, StudioDataSetSchema, StudioField, StudioRecord, StudioValue } from './types';
 
@@ -17,6 +18,8 @@ export type DataState =
   | 'snapshot-missing'
   | 'snapshot-stale'
   | 'live-unsupported'
+  | 'live-editor'
+  | 'live-unavailable'
   | 'missing-source'
   | 'missing-field'
   | 'invalid-calculation'
@@ -31,12 +34,25 @@ export interface PreviewSample {
   at: string;
 }
 
+/**
+ * Rows of a SharePoint List LiveData source after parsing, default-deny projection and coercion
+ * (src/core/livedata/list). Only the approved fields exist in `records`. Produced by the page runtime from
+ * window.__LD_RESULTS__, or in Studio by the mock LiveData preview. Never persisted.
+ */
+export interface LiveListRows {
+  records: StudioRecord[];
+  deliveredRows: number;
+  loadedAt: string;
+}
+
 export interface DataContext {
   /** `editor`: the Studio canvas (may show memory-only preview rows). Anything else is an export. */
   target: 'editor' | 'export';
   previews: Record<string, PreviewSample | 'expired'>;
   /** Data source ids with a live connection right now (decides "load a sample" vs "reconnect"). */
   connected: readonly string[];
+  /** Live list rows by data source id (page runtime or mock preview), or a failure message to show instead. */
+  live?: Record<string, LiveListRows | { error: string }>;
 }
 
 export interface Resolved {
@@ -50,7 +66,7 @@ export interface Resolved {
   rowsRead: number;
   /** True when more rows existed than were read: numbers describe a sample, not the whole list. */
   sample: boolean;
-  origin: 'preview' | 'snapshot' | 'none';
+  origin: 'preview' | 'snapshot' | 'live' | 'none';
 }
 
 export const STATE_MESSAGE: Record<Exclude<DataState, 'ready' | 'empty' | 'missing-field' | 'invalid-calculation' | 'error' | 'snapshot-stale'>, string> = {
@@ -59,7 +75,9 @@ export const STATE_MESSAGE: Record<Exclude<DataState, 'ready' | 'empty' | 'missi
   'preview-expired': 'Preview data is no longer available.',
   'not-exported': 'Preview data from SharePoint is not part of the exported page. Embed a confirmed snapshot to export this component.',
   'snapshot-missing': 'No snapshot has been embedded yet. Confirm a snapshot in the component settings.',
-  'live-unsupported': 'Live SharePoint List data is experimental and disabled: Studio has not yet verified the runtime binding contract.',
+  'live-unsupported': 'Live SharePoint List data is experimental and disabled: enable the experimental List LiveData build and configure the source for LiveData.',
+  'live-editor': 'Live list data loads only in the SharePoint page. Use the mock LiveData preview to check this component.',
+  'live-unavailable': 'Live data is unavailable.',
   'missing-source': 'The data source for this component is not in the project.',
 };
 
@@ -76,7 +94,19 @@ export function resolveData(c: DataComponent, dataSources: DataSource[], ctx?: D
   if (c.type === 'dataKpi' && !isCalcValid(c.calc.fn, c.calc.field ? schema.fields.find((f) => f.internalName === c.calc.field) : undefined)) {
     return none('invalid-calculation', 'This calculation is not valid for the selected column type.', { schema, source });
   }
-  if (b.mode === 'live') return none('live-unsupported', STATE_MESSAGE['live-unsupported'], { schema, source });
+  if (b.mode === 'live') {
+    const live = ctx?.live?.[source.id];
+    if (!source.live) return none('live-unsupported', STATE_MESSAGE['live-unsupported'], { schema, source });
+    if (!live) return ctx?.target === 'editor' ? none('live-editor', STATE_MESSAGE['live-editor'], { schema, source }) : none('live-unavailable', STATE_MESSAGE['live-unavailable'], { schema, source });
+    if ('error' in live) return none('live-unavailable', live.error, { schema, source });
+    try {
+      const filtered = applyFilters(live.records, schema, b.filters as FilterSpec[]);
+      const sorted = b.sorts.length > 0 ? sortRecords(filtered, schema, b.sorts as SortSpec[]) : filtered;
+      return { state: sorted.length === 0 && c.type !== 'dataKpi' ? 'empty' : 'ready', message: '', schema, source, records: sorted, rowsRead: live.deliveredRows, sample: false, origin: 'live' };
+    } catch {
+      return none('error', 'This component could not be calculated.', { schema, source });
+    }
+  }
   if (b.mode === 'design-preview') {
     // a preview only ever contains the columns the user ticked in the data source
     const unselected = neededFields(c).filter((n) => source.fieldSettings[n]?.include !== true);
@@ -199,7 +229,7 @@ export function tableViewModel(c: DataTableComponent, r: Resolved, lang = 'en'):
   const fields = c.binding.fields.map((n) => r.schema?.fields.find((f) => f.internalName === n)).filter((f): f is StudioField => !!f);
   const sort = c.binding.sorts[0];
   const columns = fields.map((f) => ({ name: f.internalName, header: f.displayName || f.internalName, type: f.type, ...(sort && sort.field === f.internalName ? { sort: sort.direction === 'asc' ? ('ascending' as const) : ('descending' as const) } : {}) }));
-  const limit = Math.min(c.maxRows, MAX_COMPONENT_ROWS);
+  const limit = r.origin === 'live' ? Math.min(c.maxRows, MAX_LIVE_TABLE_ROWS) : Math.min(c.maxRows, MAX_COMPONENT_ROWS);
   const shownRecords = r.records.slice(0, limit);
   const rows = shownRecords.map((rec) => fields.map((f) => formatValue(f, rec.values[f.internalName], lang)));
   const dup = new Set<string>();
@@ -210,7 +240,7 @@ export function tableViewModel(c: DataTableComponent, r: Resolved, lang = 'en'):
     dup.add(key);
     if (f.type === 'unknown') warnings.push(`The column "${f.displayName}" has an unknown type and is shown as plain text.`);
   }
-  const provenance = r.origin === 'snapshot' ? 'Snapshot' : 'Preview';
+  const provenance = r.origin === 'snapshot' ? 'Snapshot' : r.origin === 'live' ? 'LiveData' : 'Preview';
   const note = r.state === 'ready' ? `${provenance}: showing ${shownRecords.length} of ${r.records.length} row${r.records.length === 1 ? '' : 's'}${r.sample ? ' (a sample of a larger list)' : ''}${sort ? `; sorted by ${columns.find((x) => x.name === sort.field)?.header ?? sort.field} ${sort.direction === 'asc' ? 'ascending' : 'descending'}` : ''}.` : '';
   return { state: r.state, message: r.message, caption: c.caption, columns, rows, total: r.records.length, shown: shownRecords.length, note, warnings };
 }
@@ -243,6 +273,9 @@ export function kpiViewModel(c: DataKpiComponent, r: Resolved, lang = 'en'): Kpi
   const fnText = { count: 'Count of rows', 'count-non-empty': 'Count of non-empty', sum: 'Sum of', average: 'Average of', min: 'Minimum of', max: 'Maximum of', 'distinct-count': 'Distinct count of' }[c.calc.fn];
   const what = field ? `${fnText} ${field.displayName}` : fnText;
   const where = c.binding.filters.length > 0 ? ` where ${c.binding.filters.map((f) => describeFilter(f as FilterSpec, r.schema as StudioDataSetSchema)).join(' and ')}` : '';
+  if (r.origin === 'live') {
+    return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. Calculated from the LiveData rows currently delivered by SharePoint (${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'}).` };
+  }
   const basis = `${r.origin === 'snapshot' ? 'snapshot' : 'preview'} of ${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'}${r.sample ? ' (a sample, not the whole list)' : ''}`;
   return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. Based on a ${basis}.` };
 }
@@ -278,6 +311,6 @@ export function cardsViewModel(c: DataCardsComponent, r: Resolved, lang = 'en'):
     const idx = choices.indexOf(status);
     return { title: val(rec, c.titleField), subtitle: val(rec, c.subtitleField), body: val(rec, c.bodyField), status, meta: val(rec, c.metaField), accent: idx >= 0 ? idx % 6 : status ? 6 : -1 };
   });
-  const note = r.state === 'ready' ? `${r.origin === 'snapshot' ? 'Snapshot' : 'Preview'}: showing ${cards.length} of ${r.records.length} item${r.records.length === 1 ? '' : 's'}${r.sample ? ' (a sample of a larger list)' : ''}.` : '';
+  const note = r.state === 'ready' ? `${r.origin === 'snapshot' ? 'Snapshot' : r.origin === 'live' ? 'LiveData' : 'Preview'}: showing ${cards.length} of ${r.records.length} item${r.records.length === 1 ? '' : 's'}${r.sample ? ' (a sample of a larger list)' : ''}.` : '';
   return { state: r.state, message: r.message, caption: c.caption, cards, total: r.records.length, labels, note };
 }
