@@ -181,3 +181,20 @@ test('interactive live table: keyboard search, sort and pages; axe clean', async
   expect(requests.filter((u) => !u.startsWith('file:'))).toEqual([]);
   expect(await axeViolations(browser, path, ok())).toEqual([]);
 });
+
+test('axe: static chart foundation (bar, line, doughnut) with summary and data table', async ({ browser }) => {
+  const { chartViewModel } = await import('../src/core/data/chart');
+  const { renderChart } = await import('../src/core/export/renderChart');
+  const recs = Array.from({ length: 23 }, (_, i) => ({ id: String(i), values: { SyntheticCol12: ['Open', 'Done', 'Waiting'][i % 3] ?? 'Open', SyntheticCol13: i } }));
+  const charts = (['bar', 'line', 'doughnut'] as const).map((type) => renderChart(chartViewModel(recs, LIST_SCHEMA, { type, title: `Items by status (${type})`, groupBy: 'SyntheticCol12', agg: 'count' }), type)).join('\n');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.setContent(`<!doctype html><html lang="en"><head><title>Charts</title></head><body><main><h1>Charts</h1>${charts}</main></body></html>`);
+  await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+  const v = await page.evaluate(async () => {
+    const w = window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: { id: string }[] }> } };
+    return (await w.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } })).violations.map((x) => x.id);
+  });
+  expect(v).toEqual([]);
+  await context.close();
+});
