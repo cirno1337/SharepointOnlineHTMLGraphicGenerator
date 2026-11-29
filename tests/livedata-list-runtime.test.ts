@@ -47,7 +47,7 @@ async function run(html: string, results: unknown): Promise<{ doc: Document; pos
     runScripts: 'dangerously',
     virtualConsole,
     beforeParse(w) {
-      if (results !== undefined) (w as unknown as { __LD_RESULTS__: unknown }).__LD_RESULTS__ = results;
+      if (results !== undefined) (w as unknown as { __LD_RESULTS__: unknown }).__LD_RESULTS__ = structuredClone(results);
       w.postMessage = ((m: unknown) => posted.push(m)) as typeof w.postMessage;
       (w as unknown as { fetch: () => never }).fetch = () => {
         fetches++;
@@ -64,7 +64,7 @@ const ok = { [KEY]: { ...LIST_FX.result, spItemUrl: KEY } };
 
 describe('List LiveData manifest and export', () => {
   it('emits only the minimum observed entry (kind, spItemUrl, webUrl, listId), no marker, label, cslViewLink or sharing link', async () => {
-    const html = renderPage(project([table]));
+    const html = renderPage(project([table]), undefined, undefined, { listLive: true });
     const m = /<script type="application\/json" class="ka-livedata-manifest">([\s\S]*?)<\/script>/.exec(html);
     expect(m).toBeTruthy();
     const entries = JSON.parse(m![1]!) as Record<string, unknown>[];
@@ -82,12 +82,12 @@ describe('List LiveData manifest and export', () => {
     }
     expect(compileListManifestEntry({ ...source, live: { ...source.live!, webUrl: 'javascript:alert(1)' } })).toBeNull();
     expect(maskListLive(WEB, LIST_ID)).toBe('con***.sharepoint.com/…/1111…');
-    const html = renderPage(project([table])).replace(`"listId":"${LIST_ID}"`, '"listId":"x"');
+    const html = renderPage(project([table]), undefined, undefined, { listLive: true }).replace(`"listId":"${LIST_ID}"`, '"listId":"x"');
     expect(validateHtml(html, { profile: 'interactive-safe' }).some((i) => i.code === 'manifest-invalid')).toBe(true);
   });
 
   it('exports no unused field names and no row; the config carries only the needed fields', async () => {
-    const html = renderPage(project([table, kpi]));
+    const html = renderPage(project([table, kpi]), undefined, undefined, { listLive: true });
     for (const leak of ['Author', 'Editor', '_ComplianceTag', 'GUID', 'Alex Example', 'Synthetic item', 'SyntheticCol13']) expect(html, leak).not.toContain(leak);
   });
 
@@ -121,7 +121,7 @@ describe('List LiveData manifest and export', () => {
 
 describe('List LiveData runtime in a page (jsdom, synthetic __LD_RESULTS__)', () => {
   it('renders Table, KPI and Cards from projected rows only, matching the editor view models (parity)', async () => {
-    const { doc, fetches } = await run(renderPage(project([table, kpi, cards])), ok);
+    const { doc, fetches } = await run(renderPage(project([table, kpi, cards]), undefined, undefined, { listLive: true }), ok);
     const t = doc.querySelector('[data-sphs-list-live="table"]')!;
     expect(t.getAttribute('data-sphs-state')).toBe('LIVE');
     // editor-side expectation from the same fixture through the TS pipeline
@@ -138,7 +138,7 @@ describe('List LiveData runtime in a page (jsdom, synthetic __LD_RESULTS__)', ()
     if (!kProj.ok) throw new Error('fixture');
     const kvm = kpiViewModel(kpi, resolveData(kpi, [source], { ...ctx, live: { live1: { records: kProj.value.records, deliveredRows: 23, loadedAt: 'x' } } }));
     expect(k.querySelector('.sphs-kpi__value')?.textContent).toBe(kvm.value);
-    expect(k.textContent).toContain('Calculated from the LiveData rows currently delivered by SharePoint (23 rows).');
+    expect(k.textContent).toContain('Calculated from the LiveData rows SharePoint currently delivered to you (23 rows).');
     expect(doc.querySelectorAll('[data-sphs-list-live="cards"] li')).toHaveLength(12);
     const text = doc.body.textContent ?? '';
     for (const leak of ['Alex Example', '00000000-0000-4000', '2026-01-0']) expect(text, leak).not.toContain(leak);
@@ -151,7 +151,7 @@ describe('List LiveData runtime in a page (jsdom, synthetic __LD_RESULTS__)', ()
     const t2: DataTableComponent = { ...table, id: 't2', caption: 'Other', binding: { ...table.binding, dataSourceId: 'live2' } };
     const key2 = listSpItemUrl(WEB, other.live!.listId);
     const state = async (results: unknown, comps: DataComponent[] = [table, t2], ds: DataSource[] = [source, other]) => {
-      const { doc } = await run(renderPage(project(comps, ds)), results);
+      const { doc } = await run(renderPage(project(comps, ds), undefined, undefined, { listLive: true }), results);
       return [...doc.querySelectorAll('[data-sphs-list-live]')].map((s) => [s.getAttribute('data-sphs-state'), s.querySelector('.sphs-list-live__body')?.textContent]);
     };
     const s1 = (await state({ ...ok, [key2]: { error: 'Access denied for alex@contoso.com', errorCode: 'accessDenied' } }));
@@ -168,7 +168,7 @@ describe('List LiveData runtime in a page (jsdom, synthetic __LD_RESULTS__)', ()
 
   it('shows an explicitly labelled snapshot fallback when live data is unavailable, never as live', async () => {
     const snap: DataTableComponent = { ...table, binding: { ...table.binding, snapshot: { takenAt: '2026-11-01T10:00:00.000Z', confirmedAt: '2026-11-01T10:00:00.000Z', fields: ['Title', 'SyntheticCol12'], rows: [{ id: '1', values: { Title: 'Snapshot row', SyntheticCol12: 'Open' } }], partial: false, filtersKey: '[]' } } };
-    const { doc } = await run(renderPage(project([snap])), undefined);
+    const { doc } = await run(renderPage(project([snap]), undefined, undefined, { listLive: true }), undefined);
     const s = doc.querySelector('[data-sphs-list-live]')!;
     expect(s.getAttribute('data-sphs-state')).toBe('SNAPSHOT_FALLBACK');
     expect(s.textContent).toContain('Snapshot fallback (taken 2026-11-01 10:00 UTC), not live data.');
@@ -178,7 +178,7 @@ describe('List LiveData runtime in a page (jsdom, synthetic __LD_RESULTS__)', ()
 
   it('Refresh posts only the fixed observed message, with a cooldown; hostile values stay text', async () => {
     const hostile = withContent({ headers: ['ID', 'Title', 'SyntheticCol12'], rows: [['1', '<img src=x onerror=alert(1)>', 'Open']] });
-    const { doc, posted } = await run(renderPage(project([table])), { [KEY]: hostile });
+    const { doc, posted } = await run(renderPage(project([table]), undefined, undefined, { listLive: true }), { [KEY]: hostile });
     const btn = doc.querySelector<HTMLButtonElement>('.sphs-list-live__refresh')!;
     expect(btn.hidden).toBe(false);
     btn.click();
@@ -190,7 +190,7 @@ describe('List LiveData runtime in a page (jsdom, synthetic __LD_RESULTS__)', ()
 
   it('type warnings are shown as a state with generic text, never values', async () => {
     const t: DataTableComponent = { ...table, binding: { ...table.binding, fields: ['Title', 'SyntheticCol13'] } };
-    const { doc } = await run(renderPage(project([t])), { [KEY]: withContent({ headers: ['ID', 'Title', 'SyntheticCol13'], rows: [['1', 'a', '1,5']] }) });
+    const { doc } = await run(renderPage(project([t]), undefined, undefined, { listLive: true }), { [KEY]: withContent({ headers: ['ID', 'Title', 'SyntheticCol13'], rows: [['1', 'a', '1,5']] }) });
     const s = doc.querySelector('[data-sphs-list-live]')!;
     expect(s.getAttribute('data-sphs-state')).toBe('TYPE_WARNING');
     expect(s.querySelector('.sphs-list-live__meta')?.textContent).toContain('shown as text');
@@ -221,7 +221,7 @@ describe('Interactive table (live, Interactive Safe)', () => {
   });
 
   it('runtime: search, sort buttons with aria-sort, pager and live status, all as text', async () => {
-    const { doc } = await run(renderPage(project([it2])), ok);
+    const { doc } = await run(renderPage(project([it2]), undefined, undefined, { listLive: true }), ok);
     const s = doc.querySelector('[data-sphs-list-live]')!;
     expect(s.querySelectorAll('tbody tr')).toHaveLength(10);
     expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toBe('LiveData: Showing 1–10 of 23 rows. Page 1 of 3.');
@@ -232,12 +232,14 @@ describe('Interactive table (live, Interactive Safe)', () => {
     expect(input.closest('label')?.textContent).toContain('Search Items');
     input.value = 'synthetic item 1';
     input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event('input'));
+    await new Promise((r) => setTimeout(r, 260)); // search is debounced
     expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toMatch(/matching rows \(23 in total\)/);
     const sortBtn = s.querySelector('th button.sphs-itable__sort') as HTMLButtonElement;
     sortBtn.click(); // the initial sort is Title ascending: one click reverses it
     expect(s.querySelector('th[aria-sort]')?.getAttribute('aria-sort')).toBe('descending');
     input.value = '<img src=x onerror=alert(1)>';
     input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event('input'));
+    await new Promise((r) => setTimeout(r, 260)); // search is debounced
     expect(s.querySelector('img')).toBeNull();
     expect(s.querySelector('tbody td')?.textContent).toBe('No rows match the search.');
   });
@@ -245,5 +247,74 @@ describe('Interactive table (live, Interactive Safe)', () => {
   it('interactive tables are refused outside live mode', () => {
     const snapT: DataTableComponent = { ...it2, binding: { ...it2.binding, mode: 'snapshot' } };
     expect(validateProject(project([snapT]), { listLiveEnabled: true, listLivePermissionTest: true }).some((i) => i.code === 'table-interactive-needs-live')).toBe(true);
+  });
+});
+
+describe('audit regressions (List LiveData provider audit)', () => {
+  it('H1: the exposure notice is shown: projection limits display, not delivery', () => {
+    const msgs = validateProject(project([table]), { listLiveEnabled: true, listLivePermissionTest: true }).map((i) => i.message).join('\n');
+    expect(msgs).toContain("SharePoint's HTML Page host still delivers every field of every row it lets the viewer read");
+  });
+
+  it('H2: a snapshot fallback is reduced to the needed fields, the component filters and its row limit', () => {
+    const rows = Array.from({ length: 25 }, (_, i) => ({ id: String(i + 1), values: { Title: `Row ${i + 1}`, SyntheticCol12: i % 2 ? 'Open' : 'Done', SyntheticCol13: 900000 + i } }));
+    const t: DataTableComponent = { ...table, maxRows: 5, binding: { ...table.binding, fields: ['Title'], sorts: [], filters: [{ field: 'SyntheticCol12', op: 'equals', value: 'Open' }], snapshot: { takenAt: '2026-11-01T10:00:00.000Z', confirmedAt: '2026-11-01T10:00:00.000Z', fields: ['Title', 'SyntheticCol12', 'SyntheticCol13'], rows, partial: false, filtersKey: JSON.stringify([{ field: 'SyntheticCol12', op: 'equals', value: 'Open' }]) } } };
+    const html = renderPage(project([t]), undefined, undefined, { listLive: true });
+    expect(html).not.toContain('9000');
+    expect(html).not.toContain('Row 1&quot;');
+    const cfg = JSON.parse(/data-sphs-cfg="([^"]*)"/.exec(html)![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')) as { comp: DataTableComponent; fields: { internalName: string; id: string }[] };
+    expect(cfg.comp.binding.snapshot?.rows).toHaveLength(5);
+    expect(cfg.comp.binding.snapshot?.fields).toEqual(['Title', 'SyntheticCol12']);
+    for (const r of cfg.comp.binding.snapshot!.rows) expect(Object.keys(r.values).sort()).toEqual(['SyntheticCol12', 'Title']);
+    expect(cfg.fields.every((f) => f.id === f.internalName)).toBe(true); // L1: no field GUIDs or native schema
+  });
+
+  it('H3: a live component may only use columns selected for reading in the data source', () => {
+    const t: DataTableComponent = { ...table, binding: { ...table.binding, fields: ['Title', 'Author'] } };
+    const issues = validateProject(project([t]), { listLiveEnabled: true, listLivePermissionTest: true });
+    expect(issues.some((i) => i.code === 'list-live-field-not-approved' && i.severity === 'error')).toBe(true);
+    const html = renderPage(project([t]), undefined, undefined, { listLive: true });
+    expect(html).not.toContain('data-sphs-list-live="table"');
+    expect(html).not.toContain('ka-livedata-manifest');
+    const approved = { ...source, fieldSettings: { ...source.fieldSettings, Author: { include: true } } };
+    const w = validateProject(project([t], [approved]), { listLiveEnabled: true, listLivePermissionTest: true });
+    expect(w.some((i) => i.code === 'list-live-sensitive-field' && i.severity === 'warning')).toBe(true);
+  });
+
+  it('M2: without the build flag renderPage emits no List LiveData manifest or runtime', () => {
+    const html = renderPage(project([table]));
+    expect(html).not.toContain('ka-livedata-manifest');
+    expect(html).not.toContain(LIST_RUNTIME_SOURCE.slice(0, 200));
+  });
+
+  it('M4: locale-formatted dates are never parsed, and KPIs say how many values were excluded', async () => {
+    const { applyFilters } = await import('../src/core/data/transform');
+    const sch = { ...LIST_SCHEMA, fields: [...LIST_SCHEMA.fields, { ...LIST_SCHEMA.fields[0]!, internalName: 'When', displayName: 'When', type: 'date' as const }] };
+    const recs = [{ id: '1', values: { When: '03/04/2026' } }, { id: '2', values: { When: '2026-04-03' } }];
+    expect(applyFilters(recs, sch, [{ field: 'When', op: 'after', value: '2026-01-01' }]).map((r) => r.id)).toEqual(['2']);
+    const k: DataKpiComponent = { ...kpi, calc: { fn: 'sum', field: 'SyntheticCol13' }, binding: { ...kpi.binding, filters: [], fields: ['SyntheticCol13'] } };
+    const { doc } = await run(renderPage(project([k]), undefined, undefined, { listLive: true }), { [KEY]: withContent({ headers: ['ID', 'SyntheticCol13'], rows: [['1', '5'], ['2', '1,5'], ['3', '7']] }) });
+    expect(doc.querySelector('.sphs-kpi__value')?.textContent).toBe('12');
+    expect(doc.querySelector('[data-sphs-list-live]')?.textContent).toContain('1 value could not be read as numbers and was excluded.');
+  });
+
+  it('L5: each manifest entry kind needs its own runtime; duplicate list entries are refused', () => {
+    const html = renderPage(project([table]), undefined, undefined, { listLive: true });
+    const noRuntime = html.replace(`<script>\n${LIST_RUNTIME_SOURCE}\n</script>`, '');
+    expect(validateHtml(noRuntime, { profile: 'interactive-safe' }).some((i) => i.code === 'list-manifest-without-runtime' || i.code === 'manifest-without-runtime')).toBe(true);
+    const entry = JSON.stringify({ kind: 'list', spItemUrl: KEY, webUrl: WEB, listId: LIST_ID });
+    const dup = html.replace(`[${entry}]`, `[${entry},${entry}]`);
+    expect(validateHtml(dup, { profile: 'interactive-safe' }).some((i) => i.code === 'manifest-invalid')).toBe(true);
+  });
+});
+
+describe('audit M1: the validator checks each live list configuration', () => {
+  it('a placeholder pointing elsewhere or asking for extra fields is refused', () => {
+    const html = renderPage(project([table]), undefined, undefined, { listLive: true });
+    expect(validateHtml(html, { profile: 'interactive-safe' }).filter((i) => i.severity === 'error')).toEqual([]);
+    const extra = html.replace('&quot;fields&quot;:[', '&quot;fields&quot;:[{&quot;internalName&quot;:&quot;Author&quot;},');
+    expect(validateHtml(extra, { profile: 'interactive-safe' }).some((i) => i.code === 'list-live-config-invalid')).toBe(true);
+    const repointed = html.replace('&quot;src&quot;:0', '&quot;src&quot;:5');
+    expect(validateHtml(repointed, { profile: 'interactive-safe' }).some((i) => i.code === 'list-live-config-invalid')).toBe(true);
   });
 });

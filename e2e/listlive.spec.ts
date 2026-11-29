@@ -45,7 +45,7 @@ function project(components: DataComponent[]): Project {
 
 function writePage(components: DataComponent[] = [table, kpi, cards]): string {
   const path = join(mkdtempSync(join(tmpdir(), 'sphs-list-')), 'list-live.html');
-  writeFileSync(path, renderPage(project(components)), 'utf8');
+  writeFileSync(path, renderPage(project(components), undefined, undefined, { listLive: true }), 'utf8');
   return path;
 }
 
@@ -110,7 +110,7 @@ test('exported runtime in Chromium: projected Table/KPI/Cards, no network, no st
   await expect(page.locator('[data-sphs-list-live="table"]')).toHaveAttribute('data-sphs-state', 'LIVE');
   await expect(page.locator('[data-sphs-list-live="table"] tbody tr')).toHaveCount(23);
   await expect(page.locator('[data-sphs-list-live="kpi"] .sphs-kpi__value')).not.toHaveText('');
-  await expect(page.locator('[data-sphs-list-live="kpi"]')).toContainText('Calculated from the LiveData rows currently delivered by SharePoint (23 rows).');
+  await expect(page.locator('[data-sphs-list-live="kpi"]')).toContainText('Calculated from the LiveData rows SharePoint currently delivered to you (23 rows).');
   await expect(page.locator('[data-sphs-list-live="cards"] li')).toHaveCount(12);
   const text = await page.locator('body').innerText();
   for (const leak of ['Alex Example', '00000000-0000-4000', 'contoso']) expect(text, leak).not.toContain(leak);

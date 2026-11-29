@@ -24,6 +24,12 @@ export const LIST_LIVE_WARNING =
   'Experimental: SharePoint List LiveData was observed in one test tenant and is not a documented API. Microsoft may change or remove it without notice.';
 export const LIST_PROJECTION_NOTICE =
   "SharePoint's HTML Page host may deliver additional list fields to the page frame. Studio immediately discards fields not selected by this component.";
+/**
+ * Audit H1: projection limits what Studio SHOWS, not what the viewer's browser RECEIVES. The host delivers every
+ * field of every row it allows the viewer to read into the page frame (visible to that viewer's browser tools).
+ */
+export const LIST_EXPOSURE_NOTICE =
+  "Studio only shows the fields you select. SharePoint's HTML Page host still delivers every field of every row it lets the viewer read into the viewer's browser (observed: all fields, including hidden, system and person fields). Do not use List LiveData for lists whose other columns a page viewer must not be able to read.";
 export const LIST_VOLUME_NOTICE =
   'Studio has observed List LiveData only on a small test list. Microsoft may apply undocumented row, field or payload limits.';
 export const LIST_PERMISSION_NOTICE = 'List LiveData permission isolation has not yet been validated.';

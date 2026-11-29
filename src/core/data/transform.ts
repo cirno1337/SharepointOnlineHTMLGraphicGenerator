@@ -76,8 +76,10 @@ function isDateType(f: StudioField): boolean {
   return f.type === 'date' || f.type === 'datetime';
 }
 
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+/** Only ISO dates are compared as instants: a locale-formatted string is never guessed (audit M4). */
 function instant(v: StudioValue): number | null {
-  if (typeof v !== 'string') return null;
+  if (typeof v !== 'string' || !ISO_INSTANT.test(v)) return null;
   const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : v);
   return Number.isNaN(t) ? null : t;
 }

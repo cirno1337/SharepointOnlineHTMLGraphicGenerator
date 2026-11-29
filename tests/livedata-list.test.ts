@@ -157,7 +157,7 @@ describe('List LiveData coercion (conservative)', () => {
   });
   it('dates: strict ISO only, UTC explicit, no roll-over, localized forms stay text', () => {
     expect(t('date', '2026-03-01')).toEqual({ value: '2026-03-01' });
-    expect(t('date', '2026-03-01T23:30:00Z')).toEqual({ value: '2026-03-01' });
+    expect(t('date', '2026-03-01T23:30:00Z')).toEqual({ value: '2026-03-01T23:30:00Z', warning: 'uncoerced-date' }); // zone of date-only values is unobserved
     expect(t('datetime', '2026-03-01T10:00:00Z')).toEqual({ value: '2026-03-01T10:00:00.000Z' });
     expect(t('datetime', '2026-03-01T10:00:00+02:00')).toEqual({ value: '2026-03-01T08:00:00.000Z' });
     for (const bad of ['2026-02-31', '01/03/2026', '1.3.2026', '2026-03-01 10:00', '2026-03-01T10:00:00', '2026-13-01', 'today']) {

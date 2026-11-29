@@ -30,10 +30,20 @@ export interface InteractiveTableState {
   status: string;
 }
 
-export function interactiveTableState(records: StudioRecord[], fields: StudioField[], schema: StudioDataSetSchema, q: InteractiveQuery, lang = 'en'): InteractiveTableState {
+/** Formatted cells per record, computed once per table (audit M5: no re-formatting on every keystroke). */
+export type CellCache = WeakMap<StudioRecord, string[]>;
+
+export function interactiveTableState(records: StudioRecord[], fields: StudioField[], schema: StudioDataSetSchema, q: InteractiveQuery, lang = 'en', cache: CellCache = new WeakMap()): InteractiveTableState {
   const allowed = new Set(fields.map((f) => f.internalName));
   const needle = q.search.slice(0, MAX_SEARCH_CHARS).trim().toLowerCase();
-  const text = (rec: StudioRecord) => fields.map((f) => formatValue(f, rec.values[f.internalName], lang));
+  const text = (rec: StudioRecord) => {
+    let cells = cache.get(rec);
+    if (!cells) {
+      cells = fields.map((f) => formatValue(f, rec.values[f.internalName], lang));
+      cache.set(rec, cells);
+    }
+    return cells;
+  };
   let rows = records.map((r) => ({ r, cells: text(r) }));
   if (needle) rows = rows.filter((x) => x.cells.some((c) => c.toLowerCase().includes(needle)));
   const sort = q.sort && allowed.has(q.sort.field) ? q.sort : undefined;

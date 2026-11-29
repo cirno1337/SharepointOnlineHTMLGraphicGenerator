@@ -78,5 +78,6 @@ export function projectListLiveData(raw: unknown, approvedInternalNames: readonl
   if (headers.length >= LIST_VOLUME_WARNINGS.deliveredFields) warnings.push({ code: 'many-delivered-fields', count: headers.length });
   if (contentChars >= LIST_LIMITS.maxContentChars * LIST_VOLUME_WARNINGS.payloadShare) warnings.push({ code: 'payload-near-limit', count: contentChars });
   if (paddedRows > 0) warnings.push({ code: 'rows-padded', count: paddedRows });
-  return { ok: true, value: { fields, records, deliveredRows: rows.length, deliveredFieldCount: headers.length, warnings } };
+  // when the projection is capped, the rows a KPI is calculated from are the kept ones (audit L3)
+  return { ok: true, value: { fields, records, deliveredRows: records.length, deliveredFieldCount: headers.length, warnings } };
 }

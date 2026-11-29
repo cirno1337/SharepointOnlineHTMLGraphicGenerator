@@ -79,3 +79,21 @@ Headers are internal names, so a row maps onto the existing `NativeItem` shape a
 
 ## 8. Not yet done
 Permission isolation (L1-PERM), freshness (L1-FRESHNESS), volume (L1-VOLUME) and typed-column string formats: prepared or listed in the ledger, not run (each needs separate approval). A reproduction run to upgrade the classes to `TENANT_OBSERVED_REPRODUCED`. No provider, export or UI change.
+
+## 9. L1-TYPES local preparation (2026-11-29)
+Read-only schema check of SYNTHETIC_LIST_A (field type counts only, no names or values): 89 fields; user-visible custom columns are 2 Choice, 1 Text, 1 UserMulti and 2 hidden Lookups; base fields include User (Author, Editor), DateTime (Created, Modified), Counter (ID), Computed, Attachments and hidden Boolean/Number/Integer/Guid fields. No probe page was created (not authorized in this session), so the string formats below are not yet observed.
+
+| Runtime shape | Status | Present in SYNTHETIC_LIST_A | Studio behavior now |
+|---|---|---|---|
+| Text, Choice | OBSERVED (strings) | yes | text |
+| Person (single) | OBSERVED (display names, no `@`) | yes (Author, Editor) | text |
+| Counter (ID) | OBSERVED as a string, format UNOBSERVED | yes | strict integer coercion |
+| DateTime | UNOBSERVED format | yes (Created, Modified) | strict ISO only; anything else text + warning |
+| Multi-person | UNOBSERVED | yes (UserMulti) | DISABLED_PENDING_EVIDENCE (text + warning) |
+| Lookup (non-null), multi-lookup | UNOBSERVED | hidden lookups only | DISABLED_PENDING_EVIDENCE |
+| Boolean | UNOBSERVED | hidden only | true/false/1/0 only |
+| Number, currency, localized number | UNOBSERVED | hidden Number only; no currency | invariant form only |
+| Date-only, localized date | UNOBSERVED | no | strict ISO only |
+| Multi-choice, URL, image, location, taxonomy | UNOBSERVED | no | DISABLED_PENDING_EVIDENCE |
+
+Next (needs approval): one new probe page that prints, per type, the shape class of each cell (counts of patterns such as ISO date, digits, separators), never values.

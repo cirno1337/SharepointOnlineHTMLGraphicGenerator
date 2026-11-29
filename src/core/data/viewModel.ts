@@ -176,6 +176,21 @@ export function formatCount(n: number, lang = 'en'): string {
   }
 }
 
+const NF_CACHE = new Map<string, Intl.NumberFormat>();
+function numberFormat(lang: string, opts: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = `${lang}\n${JSON.stringify(opts)}`;
+  let nf = NF_CACHE.get(key);
+  if (!nf) {
+    try {
+      nf = new Intl.NumberFormat(lang, opts);
+    } catch {
+      nf = new Intl.NumberFormat('en', opts);
+    }
+    if (NF_CACHE.size < 200) NF_CACHE.set(key, nf);
+  }
+  return nf;
+}
+
 function formatNumber(n: number, f: StudioField, lang: string): string {
   if (!Number.isFinite(n)) return '';
   const decimals = f.metadata?.decimals;
@@ -183,11 +198,7 @@ function formatNumber(n: number, f: StudioField, lang: string): string {
   const opts: Intl.NumberFormatOptions = percent
     ? { style: 'percent', maximumFractionDigits: decimals ?? 2 }
     : { minimumFractionDigits: f.type === 'currency' ? (decimals ?? 2) : (decimals ?? 0), maximumFractionDigits: decimals ?? (f.type === 'currency' ? 2 : 4) };
-  try {
-    return new Intl.NumberFormat(lang, opts).format(n);
-  } catch {
-    return new Intl.NumberFormat('en', opts).format(n);
-  }
+  return numberFormat(lang, opts).format(n);
 }
 
 /**
@@ -274,12 +285,22 @@ export function kpiViewModel(c: DataKpiComponent, r: Resolved, lang = 'en'): Kpi
     else value = field ? formatNumber(raw, field, lang) : String(raw);
     value = `${c.prefix}${value}${c.suffix}`;
   }
+  let excluded = 0;
+  if (field && c.calc.fn !== 'count' && c.calc.fn !== 'count-non-empty' && c.calc.fn !== 'distinct-count') {
+    for (const rec of r.records) {
+      const v = rec.values[field.internalName];
+      if (v === null || v === undefined || v === '') continue;
+      const numeric = field.type === 'date' || field.type === 'datetime' ? typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) : typeof v === 'number';
+      if (!numeric) excluded += 1;
+    }
+  }
   const fnText = { count: 'Count of rows', 'count-non-empty': 'Count of non-empty', sum: 'Sum of', average: 'Average of', min: 'Minimum of', max: 'Maximum of', 'distinct-count': 'Distinct count of' }[c.calc.fn];
   const what = field ? `${fnText} ${field.displayName}` : fnText;
   const where = c.binding.filters.length > 0 ? ` where ${c.binding.filters.map((f) => describeFilter(f as FilterSpec, r.schema as StudioDataSetSchema)).join(' and ')}` : '';
   if (r.origin === 'live') {
-    const scope = r.mock ? `Mock LiveData preview from ${r.rowsRead} sample row${r.rowsRead === 1 ? '' : 's'}; in SharePoint it is calculated from the LiveData rows currently delivered by SharePoint` : `Calculated from the LiveData rows currently delivered by SharePoint (${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'})`;
-    return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. ${scope}.` };
+    const ex = excluded ? ` ${excluded} value${excluded === 1 ? '' : 's'} could not be read as ${field?.type === 'date' || field?.type === 'datetime' ? 'dates' : 'numbers'} and ${excluded === 1 ? 'was' : 'were'} excluded.` : '';
+    const scope = r.mock ? `Mock LiveData preview from ${r.rowsRead} sample row${r.rowsRead === 1 ? '' : 's'}; in SharePoint it is calculated from the LiveData rows currently delivered by SharePoint` : `Calculated from the LiveData rows SharePoint currently delivered to you (${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'})`;
+    return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. ${scope}.${ex}` };
   }
   const basis = `${r.origin === 'snapshot' ? 'snapshot' : 'preview'} of ${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'}${r.sample ? ' (a sample, not the whole list)' : ''}`;
   return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. Based on a ${basis}.` };

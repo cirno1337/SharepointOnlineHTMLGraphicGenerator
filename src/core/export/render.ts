@@ -10,7 +10,7 @@ import { isDataComponent } from '../data/binding';
 import { compileListManifestEntry, type ListManifestEntry } from '../livedata/list/provider';
 import { LIST_RUNTIME_SOURCE } from '../livedata/list/runtime';
 import { escapeHtml, formatCell } from './escape';
-import { DATA_CSS, renderDataComponent } from './renderData';
+import { DATA_CSS, renderDataComponent, unapprovedLiveFields } from './renderData';
 
 /**
  * Content-Security-Policy delivered via <meta http-equiv>. Every directive is justified in
@@ -211,7 +211,12 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
  * - zero scripts, zero network references, zero editor state
  * - all user and workbook text is HTML-escaped
  */
-export function renderPage(project: Project, ctx?: RenderContext, data?: DataContext): string {
+export interface RenderPageOptions {
+  /** VITE_EXPERIMENTAL_LIST_LIVE: without it no List LiveData manifest entry or runtime is emitted (audit M2). */
+  listLive?: boolean;
+}
+
+export function renderPage(project: Project, ctx?: RenderContext, data?: DataContext, renderOpts: RenderPageOptions = {}): string {
   const { page } = project;
   const accent = /^#[0-9a-fA-F]{6}$/.test(page.accent) ? page.accent : '#0f6cbd';
   const lang = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(page.lang) ? page.lang : 'en';
@@ -222,11 +227,11 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
   // EXPERIMENTAL List LiveData: one minimum manifest entry per used list source, appended after the Excel entries
   const listEntries: ListManifestEntry[] = [];
   const listIndex = new Map<string, number>();
-  if (interactive && !(data && data.target === 'editor')) {
+  if (interactive && renderOpts.listLive === true && !(data && data.target === 'editor')) {
     for (const c of page.components) {
       if (!isDataComponent(c) || c.binding.mode !== 'live' || listIndex.has(c.binding.dataSourceId)) continue;
       const src = page.dataSources.find((d) => d.id === c.binding.dataSourceId);
-      const e = src ? compileListManifestEntry(src) : null;
+      const e = src && unapprovedLiveFields(c, src).length === 0 ? compileListManifestEntry(src) : null;
       if (!e) continue;
       listIndex.set(c.binding.dataSourceId, (manifest?.entries.length ?? 0) + listEntries.length);
       listEntries.push(e);

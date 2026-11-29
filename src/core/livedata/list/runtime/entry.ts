@@ -26,6 +26,7 @@ interface Cfg {
 }
 
 const REFRESH_TYPE = 'ka-html-viewer-refresh';
+const SEARCH_DEBOUNCE_MS = 200;
 const COOLDOWN_MS = 8000;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -114,8 +115,10 @@ function renderInteractiveTable(c: DataTableComponent, r: Resolved, lang: string
   pager.appendChild(next);
   root.appendChild(pager);
   root.appendChild(status);
+  const cache = new WeakMap<object, string[]>() as WeakMap<Resolved['records'][number], string[]>;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   const draw = () => {
-    const st = interactiveTableState(r.records, fields, schema, q, lang);
+    const st = interactiveTableState(r.records, fields, schema, q, lang, cache);
     q.page = st.page;
     hr.textContent = '';
     for (const col of st.columns) {
@@ -155,7 +158,8 @@ function renderInteractiveTable(c: DataTableComponent, r: Resolved, lang: string
   search?.addEventListener('input', () => {
     q.search = search?.value ?? '';
     q.page = 1;
-    draw();
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(draw, SEARCH_DEBOUNCE_MS);
   });
   size.addEventListener('change', () => {
     const n = Number(size.value);
@@ -312,6 +316,11 @@ export function renderSection(section: HTMLElement, manifest: unknown[], results
   if (ctx) {
     const r = resolveData(cfg.comp, [source], ctx);
     const node = renderResolved(cfg.comp, r, lang);
+    if (!node && !(r.state === 'ready' || r.state === 'empty')) {
+      body.appendChild(el('p', 'sphs-list-live__message', r.message || listStateMessage('ERROR_WITHOUT_FALLBACK')));
+      setState(section, r.state === 'missing-field' ? 'FIELD_MISSING' : 'ERROR_WITHOUT_FALLBACK');
+      return r.state === 'missing-field' ? 'FIELD_MISSING' : 'ERROR_WITHOUT_FALLBACK';
+    }
     if (node) body.appendChild(node);
     else body.textContent = r.message || listStateMessage('ERROR_WITHOUT_FALLBACK');
     const w = warningText(warnings);
@@ -379,6 +388,19 @@ export function start(): void {
     wireRefresh(s);
     const hint = s.querySelector<HTMLElement>('.sphs-list-live__hint');
     if (hint) hint.textContent = LIST_FRESHNESS_HINT;
+  }
+  // defence in depth (audit H1): drop the list results Studio consumed. The host may still hold its own copy.
+  if (results && typeof results === 'object') {
+    for (const e of manifest) {
+      const k = (e as { kind?: unknown; spItemUrl?: unknown } | null)?.kind === 'list' ? (e as { spItemUrl?: unknown }).spItemUrl : undefined;
+      if (typeof k === 'string') {
+        try {
+          delete (results as Record<string, unknown>)[k];
+        } catch {
+          /* frozen by the host: nothing more Studio can do */
+        }
+      }
+    }
   }
 }
 

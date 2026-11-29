@@ -48,8 +48,11 @@ export function coerceLiveValue(raw: string, field: Pick<StudioField, 'type'>): 
     case 'currency':
     case 'counter': {
       if (!STRICT_NUMBER_RE.test(s)) return { value: s, warning: 'uncoerced-number' };
+      // more than 15 significant digits cannot be represented exactly; tiny exponents would silently become 0 (audit L4)
+      if (s.replace(/^-/, '').replace(/[eE].*$/, '').replace('.', '').replace(/^0+/, '').length > 15) return { value: s, warning: 'uncoerced-number' };
       const n = Number(s);
-      return Number.isFinite(n) ? { value: n } : { value: s, warning: 'uncoerced-number' };
+      if (!Number.isFinite(n) || (n === 0 && /[1-9]/.test(s.replace(/[eE].*$/, '')))) return { value: s, warning: 'uncoerced-number' };
+      return { value: Object.is(n, -0) ? 0 : n };
     }
     case 'boolean': {
       const l = s.toLowerCase();
@@ -58,8 +61,8 @@ export function coerceLiveValue(raw: string, field: Pick<StudioField, 'type'>): 
       return { value: s, warning: 'uncoerced-boolean' };
     }
     case 'date':
+      // a date-time for a date-only column is NOT converted: the zone of a date-only value is unobserved (audit M3)
       if (STRICT_DATE_RE.test(s) && validDate(s)) return { value: s };
-      if (STRICT_DATETIME_RE.test(s) && validDate(s)) return { value: new Date(s).toISOString().slice(0, 10) };
       return { value: s, warning: 'uncoerced-date' };
     case 'datetime':
       if (STRICT_DATETIME_RE.test(s) && validDate(s)) return { value: new Date(s).toISOString() };

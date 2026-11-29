@@ -58,7 +58,7 @@ export function App() {
   }, [previews, connectedIds, project.page.dataSources]);
 
   // html is what an export would contain (no preview rows): it is what gets validated. The canvas shows ditorHtml.
-  const html = useMemo(() => renderPage(project), [project]);
+  const html = useMemo(() => renderPage(project, undefined, undefined, { listLive: LIST_LIVE_ENABLED }), [project]);
   const editorHtml = useMemo(() => renderPage(project, undefined, dataCtx), [project, dataCtx]);
   const dataNeeds = useMemo(() => {
     const out = new Map<string, { name: string; state: 'needs-sample' | 'needs-reconnect' | 'preview-expired'; count: number }>();
@@ -90,7 +90,7 @@ export function App() {
 
   function exportHtml() {
     if (hasErrors) return;
-    downloadText(safeFileName(project.page.title, 'html'), 'text/html;charset=utf-8', renderPage(project, exportContext()));
+    downloadText(safeFileName(project.page.title, 'html'), 'text/html;charset=utf-8', renderPage(project, exportContext(), undefined, { listLive: LIST_LIVE_ENABLED }));
     setMessage({ kind: 'ok', text: 'Exported. Upload the file to a Site Pages library using "Upload HTML page".' });
   }
 

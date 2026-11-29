@@ -1,5 +1,5 @@
 import type { DataComponent } from '../data/binding';
-import { LIST_FRESHNESS_HINT, LIST_PROJECTION_NOTICE } from '../livedata/list/constants';
+import { LIST_FRESHNESS_HINT } from '../livedata/list/constants';
 import type { DataSource } from '../data/types';
 import { neededFields as neededFieldsOf } from '../data/bindingCore';
 import { cardsViewModel, kpiViewModel, resolveData, tableViewModel, type DataContext } from '../data/viewModel';
@@ -31,10 +31,34 @@ export interface LiveRenderOptions {
  * window.__LD_RESULTS__. The config carries the component and ONLY the schema of the fields it needs (no other column
  * name, no row, no identifier: the list address is in the manifest only).
  */
+/** Field facts the runtime needs to type and format values; never ids, native schema or masked lookup ids (audit L1). */
+function minimalField(f: DataSource['schema']['fields'][number]) {
+  const md = f.metadata;
+  const metadata = md ? { ...(md.decimals !== undefined ? { decimals: md.decimals } : {}), ...(md.format ? { format: md.format } : {}), ...(md.dateOnly ? { dateOnly: md.dateOnly } : {}), ...(md.choices ? { choices: md.choices } : {}) } : undefined;
+  return { id: f.internalName, internalName: f.internalName, displayName: f.displayName, type: f.type, nullable: true, required: false, readOnly: true, hidden: false, multiple: f.multiple, source: { provider: 'sharepoint-list', nativeType: f.type }, system: false, confidence: 'native-schema', warnings: [], ...(metadata && Object.keys(metadata).length ? { metadata } : {}) };
+}
+
+/**
+ * The component as the runtime needs it. A snapshot fallback is reduced to the component's needed fields, its own
+ * filters and its visible row limit, so no other column or row of the snapshot reaches the page (audit H2).
+ */
+function minimalComponent(c: DataComponent, source: DataSource): DataComponent {
+  const snap = c.binding.snapshot;
+  if (!snap) return c;
+  const needed = neededFieldsOf(c);
+  const r = resolveData({ ...c, binding: { ...c.binding, mode: 'snapshot' } } as DataComponent, [{ ...source, live: undefined }], EXPORT_DATA_CONTEXT);
+  const limit = c.type === 'dataTable' ? c.maxRows : c.type === 'dataCards' ? c.maxCards : r.records.length;
+  const rows = (r.state === 'ready' || r.state === 'empty' ? r.records : []).slice(0, c.type === 'dataKpi' ? undefined : limit).map((rec) => ({ id: rec.id, values: Object.fromEntries(needed.filter((n) => n in rec.values).map((n) => [n, rec.values[n] ?? null])) }));
+  return { ...c, binding: { ...c.binding, snapshot: { ...snap, fields: snap.fields.filter((f) => needed.includes(f)), rows, filtersKey: '[]' }, filters: [] } } as DataComponent;
+}
+
 function renderListLivePlaceholder(c: DataComponent, source: DataSource, index: number, lang: string): string {
   const needed = new Set(neededFieldsOf(c));
-  const fields = source.schema.fields.filter((f) => needed.has(f.internalName));
-  const cfg = { v: 1, src: index, comp: c, fields, sourceId: source.id, lang };
+  const fields = source.schema.fields.filter((f) => needed.has(f.internalName)).map(minimalField);
+  // the snapshot rows above are already filtered; the live rows still get the component's filters
+  const comp = minimalComponent(c, source);
+  const liveComp = c.binding.snapshot ? { ...comp, binding: { ...comp.binding, filters: c.binding.filters } } : comp;
+  const cfg = { v: 1, src: index, comp: liveComp, fields, sourceId: source.id, lang };
   const id = domId(c.id);
   const title = c.type === 'dataKpi' ? c.label : c.caption || 'Data';
   const kind = c.type === 'dataTable' ? 'table' : c.type === 'dataKpi' ? 'kpi' : 'cards';
@@ -47,15 +71,20 @@ function renderListLivePlaceholder(c: DataComponent, source: DataSource, index: 
     `<button type="button" class="sphs-live__refresh sphs-list-live__refresh" hidden>Refresh data</button>` +
     `<span class="sphs-list-live__refresh-status" role="status" aria-live="polite"></span>` +
     `<small class="sphs-list-live__hint sphs-data-note">${escapeHtml(LIST_FRESHNESS_HINT)}</small>` +
-    `<small class="sphs-sr-only">${escapeHtml(LIST_PROJECTION_NOTICE)}</small>` +
     `</section>`
   );
+}
+
+/** Audit H3: a live component may only use fields the author ticked for reading in the data source (default deny). */
+export function unapprovedLiveFields(c: DataComponent, source: DataSource): string[] {
+  return neededFieldsOf(c).filter((n) => source.fieldSettings[n]?.include !== true);
 }
 
 export function renderDataComponent(c: DataComponent, dataSources: DataSource[], ctx: DataContext | undefined, lang: string, live?: LiveRenderOptions): string {
   if (c.binding.mode === 'live' && live?.interactive && (!ctx || ctx.target !== 'editor')) {
     const source = dataSources.find((d) => d.id === c.binding.dataSourceId);
     const index = live.listIndex.get(c.binding.dataSourceId);
+    if (source && unapprovedLiveFields(c, source).length > 0) return stateBlock(c.type === 'dataKpi' ? c.label : c.caption || 'Data', 'This component uses a column that is not selected for reading in the data source.', c.id);
     if (source && index !== undefined) return renderListLivePlaceholder(c, source, index, lang);
   }
   const resolved = resolveData(c, dataSources, ctx ?? EXPORT_DATA_CONTEXT);

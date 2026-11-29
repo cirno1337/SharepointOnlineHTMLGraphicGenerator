@@ -4,7 +4,7 @@ import { draftFor, previewProject, type DraftKind } from '../core/data/drafts';
 import { buildSnapshot, SNAPSHOT_CONSENT, snapshotSummary, type SnapshotSummary } from '../core/data/snapshot';
 import type { DataSource } from '../core/data/types';
 import type { DataContext, PreviewSample } from '../core/data/viewModel';
-import { LIST_LIVE_WARNING, LIST_PERMISSION_NOTICE, LIST_PROJECTION_NOTICE, LIST_VOLUME_NOTICE } from '../core/livedata/list/constants';
+import { LIST_EXPOSURE_NOTICE, LIST_LIVE_WARNING, LIST_PERMISSION_NOTICE, LIST_PROJECTION_NOTICE, LIST_VOLUME_NOTICE } from '../core/livedata/list/constants';
 import { maskListLive } from '../core/livedata/list/provider';
 import { renderPage } from '../core/export/render';
 import { DataComponentEditor } from './DataComponentEditor';
@@ -104,6 +104,9 @@ function ListLiveConfig({ source, onDataSourceChange }: { source: DataSource; on
       <p className="muted">{LIST_LIVE_WARNING}</p>
       <ul className="muted">
         <li>{LIST_PROJECTION_NOTICE}</li>
+        <li>
+          <strong>{LIST_EXPOSURE_NOTICE}</strong>
+        </li>
         <li>{LIST_VOLUME_NOTICE}</li>
         <li>{LIST_PERMISSION_NOTICE}</li>
         <li>The site address and list id are written into the exported page and the project file. Treat both as tenant-sensitive.</li>

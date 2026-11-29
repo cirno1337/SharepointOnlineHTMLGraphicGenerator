@@ -108,3 +108,13 @@
 - Observed contract and experiment ledger for SharePoint List LiveData (manifest, result shape, refresh, variants, CSP, edit mode, threat notes).
 - `src/core/livedata/research/listRows.ts`: defensive reader for the observed `rows` result that projects to allow-listed fields; synthetic fixtures `tests/fixtures/livedata-list/`; 6 tests. Not imported by any runtime.
 - `INTERNAL_NAME_RE` exported from `src/core/data/types.ts`.
+
+## Unreleased: SharePoint List LiveData provider (experimental) (2026-11-29)
+### Added (off by default: VITE_EXPERIMENTAL_LIST_LIVE=true; export gated until L2-PERM)
+- `src/core/livedata/list/`: parser for the observed `rows` format, default-deny projection, conservative coercion, provider (minimum manifest entry, masked diagnostics), page runtime built from the same TypeScript (`npm run runtime:list`).
+- Live Data Table, KPI and Cards in Interactive Safe exports, per-component states, labelled snapshot fallback, fixed refresh message with cooldown; editor live mode, source configuration form with notices, mock LiveData preview.
+- Interactive live table: search, sortable columns, pages (10/25/50), accessible controls.
+- Chart foundation: grouped aggregation and static accessible SVG with a data table (not yet a page component).
+- Tests: parser, projection, coercion, runtime (jsdom), interactive table, charts, Playwright (Chromium runtime, axe, keyboard).
+### Changed
+- Zod-free helpers moved to `data/names.ts` and `data/bindingCore.ts` (re-exported); the disabled list placeholder provider was removed.

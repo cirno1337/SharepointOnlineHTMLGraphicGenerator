@@ -1,5 +1,5 @@
 import type { DataSource } from '../../data/types';
-import { LIST_LIVE_CONTRACT_REVISION, LIST_LIVE_WARNING, LIST_PERMISSION_NOTICE, LIST_PROJECTION_NOTICE, LIST_SPITEMURL_PREFIX, LIST_VOLUME_NOTICE } from './constants';
+import { LIST_EXPOSURE_NOTICE, LIST_LIVE_CONTRACT_REVISION, LIST_LIVE_WARNING, LIST_PERMISSION_NOTICE, LIST_PROJECTION_NOTICE, LIST_SPITEMURL_PREFIX, LIST_VOLUME_NOTICE } from './constants';
 
 /**
  * EXPERIMENTAL SharePointListLiveProvider (contract observed-2026-11-list-r1, TENANT_OBSERVED_ONCE). Transport plus
@@ -82,6 +82,7 @@ export function validateListLiveSource(source: DataSource): ListLiveIssue[] {
   if (!l.acknowledgedExperimental) out.push({ severity: 'error', code: 'list-live-unacknowledged', message: 'Confirm that you understand List LiveData is experimental before exporting.' });
   out.push({ severity: 'warning', code: 'list-live-experimental', message: LIST_LIVE_WARNING });
   out.push({ severity: 'warning', code: 'list-live-projection', message: LIST_PROJECTION_NOTICE });
+  out.push({ severity: 'warning', code: 'list-live-exposure', message: LIST_EXPOSURE_NOTICE });
   out.push({ severity: 'warning', code: 'list-live-volume', message: LIST_VOLUME_NOTICE });
   out.push({ severity: 'warning', code: 'list-live-permissions', message: LIST_PERMISSION_NOTICE });
   out.push({ severity: 'warning', code: 'list-live-identifiers', message: 'The site address and list id are written into the exported page and the project file. Treat both as tenant-sensitive.' });

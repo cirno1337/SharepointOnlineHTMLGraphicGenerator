@@ -1,0 +1,41 @@
+# SharePoint List LiveData provider (EXPERIMENTAL)
+
+Status: `LOCALLY_IMPLEMENTED`, `LOCALLY_TESTED`, **not** `TENANT_VALIDATED`. Off by default (`VITE_EXPERIMENTAL_LIST_LIVE=true` enables it) and export-gated until the permission-isolation test passes (L2-PERM; only a build with `VITE_EXPERIMENTAL_LIST_LIVE_TENANT_TEST=true` lifts the gate, for the approved controlled test). Contract revision `observed-2026-11-list-r1`, evidence `TENANT_OBSERVED_ONCE` (`docs/research/sharepoint-list-livedata-observed.md`). Microsoft documents list live data as a capability of HTML Pages (`MICROSOFT_DOCUMENTED`); the contract itself is undocumented.
+
+## Pipeline
+```
+window.__LD_RESULTS__            (host-injected, untrusted)
+  -> lookupListResult(spItemUrl)          list/parse.ts
+  -> parseListResult (format "rows")      list/parse.ts   bounded, inert strings, sanitized host code
+  -> projectListLiveData(approved, schema) list/project.ts default deny: approved ∩ schema ∩ delivered
+  -> coerceLiveValue                      list/coerce.ts  strict invariant number / ISO date / true-false-1-0
+  -> StudioRecord[] (approved fields only)
+  -> resolveData (mode 'live')            data/viewModel.ts  shared filters, sorts, aggregations
+  -> table / KPI / cards view models      data/viewModel.ts  (interactive table: data/interactiveTable.ts)
+  -> DOM with textContent only            list/runtime/entry.ts
+```
+The page runtime is the same TypeScript, bundled into one IIFE by `npm run runtime:list` (Vite library build, not minified) and committed as `list/runtime.generated.ts`; a unit test rebuilds it and fails on drift. The exporter emits it only when the page has a live list component; Excel-only exports are byte-identical to before. The validator accepts an Interactive Safe page only when every executable script equals the Excel runtime or the List runtime (each at most once) and every manifest entry has exactly one of the two observed shapes.
+
+## Source model
+`DataSource.live = { kind: 'sharepoint-list-livedata', webUrl, listId, acknowledgedExperimental, lastValidatedAt? }`. `webUrl` must be `https://<tenant>.sharepoint.com/sites|teams/<path>`, `listId` a GUID; `spItemUrl` is derived (`list:<webUrl>/<listId>`), never typed. `toListLiveSource()` returns the `SharePointListLiveSource` view (`capability: experimental`, `contractRevision`, approved fields). Identifiers are tenant-sensitive: they appear in the project file and in the exported manifest only (validation warns), and diagnostics use `maskListLive()` (`con***.sharepoint.com/…/1111…`).
+
+## Manifest (minimum observed entry)
+`{"kind":"list","spItemUrl":"list:<webUrl>/<listId>","webUrl":"<webUrl>","listId":"<listId>"}`. Never emitted: `label`, `ms-sp-authoring-source`, `cslViewLink`, a sharing link, credentials, any other field. List entries follow the Excel entries in the same `ka-livedata-manifest` array; each component's placeholder carries its entry index.
+
+## Placeholder and configuration
+Each live component exports `<section data-sphs-list-live="table|kpi|cards" data-sphs-cfg="…">` where the HTML-escaped JSON holds the component (as saved in the project, incl. an optional snapshot fallback) and the schema of **only the fields it needs**. No other column name, no row, no identifier.
+
+## States
+`LIVE`, `LOADING` (initial markup), `NO_PREFETCH` (shown with the editor message; SharePoint edit mode delivers no LiveData and URL detection is not relied on), `HOST_ACCESS_DENIED` (host error code matching denied/forbidden/401/403/access), `HOST_ERROR`, `UNSUPPORTED_FORMAT`, `MALFORMED_DATA`, `FIELD_MISSING`, `TYPE_WARNING`, `PAYLOAD_TOO_LARGE`, `SNAPSHOT_FALLBACK` (explicitly labelled with its timestamp, never as live), `ERROR_WITHOUT_FALLBACK`. Each component fails on its own. Viewers never see the host message, payload or identifiers.
+
+## Limits (Studio safety limits, not SharePoint limits)
+Content 5 MB, 500 headers, 5,000 rows, 20,000 characters per value, 250,000 projected cells; warnings at 500 and 2,000 rows, 150 delivered fields and 80 % of the content limit. Tables render at most 25 rows (static) or one page of 10/25/50 (interactive); cards at most 12; charts at most 12 categories.
+
+## Refresh
+The observed fixed message `window.parent.postMessage({ type: 'ka-html-viewer-refresh' }, '*')`, an 8 s shared cooldown, no polling. Labels: "Loaded from SharePoint at …" and "Recent list changes may take time to appear."
+
+## Editor
+Flagged builds offer the Live SharePoint List export mode, a source configuration form (site address, list id, acknowledgement and the projection, volume, permission and identifier notices) and a **mock** LiveData preview built from memory-only sample rows (labelled "Mock LiveData preview"). Default builds keep the option disabled.
+
+## Not implemented
+Lookup, multi-value, URL, image, location and taxonomy parsing (string-only with a warning until observed); localized number/date parsing; interactive tables outside live mode; charts as a page component (foundation only); any automatic tenant upload.

@@ -6,6 +6,8 @@ import { LIVEDATA_WARNING, MAX_LIVE_SOURCES, PERMISSION_BLOCKER_NOTICE, SELECTOR
 import { validateSelector } from './livedata/selector';
 import { RUNTIME_SOURCE } from './livedata/runtime';
 import { LIST_PERMISSION_NOTICE } from './livedata/list/constants';
+import { neededFields } from './data/bindingCore';
+import { unapprovedLiveFields } from './export/renderData';
 import { isValidListManifestEntry, validateListLiveSource } from './livedata/list/provider';
 import { LIST_RUNTIME_SOURCE } from './livedata/list/runtime';
 import { parseSpItemUrl, validateLiveSourceShape } from './livedata/source';
@@ -102,7 +104,15 @@ function validateData(project: Project, opts: ValidateProjectOptions = {}): Issu
         for (const i of validateListLiveSource(src)) (i.severity === 'error' ? err : warn)(i.code, i.message);
         if (page.exportProfile !== 'interactive-safe') err('list-live-needs-interactive', 'Live list components need the Interactive Safe export profile.');
         if (!opts.listLivePermissionTest) err('list-live-permission-gate', `${LIST_PERMISSION_NOTICE} Export of live list components stays blocked until the controlled permission test (L2-PERM) passes.`);
-        if (c.binding.snapshot) warn('list-live-fallback', 'The embedded snapshot is shown, labelled as a fallback, when live data is unavailable. Anyone who can view the page receives it.');
+        const unapproved = unapprovedLiveFields(c, src);
+        if (unapproved.length > 0) err('list-live-field-not-approved', `"${label || c.type}": the column "${unapproved[0]}" is not selected for reading in the data source. Live components may only use selected columns.`);
+        const sensitive = neededFields(c).map((n) => src.schema.fields.find((f) => f.internalName === n)).filter((f) => f && (f.system || f.hidden || f.type === 'person' || f.type === 'multi-person' || SENSITIVE_FIELD_NAME.test(f.displayName) || SENSITIVE_FIELD_NAME.test(f.internalName)));
+        if (sensitive.length > 0) warn('list-live-sensitive-field', `"${label || c.type}" shows ${sensitive.map((f) => f?.displayName).join(', ')}: system, hidden, person or possibly sensitive columns. Check that every page viewer may see them.`);
+        if (c.binding.snapshot) {
+          const s = resolveData({ ...c, binding: { ...c.binding, mode: 'snapshot' } } as typeof c, page.dataSources.map((d) => ({ ...d, live: undefined })), { target: 'export', previews: {}, connected: [] });
+          if (s.state === 'snapshot-stale') err('data-snapshot-stale', `"${label || c.type}": the snapshot fallback is stale: ${s.message}`);
+          else warn('list-live-fallback', `The embedded snapshot (only the rows and columns this component shows) is used, labelled as a fallback, when live data is unavailable. Anyone who can view the page receives it.`);
+        }
       }
     }
     else if (!c.binding.snapshot) err('data-snapshot-missing', 'Snapshot mode needs a confirmed snapshot: open the component settings and embed one.');
@@ -194,33 +204,45 @@ export interface ValidateHtmlOptions {
   profile?: ExportProfile;
 }
 
-function validateManifestBody(body: string, add: (severity: Severity, code: string, message: string) => void): void {
+const SENSITIVE_FIELD_NAME = /e-?mail|phone|mobile|salary|wage|\bssn\b|social|passport|\biban\b|account|password|secret|token|birth|\bdob\b|address|gender|ethnic|medical|health|national|\btax|pesel|\bnip\b|confidential|private/i;
+
+function validateManifestBody(body: string, add: (severity: Severity, code: string, message: string) => void): { excel: number; list: number } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
   } catch {
     add('error', 'manifest-invalid', 'The LiveData manifest is not valid JSON.');
-    return;
+    return { excel: 0, list: 0 };
   }
   if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > MAX_LIVE_SOURCES) {
     add('error', 'manifest-invalid', 'The LiveData manifest must be a non-empty array of sources.');
-    return;
+    return { excel: 0, list: 0 };
   }
+  const counts = { excel: 0, list: 0 };
+  const seenList = new Set<string>();
   for (const e of parsed as unknown[]) {
     const o = e as Record<string, unknown> | null;
     const keys = o && typeof o === 'object' ? Object.keys(o).sort().join(',') : '';
     if (keys === 'kind,listId,spItemUrl,webUrl') {
       if (!isValidListManifestEntry(o)) {
         add('error', 'manifest-invalid', 'A List LiveData manifest entry must contain exactly kind "list", spItemUrl "list:<webUrl>/<listId>", webUrl and listId.');
-        return;
+        return counts;
       }
+      if (seenList.has(String(o.spItemUrl))) {
+        add('error', 'manifest-invalid', 'The LiveData manifest lists the same SharePoint list twice.');
+        return counts;
+      }
+      seenList.add(String(o.spItemUrl));
+      counts.list += 1;
       continue;
     }
     if (!o || typeof o !== 'object' || keys !== 'fileName,spItemUrl' || typeof o.spItemUrl !== 'string' || typeof o.fileName !== 'string' || !parseSpItemUrl(o.spItemUrl)) {
       add('error', 'manifest-invalid', 'Each LiveData manifest entry must contain exactly spItemUrl (observed shape) and fileName.');
-      return;
+      return counts;
     }
+    counts.excel += 1;
   }
+  return counts;
 }
 
 /** Validate final exported HTML against documented SharePoint HTML Page constraints. */
@@ -235,6 +257,8 @@ export function validateHtml(html: string, opts: ValidateHtmlOptions = {}): Issu
   let manifestCount = 0;
   let runtimeCount = 0;
   let listRuntimeCount = 0;
+  let manifestKinds = { excel: 0, list: 0 };
+  let manifestEntries: unknown[] = [];
   let otherCount = 0;
   for (const [, attrs = '', body = ''] of scripts) {
     if (/\bsrc\s*=/i.test(attrs)) add('error', 'external-script', 'External scripts are not supported by SharePoint HTML Pages.');
@@ -242,7 +266,13 @@ export function validateHtml(html: string, opts: ValidateHtmlOptions = {}): Issu
     if (isManifest) {
       // JSON data, not executable. The item URL legitimately contains "/_api/"; everything else stays forbidden.
       manifestCount += 1;
-      validateManifestBody(body, add);
+      manifestKinds = validateManifestBody(body, add);
+      try {
+        const v: unknown = JSON.parse(body);
+        manifestEntries = Array.isArray(v) ? v : [];
+      } catch {
+        manifestEntries = [];
+      }
     }
     for (const [re, name] of FORBIDDEN_SCRIPT_APIS) {
       if (isManifest && name === REST_ONLY) continue;
@@ -259,6 +289,37 @@ export function validateHtml(html: string, opts: ValidateHtmlOptions = {}): Issu
     if (runtimeCount > 1 || listRuntimeCount > 1 || manifestCount > 1) add('error', 'duplicate-livedata-script', 'The page contains more than one runtime or manifest.');
     if (runtimeCount + listRuntimeCount > 0 && manifestCount === 0) add('error', 'runtime-without-manifest', 'The LiveData runtime has no valid source manifest.');
     if (manifestCount === 1 && runtimeCount + listRuntimeCount === 0) add('error', 'manifest-without-runtime', 'The LiveData manifest has no runtime.');
+    // audit L5: each kind of manifest entry needs its own runtime, and no runtime without entries of its kind
+    if (manifestKinds.list > 0 && listRuntimeCount === 0) add('error', 'list-manifest-without-runtime', 'The manifest lists a SharePoint list but the page has no List LiveData runtime.');
+    if (manifestKinds.excel > 0 && runtimeCount === 0) add('error', 'excel-manifest-without-runtime', 'The manifest lists a workbook but the page has no Excel LiveData runtime.');
+    if (listRuntimeCount > 0 && manifestKinds.list === 0 && manifestCount === 1) add('error', 'list-runtime-without-entry', 'The List LiveData runtime has no list entry in the manifest.');
+    if (runtimeCount > 0 && manifestKinds.excel === 0 && manifestCount === 1) add('error', 'excel-runtime-without-entry', 'The Excel LiveData runtime has no workbook entry in the manifest.');
+    // audit M1: each live list placeholder must point at a list entry and carry exactly the fields its component needs
+    for (const m of html.matchAll(/data-sphs-cfg="([^"]*)"/g)) {
+      type Cfg = { src?: unknown; comp?: unknown; fields?: unknown };
+      let cfg = null as Cfg | null;
+      try {
+        cfg = JSON.parse((m[1] ?? '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')) as Cfg;
+      } catch {
+        cfg = null;
+      }
+      const entry = cfg && typeof cfg.src === 'number' ? (manifestEntries[cfg.src] as { kind?: unknown } | undefined) : undefined;
+      const comp = cfg?.comp as Parameters<typeof neededFields>[0] | undefined;
+      const names = Array.isArray(cfg?.fields) ? (cfg?.fields as { internalName?: unknown }[]).map((f) => f?.internalName) : null;
+      let ok = !!entry && entry.kind === 'list' && !!comp && typeof comp === 'object' && !!names;
+      if (ok) {
+        try {
+          const need = [...neededFields(comp as Parameters<typeof neededFields>[0])].sort();
+          ok = JSON.stringify([...(names as unknown[])].sort()) === JSON.stringify(need);
+        } catch {
+          ok = false;
+        }
+      }
+      if (!ok) {
+        add('error', 'list-live-config-invalid', 'A live list component configuration does not match the manifest or its own fields.');
+        break;
+      }
+    }
   } else if (scripts.length > 0) {
     if (opts.profile === 'static-safe') add('error', 'script-in-static', 'Static Safe exports must not contain any script.');
     else add('warning', 'inline-script', 'Page contains inline script; review manually (Studio itself exports none).');
