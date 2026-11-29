@@ -81,3 +81,10 @@
 - 27 unit tests, 4 e2e tests (including an axe-core run over every component state).
 ### Changed
 - Studio's preview iframe renders with preview rows (editor target); exports and validation render without them. The exporter now imports pure data modules (`binding`, `viewModel`, `transform`, `types`); the boundary test pins that.
+
+
+## Unreleased: M4/M5 controlled real-browser validation (2026-11-29)
+### Docs only (no code change)
+- M5-RB-10 PASS: GET-only SharePoint boundary observed by the user in Edge DevTools (four path categories, no write verb, `contextinfo`, `$batch`, permission, sharing or role-assignment endpoint).
+- U1 resolved, U2 observed as finding B1 (service worker suspended about 30 s after connecting; next job times out), U3 partly verified; new LOW finding B2 (status text shows 2 hours with `--session-hours 8`).
+- 2026-11-27 component observations recorded as user-reported only.
