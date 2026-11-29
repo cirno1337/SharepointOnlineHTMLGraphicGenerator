@@ -65,3 +65,21 @@ Prerequisite: the extension code changed (manifest byte-identical), so the unpac
 8. Negative check (optional): paste the reconnect code a second time in the popup; expect "This reconnect code is not valid (already used or replaced)...".
 9. **Disconnect**; the companion exits.
 Record only the outcomes above and the timings (no host, site, list or values).
+
+### M4.1-RB-01 result (2026-11-29, executed with approval): PASS
+Edge on Windows, reloaded unpacked build of `2a93679` (manifest byte-identical), Studio dev server, fresh companion with `--pairing-minutes 10 --session-hours 8`, the approved test list tab. Reads: list names once, schema four times. No sample rows, no write. Studio was driven by Claude from its own browser pane; the user only clicked the extension and pasted codes. Times are approximate (Studio status poll every 3 s).
+
+| Step | Result | Observation |
+|---|---|---|
+| 01A immediate control | PASS | Load lists right after Connect: about 1.6 s. |
+| 01B worker suspension | PASS | Studio went CONNECTED to PAUSED about 30 s after the last operation, every cycle (4 of 4), consistent with Edge's documented 30 s idle termination; the old 45 s stale window is gone. The `edge://extensions` worker state was not reported this time. |
+| 01C fast failure | FAST_FAIL_PASS | Load schema while PAUSED failed in 0.05 to 0.12 s with "Edge paused the SharePoint connection. Click the extension on the SharePoint tab to reconnect." No timeout. |
+| 01D reconnect | PASS | Create reconnect code, extension icon on the same tab, paste, Connect current tab: back to CONNECTED within one status poll; no companion restart, no new pairing. |
+| 01E post-reconnect | PASS | Load schema about 0.5 s; same counts as before (89 / 12 / 77); no stale-epoch, replay or counter error. |
+| 01F 2 minutes | PASS | PAUSED, fast failure 0.05 s, reconnect, Load schema 0.5 s. |
+| 01G 5 minutes | PASS | PAUSED, fast failure 0.12 s, reconnect, Load schema 0.5 s (fourth worker epoch). |
+| 01H B2 | PASS | Status text: "idle timeout 30 minutes, 8 hours maximum". |
+| 01I Disconnect | PASS | Studio DISCONNECTED; companion printed "Session ended (disconnected). Companion stopped." and exited 0; its port closed, so no code can be used any more. |
+
+Epochs: four workers in one companion session (pairing plus three reconnects), each with a fresh code; no epoch or replay error appeared. Rejection of old-epoch traffic was not attempted in Edge (it would need a second connect from a live worker); it is covered by the automated tests only.
+UX issue (not a functional failure), **UX1 LOW**: each reconnect needs the user to copy a code from Studio, click the extension and paste it (here the codes were relayed through chat, and one reconnect happened about 9 minutes into the 10 minute code lifetime). Removing the step needs automatic resume, which needs new permissions (see `docs/architecture/browser-bridge-lifecycle.md`).

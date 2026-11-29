@@ -61,3 +61,6 @@ Design C needs no `activeTab` grant to survive a worker restart: every reconnect
 
 ## B2: negotiated timing
 The companion's status carries `idleMs` and `maxMs`; Studio shows "idle timeout 30 minutes, 8 hours maximum" from them, and the generic error texts no longer state fixed lengths. The "Pairing code (valid 2 minutes)" labels became "Pairing code". The countdown already comes from `pairingExpiresAt`. Invalid `--session-hours` and `--pairing-minutes` values are still refused by the companion CLI (unchanged `limit()`).
+
+## Controlled Edge validation (2026-11-29)
+M4.1-RB-01 passed in Edge: PAUSED about 30 s after the last operation (matching the documented idle termination), fast failure in at most about 0.1 s, reconnect without a companion restart across three worker restarts (about 30 s, 2 min and 5 min idle), and schema reads after each reconnect. Details: `docs/testing/browser-bridge-test.md`. B1 is RESOLVED_IN_CONTROLLED_EDGE_TEST with the explicit reconnect design; the remaining friction is UX1 (manual reconnect), which only an approved automatic-resume design could remove.

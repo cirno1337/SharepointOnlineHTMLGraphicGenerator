@@ -97,4 +97,6 @@ Independent adversarial review of the implementation (a separate reviewer, read-
 | R3 | LOW (accepted) | The reconnect code is shown in Studio and can be copied to the clipboard; a same-user local process could read it. | It is single use, bound to the pinned extension origin, expires with the pairing window and is refused while the extension is live. A same-user process is out of scope (M2). |
 | U3 | PARTLY VERIFIED | `activeTab` across a worker restart. | Not needed by design C: every reconnect is a click on the action (a fresh grant) and the tab URL is re-validated before any request. |
 
-Readiness: `READY_FOR_M4_1_CONTROLLED_RETEST` (M4.1-RB-01 in `docs/testing/browser-bridge-test.md`; the extension must be reloaded because its code changed, the manifest did not).
+Readiness before the retest: `READY_FOR_M4_1_CONTROLLED_RETEST`.
+
+**Controlled Edge retest M4.1-RB-01 (2026-11-29): PASS** (all 14 success criteria; old-epoch rejection verified by automated tests only). B1 `RESOLVED_IN_CONTROLLED_EDGE_TEST`, B2 `RESOLVED`. New: UX1 LOW (manual reconnect is cumbersome; not a security or functional defect). Manifest unchanged throughout. M4.1: `CONTROLLED_VALIDATION_COMPLETE`.

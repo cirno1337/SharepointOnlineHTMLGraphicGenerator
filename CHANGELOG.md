@@ -98,3 +98,6 @@
 - Independent review findings M1, M2, L3 to L9 fixed (see the audit). Manifest unchanged.
 ### Tests
 - `tests/bridge-lifecycle.test.ts` (17), 2 e2e tests (PAUSED, fast failure, reconnect, axe, 8 h timing).
+
+### M4.1 addendum: controlled Edge retest (2026-11-29)
+- Docs only: M4.1-RB-01 PASS in real Edge (PAUSED detection, fast failure, three reconnects across 30 s, 2 min and 5 min idle, B2 display, Disconnect). B1 resolved in the controlled test, B2 resolved; UX1 (manual reconnect) recorded as LOW.
