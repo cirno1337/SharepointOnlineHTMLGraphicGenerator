@@ -1,4 +1,4 @@
-import type { DataChartComponent } from './binding';
+import type { ChartPalette, DataChartComponent } from './binding';
 import { isBlank } from './transform';
 import type { StudioDataSetSchema, StudioField, StudioRecord, StudioValue } from './types';
 import { formatCount, formatValue, type Resolved } from './viewModel';
@@ -37,6 +37,7 @@ export function dateBucket(v: StudioValue | undefined, bucket: ChartBucket): str
 export interface ChartSpec {
   type: ChartType;
   title: string;
+  description?: string;
   groupBy: string;
   agg: ChartAgg;
   /** Required for sum, average, min, max: a numeric field. */
@@ -45,6 +46,9 @@ export interface ChartSpec {
   bucket?: ChartBucket;
   /** Bar and doughnut: largest first (default) or in group order. Line charts always follow group order. */
   order?: 'value' | 'label';
+  /** Maximum groups drawn (2..12, default 12). */
+  maxCategories?: number;
+  palette?: ChartPalette;
 }
 
 export interface ChartPoint {
@@ -54,7 +58,7 @@ export interface ChartPoint {
 }
 
 export type ChartViewModel =
-  | { ok: true; title: string; type: ChartType; points: ChartPoint[]; total: number; blankGroups: number; otherGroups: number; summary: string; valueLabel: string; groupLabel: string }
+  | { ok: true; title: string; description?: string; palette?: ChartPalette; type: ChartType; points: ChartPoint[]; total: number; blankGroups: number; otherGroups: number; summary: string; valueLabel: string; groupLabel: string }
   | { ok: false; title: string; message: string };
 
 const NUMERIC = new Set(['number', 'currency', 'counter']);
@@ -100,14 +104,15 @@ export function chartViewModel(records: StudioRecord[], schema: StudioDataSetSch
   const ord = (l: string) => (l === '(blank)' ? '\uffff' : (order.get(l) ?? l));
   const cmp = (a: string | number, b: string | number) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
   pts = spec.type === 'line' || spec.order === 'label' ? pts.sort((a, b) => cmp(ord(a.label), ord(b.label))) : pts.sort((a, b) => b.value - a.value || (a.label < b.label ? -1 : 1));
+  const maxCats = Math.min(MAX_CATEGORIES, Math.max(2, Math.floor(spec.maxCategories ?? MAX_CATEGORIES)));
   let other = 0;
-  if (pts.length > MAX_CATEGORIES && (spec.agg === 'count' || spec.agg === 'sum')) {
-    const rest = pts.slice(MAX_CATEGORIES - 1);
+  if (pts.length > maxCats && (spec.agg === 'count' || spec.agg === 'sum')) {
+    const rest = pts.slice(maxCats - 1);
     other = rest.length;
-    pts = [...pts.slice(0, MAX_CATEGORIES - 1), { label: 'Other', value: rest.reduce((a, b) => a + b.value, 0) }];
-  } else if (pts.length > MAX_CATEGORIES) {
-    other = pts.length - MAX_CATEGORIES;
-    pts = pts.slice(0, MAX_CATEGORIES);
+    pts = [...pts.slice(0, maxCats - 1), { label: 'Other', value: rest.reduce((a, b) => a + b.value, 0) }];
+  } else if (pts.length > maxCats) {
+    other = pts.length - maxCats;
+    pts = pts.slice(0, maxCats);
   }
   if (spec.type === 'doughnut' && pts.some((p) => p.value < 0)) return { ok: false, title: spec.title, message: 'A doughnut chart cannot show negative values.' };
   const text = (v: number) => (spec.agg === 'count' ? formatCount(v, lang) : formatValue(vf, Math.round(v * 100) / 100, lang));
@@ -118,7 +123,20 @@ export function chartViewModel(records: StudioRecord[], schema: StudioDataSetSch
     points.length === 0
       ? 'No data to chart.'
       : `${valueLabel} by ${g.displayName}: ${points.length} group${points.length === 1 ? '' : 's'}${top && spec.type !== 'line' ? `; highest ${top.label} (${top.text})` : ''}${other ? `; ${other} more group${other === 1 ? '' : 's'} ${spec.agg === 'count' || spec.agg === 'sum' ? 'combined as Other' : 'not shown'}` : ''}${blank ? `; ${blank} row${blank === 1 ? '' : 's'} without a ${g.displayName}` : ''}.`;
-  return { ok: true, title: spec.title, type: spec.type, points, total: records.length, blankGroups: blank, otherGroups: other, summary, valueLabel, groupLabel: g.displayName };
+  return {
+    ok: true,
+    title: spec.title,
+    ...(spec.description ? { description: spec.description } : {}),
+    ...(spec.palette ? { palette: spec.palette } : {}),
+    type: spec.type,
+    points,
+    total: records.length,
+    blankGroups: blank,
+    otherGroups: other,
+    summary,
+    valueLabel,
+    groupLabel: g.displayName,
+  };
 }
 
 /**
@@ -129,7 +147,23 @@ export function chartComponentViewModel(c: DataChartComponent, r: Resolved, lang
   const title = c.caption || 'Chart';
   if (!r.schema || (r.state !== 'ready' && r.state !== 'empty')) return { vm: { ok: false, title, message: r.message || 'This chart could not be drawn.' }, note: '' };
   if (r.records.length === 0) return { vm: { ok: false, title, message: c.emptyText }, note: '' };
-  const vm = chartViewModel(r.records, r.schema, { type: c.chart.kind, title, groupBy: c.chart.groupBy, agg: c.chart.agg, ...(c.chart.valueField ? { valueField: c.chart.valueField } : {}), ...(c.chart.bucket ? { bucket: c.chart.bucket } : {}), ...(c.chart.order ? { order: c.chart.order } : {}) }, lang);
+  const vm = chartViewModel(
+    r.records,
+    r.schema,
+    {
+      type: c.chart.kind,
+      title,
+      ...(c.description ? { description: c.description } : {}),
+      groupBy: c.chart.groupBy,
+      agg: c.chart.agg,
+      ...(c.chart.valueField ? { valueField: c.chart.valueField } : {}),
+      ...(c.chart.bucket ? { bucket: c.chart.bucket } : {}),
+      ...(c.chart.order ? { order: c.chart.order } : {}),
+      ...(c.chart.maxCategories !== undefined ? { maxCategories: c.chart.maxCategories } : {}),
+      ...(c.chart.palette ? { palette: c.chart.palette } : {}),
+    },
+    lang,
+  );
   const n = r.records.length;
   const rows = `${n} row${n === 1 ? '' : 's'}`;
   const note =

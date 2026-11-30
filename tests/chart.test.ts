@@ -52,4 +52,24 @@ describe('chart foundation (static SVG, no script, no CDN)', () => {
     }
     expect(renderChart(chartViewModel([], schema, { type: 'bar', title: 'Empty', groupBy: 'Status', agg: 'count' }), 'e')).toContain('No data to chart.');
   });
+
+  it('supports custom maxCategories, palette, and accessible description (TP-003)', () => {
+    const many = Array.from({ length: 15 }, (_, i) => rec(i, `Cat${i}`, i + 1));
+    const vm = chartViewModel(many, schema, {
+      type: 'bar',
+      title: 'Top categories',
+      description: 'Distribution across top 5 groups.',
+      groupBy: 'Status',
+      agg: 'count',
+      maxCategories: 5,
+      palette: 'ocean',
+    });
+    expect(vm.ok).toBe(true);
+    if (!vm.ok) return;
+    expect(vm.points).toHaveLength(5);
+    expect(vm.points.at(-1)?.label).toBe('Other');
+    const html = renderChart(vm, 'c2');
+    expect(html).toContain('Distribution across top 5 groups.');
+    expect(html).toContain('#004578'); // ocean palette first color
+  });
 });
