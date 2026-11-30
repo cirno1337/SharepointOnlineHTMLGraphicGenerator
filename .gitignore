@@ -9,3 +9,5 @@ tenant-test-output/
 dist-live
 
 browser-bridge-extension/dist/
+
+dist-listonly

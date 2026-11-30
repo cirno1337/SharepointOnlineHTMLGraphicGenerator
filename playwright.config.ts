@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-// Two builds are served: the default build (LiveData feature OFF) and a build with the experimental
-// flag ON, written to a separate output directory so the two never overwrite each other.
+// Three builds are served: the default build (LiveData features OFF), a build with both experimental flags ON, and a
+// build with ONLY List LiveData ON (the T05-06 configuration), each in its own output directory.
 export default defineConfig({
   testDir: 'e2e',
   projects: [
@@ -11,6 +11,7 @@ export default defineConfig({
     { name: 'components', testMatch: /(^|[\\/])components\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'bridge', testMatch: /(^|[\\/])bridge\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'listlive', testMatch: /(^|[\\/])listlive\.spec\.ts$/, use: { baseURL: 'http://localhost:4174' } },
+    { name: 'listonly', testMatch: /(^|[\\/])listonly\.spec\.ts$/, use: { baseURL: 'http://localhost:4175' } },
   ],
   use: {
     // Optional: use a pre-installed Chromium (e.g. CI image) instead of Playwright's own download.
@@ -29,6 +30,13 @@ export default defineConfig({
       reuseExistingServer: true,
       timeout: 120_000,
       env: { VITE_EXPERIMENTAL_EXCEL_LIVE: 'true', VITE_EXPERIMENTAL_LIST_LIVE: 'true' },
+    },
+    {
+      command: 'npm run build -- --outDir dist-listonly --emptyOutDir && npm run preview -- --outDir dist-listonly --port 4175 --strictPort --bypass-lock',
+      url: 'http://localhost:4175',
+      reuseExistingServer: true,
+      timeout: 120_000,
+      env: { VITE_EXPERIMENTAL_EXCEL_LIVE: 'false', VITE_EXPERIMENTAL_LIST_LIVE: 'true' },
     },
   ],
 });

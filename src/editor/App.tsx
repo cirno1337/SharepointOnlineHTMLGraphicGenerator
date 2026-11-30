@@ -22,6 +22,7 @@ import { Preview } from './Preview';
 import { StartExperience } from './StartExperience';
 import { historyReducer, initHistory } from './state';
 import { TenantExportPanel } from './TenantExportPanel';
+import { ExportProfileControl } from './ExportProfileControl';
 import { WorkbookPanel, type Pick } from './WorkbookPanel';
 
 const LiveDataPanel = lazy(() => import('./LiveDataPanel').then((m) => ({ default: m.LiveDataPanel })));
@@ -336,6 +337,7 @@ export function App() {
               <LiveDataPanel project={project} dispatch={dispatch} scenario={scenario} onScenario={setScenario} />
             </Suspense>
           )}
+          {LIST_LIVE_ENABLED && !LIVE_ENABLED && <ExportProfileControl profile={project.page.exportProfile} onChange={(exportProfile) => dispatch({ type: 'page', patch: { exportProfile } })} />}
           <ExportReadinessPanel
             readiness={readiness}
             onExport={exportHtml}
