@@ -475,7 +475,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
         <legend>Add a SharePoint list</legend>
         <label className="field">
           Site or list URL
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://tenant.sharepoint.com/sites/Projects/Lists/Issues" autoComplete="off" spellCheck={false} />
+          <input id="ds-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://tenant.sharepoint.com/sites/Projects/Lists/Issues" autoComplete="off" spellCheck={false} />
         </label>
         {parsed && !parsed.ok && (
           <p className="error" role="alert">

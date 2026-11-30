@@ -188,4 +188,48 @@ test.describe('tenant test export', () => {
     expect(v).toEqual([]);
     await axeCtx.close();
   });
+
+  test('Start Experience & Technical Preview Demo: loads template, exports valid HTML, is axe-clean and responsive at 320px', async ({ page, browser }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto('/');
+    const start = page.getByTestId('start-experience');
+    await expect(start).toBeVisible();
+    await expect(start).toContainText('v0.5 Technical Preview');
+    await expect(start).toContainText('Experimental');
+
+    // Editor with Start Experience visible has zero horizontal overflow at 320px
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(overflow).toBe(false);
+
+    // Load Technical Preview Demo template
+    await page.getByRole('button', { name: 'Use “Technical Preview Demo”' }).click();
+    const frame = page.frameLocator('iframe[title="Exported page preview"]');
+    await expect(frame.locator('h1')).toHaveText('Contoso Digital Workplace — Q4 Delivery Hub');
+    await expect(frame.locator('figure.sphs-chart')).toHaveCount(2);
+    await expect(frame.locator('ol.sphs-timeline__list')).toHaveCount(1);
+
+    // Export HTML from demo and verify axe + 320px
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export HTML' }).click()]);
+    const html = readFileSync((await download.path()) as string, 'utf8');
+    const axeCtx = await browser.newContext({ bypassCSP: true });
+    const p2 = await axeCtx.newPage();
+    await p2.setViewportSize({ width: 320, height: 700 });
+    await p2.setContent(html);
+    expect(await p2.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
+    await p2.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+    const v = await p2.evaluate(async () => {
+      const w = window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: { id: string }[] }> } };
+      return (await w.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } })).violations.map((x) => x.id);
+    });
+    expect(v).toEqual([]);
+    await axeCtx.close();
+
+    // Start Experience panel itself is axe-clean
+    await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+    const startV = await page.evaluate(async () => {
+      const w = window as unknown as { axe: { run: (c: Element, o: object) => Promise<{ violations: { id: string }[] }> } };
+      return (await w.axe.run(document.querySelector('[data-testid="start-experience"]') as Element, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((x) => x.id);
+    });
+    expect(startV).toEqual([]);
+  });
 });

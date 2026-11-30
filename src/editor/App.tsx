@@ -9,6 +9,7 @@ import { compileManifest } from '../core/livedata/manifest';
 import { buildMockResults, mockFixtureWorkbook, mockInjectionScript, type MockScenario } from '../core/livedata/mock';
 import { emptyProject, findComponent, flattenComponents, LEGACY_CELL_NOTICE, parseProject, type Component, projectAtRest } from '../core/project';
 import { BASELINE_TEMPLATE_NAME, buildBaselineProject } from '../core/templates/baseline';
+import { buildTemplateProject, TEMPLATE_CATALOG, type TemplateId } from '../core/templates/catalog';
 import { validateHtml, validateProject } from '../core/validate';
 import { downloadText, safeFileName } from './download';
 import { LIST_LIVE_ENABLED, LIVE_ENABLED } from './flags';
@@ -19,6 +20,7 @@ import { LiveDataPanel } from './LiveDataPanel';
 import { Outline } from './Outline';
 import { CapabilitiesPanel, RefreshPanel } from './Panels';
 import { Preview } from './Preview';
+import { StartExperience } from './StartExperience';
 import { reducer } from './state';
 import { TenantExportPanel } from './TenantExportPanel';
 import { WorkbookPanel, type Pick } from './WorkbookPanel';
@@ -32,6 +34,7 @@ export function App() {
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const [scenario, setScenario] = useState<MockScenario>('ok');
+  const [showStart, setShowStart] = useState(true);
 
   // Memory-only preview rows for data-bound components. Never saved, never exported; cleared when a project is loaded.
   const [previews, setPreviews] = useState<Record<string, PreviewSample | 'expired'>>({});
@@ -119,6 +122,33 @@ export function App() {
     setMessage({ kind: 'ok', text: `Loaded template "${BASELINE_TEMPLATE_NAME}". Edit the same-site link target before a tenant test.` });
   }
 
+  function startBlankProject() {
+    const p = emptyProject();
+    dispatch({ type: 'load', project: p });
+    setPreviews({});
+    setWorkbook(null);
+    setSelectedId(p.page.components[0]?.id ?? null);
+    setMessage({ kind: 'ok', text: 'Started a new blank Static Safe project.' });
+  }
+
+  function loadTemplate(id: TemplateId) {
+    const p = buildTemplateProject(id);
+    const meta = TEMPLATE_CATALOG.find((t) => t.id === id);
+    dispatch({ type: 'load', project: p });
+    setPreviews({});
+    setSelectedId(p.page.components[0]?.id ?? null);
+    setMessage({
+      kind: 'ok',
+      text: `Loaded template "${meta?.name ?? p.name}". Review placeholder links and data sources before exporting.`,
+    });
+  }
+
+  function focusElement(id: string) {
+    const el = document.getElementById(id);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el?.focus();
+  }
+
   async function openProject(file: File | undefined) {
     if (!file) return;
     try {
@@ -164,6 +194,9 @@ export function App() {
           Open project
           <input type="file" accept="application/json,.json" data-testid="open-project" onChange={(e) => void openProject(e.target.files?.[0])} />
         </label>
+        <button type="button" onClick={() => setShowStart((v) => !v)} aria-expanded={showStart}>
+          {showStart ? 'Hide start' : 'Start / Templates'}
+        </button>
         <button type="button" onClick={loadBaseline}>
           Load “{BASELINE_TEMPLATE_NAME}” template
         </button>
@@ -177,7 +210,20 @@ export function App() {
       <div role="status" aria-live="polite" className={message ? `banner ${message.kind}` : 'sr-only'}>
         {message?.text}
       </div>
-      <main className="layout">
+      <main>
+        <div className="start-wrap">
+          <StartExperience
+            open={showStart}
+            onToggle={() => setShowStart(false)}
+            onBlankProject={startBlankProject}
+            onSelectTemplate={loadTemplate}
+            onConnectList={() => focusElement('ds-url')}
+            onImportWorkbook={() => focusElement('wb-import')}
+            liveEnabled={LIVE_ENABLED}
+            listLiveEnabled={LIST_LIVE_ENABLED}
+          />
+        </div>
+        <div className="layout">
         <div className="col">
           <Outline components={project.page.components} selectedId={selectedId} onSelect={setSelectedId} dispatch={dispatch} liveEnabled={LIVE_ENABLED} />
           <DataSourcesPanel
@@ -250,6 +296,7 @@ export function App() {
           <TenantExportPanel project={project} hasErrors={hasErrors} liveEnabled={LIVE_ENABLED} listLiveEnabled={LIST_LIVE_ENABLED} />
           <Inspector component={selected} workbook={workbook} pick={pick} liveSources={project.page.liveSources} dataSources={project.page.dataSources} previews={previews} onChange={update} listLiveEnabled={LIST_LIVE_ENABLED} onDataSourceChange={(ds) => dispatch({ type: 'page', patch: { dataSources: project.page.dataSources.map((d) => (d.id === ds.id ? ds : d)) } })} />
           <CapabilitiesPanel />
+        </div>
         </div>
       </main>
     </>

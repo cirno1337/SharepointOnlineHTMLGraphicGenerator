@@ -57,7 +57,7 @@ export function WorkbookPanel({ workbook, onLoaded, onPick, onRefresh, hasBindin
       <p className="muted">Parsed in your browser. The file is never uploaded. Only the values you bind are embedded in the export.</p>
       <label className="field">
         Import workbook (.xlsx)
-        <input type="file" accept=".xlsx" data-testid="import-workbook" onChange={(e) => void handle(e.target.files?.[0], 'import')} />
+        <input id="wb-import" type="file" accept=".xlsx" data-testid="import-workbook" onChange={(e) => void handle(e.target.files?.[0], 'import')} />
       </label>
       {hasBindings && (
         <label className="field">
