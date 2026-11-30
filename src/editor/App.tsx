@@ -242,7 +242,26 @@ export function App() {
         <div className="layout">
         <div className="col">
           <Outline components={project.page.components} selectedId={selectedId} onSelect={setSelectedId} dispatch={dispatch} liveEnabled={LIVE_ENABLED} />
-          <Inspector component={selected} workbook={workbook} pick={pick} liveSources={project.page.liveSources} dataSources={project.page.dataSources} previews={previews} onChange={update} listLiveEnabled={LIST_LIVE_ENABLED} onDataSourceChange={(ds) => dispatch({ type: 'page', patch: { dataSources: project.page.dataSources.map((d) => (d.id === ds.id ? ds : d)) } })} />
+          <Inspector
+            component={selected}
+            workbook={workbook}
+            pick={pick}
+            liveSources={project.page.liveSources}
+            dataSources={project.page.dataSources}
+            previews={previews}
+            onChange={update}
+            listLiveEnabled={LIST_LIVE_ENABLED}
+            liveEnabled={LIVE_ENABLED}
+            sections={project.page.components.filter((c): c is Extract<Component, { type: 'section' }> => c.type === 'section')}
+            parentSection={
+              selected && selected.type !== 'section'
+                ? (project.page.components.find((c): c is Extract<Component, { type: 'section' }> => c.type === 'section' && c.children.some((ch) => ch.id === selected.id)) ?? null)
+                : null
+            }
+            onSelect={setSelectedId}
+            dispatch={dispatch}
+            onDataSourceChange={(ds) => dispatch({ type: 'page', patch: { dataSources: project.page.dataSources.map((d) => (d.id === ds.id ? ds : d)) } })}
+          />
           <DataSourcesPanel
             dataSources={project.page.dataSources}
             dispatch={dispatch}

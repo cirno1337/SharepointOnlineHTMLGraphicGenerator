@@ -9,7 +9,10 @@ export type Action =
   | { type: 'update'; component: Component }
   | { type: 'remove'; id: string }
   | { type: 'duplicate'; id: string }
-  | { type: 'move'; id: string; dir: -1 | 1 };
+  | { type: 'move'; id: string; dir: -1 | 1 }
+  | { type: 'move-into-section'; id: string; sectionId: string }
+  | { type: 'move-out-of-section'; id: string }
+  | { type: 'unwrap-section'; id: string };
 
 export type HistoryAction = Action | { type: 'undo' } | { type: 'redo' };
 
@@ -105,6 +108,38 @@ export function reducer(state: Project, action: Action): Project {
           return moved ? { ...c, children: moved } : c;
         }),
       );
+    }
+    case 'move-into-section': {
+      const target = comps.find((c) => c.id === action.sectionId && c.type === 'section');
+      const item = comps.find((c) => c.id === action.id);
+      if (!item || item.type === 'section' || !target || target.type !== 'section' || target.children.length >= 50) return state;
+      const leaf: LeafComponent = item;
+      return withComps(
+        comps
+          .filter((c) => c.id !== action.id)
+          .map((c) => (c.id === action.sectionId && c.type === 'section' ? { ...c, children: [...c.children, leaf] } : c)),
+      );
+    }
+    case 'move-out-of-section': {
+      const parentIdx = comps.findIndex((c) => c.type === 'section' && c.children.some((ch) => ch.id === action.id));
+      if (parentIdx < 0) return state;
+      const parent = comps[parentIdx];
+      if (!parent || parent.type !== 'section') return state;
+      const child = parent.children.find((ch) => ch.id === action.id);
+      if (!child) return state;
+      const nextParent: Component = { ...parent, children: parent.children.filter((ch) => ch.id !== action.id) };
+      const next = [...comps];
+      next.splice(parentIdx, 1, nextParent, child);
+      return withComps(next);
+    }
+    case 'unwrap-section': {
+      const idx = comps.findIndex((c) => c.id === action.id && c.type === 'section');
+      if (idx < 0) return state;
+      const sec = comps[idx];
+      if (!sec || sec.type !== 'section') return state;
+      const next = [...comps];
+      next.splice(idx, 1, ...sec.children);
+      return withComps(next);
     }
   }
 }

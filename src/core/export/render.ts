@@ -104,6 +104,11 @@ const LAYOUT_CSS = `
 @media (max-width:44rem){.sphs-section--columns-2,.sphs-section--columns-3{grid-template-columns:minmax(0,1fr)}}
 `.trim();
 
+const EDITOR_SECTION_CSS = `
+.sphs-section-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;padding:1rem;border:2px dashed var(--line);border-radius:4px;background:#faf9f8;color:var(--muted)}
+.sphs-section-empty__btn{display:inline-block;padding:.25rem .65rem;border:1px solid var(--accent);border-radius:4px;color:var(--accent);font-size:.9rem;font-weight:600;background:#fff}
+`.trim();
+
 const TIMELINE_CSS = `
 .sphs-timeline{display:flex;flex-direction:column;gap:.75rem;min-width:0}
 .sphs-timeline__title{font-size:1.1rem;font-weight:600}
@@ -265,7 +270,10 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
         `sphs-section--border-${c.border}`,
       ].join(' ');
       const aria = c.title.trim() ? ` aria-label="${escapeHtml(c.title.trim())}"` : '';
-      const inner = c.children.map((ch) => renderComponent(ch, ctx, opts)).join('\n');
+      const inner =
+        c.children.length === 0 && opts.data?.target === 'editor'
+          ? '<div class="sphs-section-empty" data-sphs-editor-only="1"><strong>Empty section</strong><span class="sphs-section-empty__btn">Add component</span></div>'
+          : c.children.map((ch) => renderComponent(ch, ctx, opts)).join('\n');
       return `<section class="${escapeHtml(cls)}"${aria}>\n${inner}\n</section>`;
     }
   }
@@ -313,6 +321,7 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
     (interactive && (hasLive || hasListLive) ? `\n${LIVE_CSS}` : '') +
     (all.some(isDataComponent) ? `\n${DATA_CSS}` : '') +
     (hasSections ? `\n${LAYOUT_CSS}` : '') +
+    (hasSections && data?.target === 'editor' ? `\n${EDITOR_SECTION_CSS}` : '') +
     (hasTimelines ? `\n${TIMELINE_CSS}` : '');
   let manifestTag = manifest?.scriptTag ?? '';
   if (hasListLive) {

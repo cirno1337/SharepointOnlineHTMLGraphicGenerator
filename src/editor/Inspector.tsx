@@ -8,6 +8,7 @@ import {
   isSafeHref,
   LEGACY_CELL_NOTICE,
   linkKind,
+  newComponent,
   SECTION_ALIGNS,
   SECTION_BACKGROUNDS,
   SECTION_BORDERS,
@@ -18,13 +19,28 @@ import {
   type Binding,
   type Component,
   type Selection,
+  type SimpleComponentType,
 } from '../core/project';
 import { isDataComponent } from '../core/data/binding';
 import type { DataSource } from '../core/data/types';
 import type { PreviewSample } from '../core/data/viewModel';
 import { DataComponentEditor } from './DataComponentEditor';
 import { ExportModeControls } from './DataComponentWizard';
+import type { Action } from './state';
 import type { Pick } from './WorkbookPanel';
+
+type SectionComp = Extract<Component, { type: 'section' }>;
+
+const SECTION_CHILD_TYPES: { type: Exclude<SimpleComponentType, 'section'>; label: string }[] = [
+  { type: 'heading', label: 'Heading' },
+  { type: 'text', label: 'Text' },
+  { type: 'callout', label: 'Callout' },
+  { type: 'kpi', label: 'KPI' },
+  { type: 'table', label: 'Table' },
+  { type: 'link', label: 'Link' },
+  { type: 'timeline', label: 'Timeline' },
+  { type: 'stamp', label: 'Export info' },
+];
 
 interface Props {
   component: Component | null;
@@ -33,6 +49,11 @@ interface Props {
   liveSources: LiveSource[];
   /** EXPERIMENTAL List LiveData build flag. */
   listLiveEnabled?: boolean;
+  liveEnabled?: boolean;
+  sections?: SectionComp[];
+  parentSection?: SectionComp | null;
+  onSelect?: (id: string) => void;
+  dispatch?: (a: Action) => void;
   onDataSourceChange?: (ds: DataSource) => void;
   dataSources: DataSource[];
   previews: Record<string, PreviewSample | 'expired'>;
@@ -361,7 +382,26 @@ function componentSummaryLabel(c: Component): string {
   }
 }
 
-export function Inspector({ component, workbook, pick, liveSources, dataSources, previews, onChange, listLiveEnabled = false, onDataSourceChange }: Props) {
+export function Inspector({
+  component,
+  workbook,
+  pick,
+  liveSources,
+  dataSources,
+  previews,
+  onChange,
+  listLiveEnabled = false,
+  liveEnabled = false,
+  sections = [],
+  parentSection = null,
+  onSelect,
+  dispatch,
+  onDataSourceChange,
+}: Props) {
+  const [childTypeToAdd, setChildTypeToAdd] = useState<Exclude<SimpleComponentType, 'section'>>('kpi');
+  const [targetSectionId, setTargetSectionId] = useState('');
+  const [confirmDeleteSection, setConfirmDeleteSection] = useState(false);
+
   if (!component) {
     return (
       <section aria-labelledby="insp-h" className="panel" data-testid="inspector-panel">
@@ -371,11 +411,45 @@ export function Inspector({ component, workbook, pick, liveSources, dataSources,
     );
   }
   const c = component;
+  const resolvedTargetSectionId = sections.some((s) => s.id === targetSectionId) ? targetSectionId : (sections[0]?.id ?? '');
   return (
     <section aria-labelledby="insp-h" className="panel" data-testid="inspector-panel">
       <h2 id="insp-h">
         Inspector: {c.type} <span className="muted">({componentSummaryLabel(c)})</span>
       </h2>
+      {dispatch && c.type !== 'section' && parentSection && (
+        <div className="container-bar" data-testid="section-container-bar">
+          <span>
+            Inside section: <strong>{parentSection.title || parentSection.layout}</strong>
+          </span>
+          <button type="button" onClick={() => onSelect?.(parentSection.id)}>
+            Select section
+          </button>
+          <button type="button" onClick={() => dispatch({ type: 'move-out-of-section', id: c.id })}>
+            Move out of section
+          </button>
+        </div>
+      )}
+      {dispatch && c.type !== 'section' && !parentSection && sections.length > 0 && (
+        <div className="container-bar" data-testid="section-move-in-bar">
+          {sections.length > 1 && (
+            <select aria-label="Target section" value={resolvedTargetSectionId} onChange={(e) => setTargetSectionId(e.target.value)} style={{ flex: '1 1 9rem' }}>
+              {sections.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title || `Section (${s.layout})`}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            disabled={!resolvedTargetSectionId}
+            onClick={() => resolvedTargetSectionId && dispatch({ type: 'move-into-section', id: c.id, sectionId: resolvedTargetSectionId })}
+          >
+            Move into section
+          </button>
+        </div>
+      )}
       {isDataComponent(c) && (
         <>
           <DataComponentEditor component={c} dataSources={dataSources} onChange={onChange} />
@@ -617,7 +691,114 @@ export function Inspector({ component, workbook, pick, liveSources, dataSources,
               ))}
             </select>
           </label>
-          <p className="muted">While this section is selected, use the “Add …” buttons in Page outline or Data sources to place components inside it.</p>
+          {dispatch && (
+            <fieldset className="section-contents">
+              <legend>Section contents ({c.children.length})</legend>
+              <div className="row wrap">
+                <label className="field inline" style={{ flex: '1 1 9rem' }}>
+                  <span className="sr-only">Component type to add to section</span>
+                  <select
+                    aria-label="Component type to add"
+                    value={childTypeToAdd}
+                    onChange={(e) => setChildTypeToAdd(e.target.value as Exclude<SimpleComponentType, 'section'>)}
+                  >
+                    {(liveEnabled ? [...SECTION_CHILD_TYPES, { type: 'liveKpi' as const, label: 'Live KPI (experimental)' }] : SECTION_CHILD_TYPES).map((t) => (
+                      <option key={t.type} value={t.type}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const created = newComponent(childTypeToAdd);
+                    dispatch({ type: 'insert', component: created, sectionId: c.id });
+                    onSelect?.(created.id);
+                  }}
+                >
+                  Add component to section
+                </button>
+              </div>
+              {c.children.length === 0 ? (
+                <p className="muted">This section is empty. Add a component above or move an existing component into this section from Page outline.</p>
+              ) : (
+                <ul className="section-children-list" aria-label="Children in section">
+                  {c.children.map((ch, idx) => (
+                    <li key={ch.id}>
+                      <button type="button" className="link" onClick={() => onSelect?.(ch.id)}>
+                        {ch.type}: {componentSummaryLabel(ch)}
+                      </button>
+                      <span className="row">
+                        <button type="button" disabled={idx === 0} aria-label={`Move child up: ${componentSummaryLabel(ch)}`} onClick={() => dispatch({ type: 'move', id: ch.id, dir: -1 })}>
+                          ↑
+                        </button>
+                        <button type="button" disabled={idx === c.children.length - 1} aria-label={`Move child down: ${componentSummaryLabel(ch)}`} onClick={() => dispatch({ type: 'move', id: ch.id, dir: 1 })}>
+                          ↓
+                        </button>
+                        <button type="button" aria-label={`Move child out of section: ${componentSummaryLabel(ch)}`} onClick={() => dispatch({ type: 'move-out-of-section', id: ch.id })}>
+                          Out
+                        </button>
+                        <button type="button" aria-label={`Duplicate child: ${componentSummaryLabel(ch)}`} onClick={() => dispatch({ type: 'duplicate', id: ch.id })}>
+                          ⧉
+                        </button>
+                        <button type="button" aria-label={`Delete child: ${componentSummaryLabel(ch)}`} onClick={() => dispatch({ type: 'remove', id: ch.id })}>
+                          ✕
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="row wrap">
+                {c.children.length > 0 && (
+                  <button type="button" onClick={() => dispatch({ type: 'unwrap-section', id: c.id })}>
+                    Unwrap children to page
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (c.children.length === 0) {
+                      dispatch({ type: 'remove', id: c.id });
+                    } else {
+                      setConfirmDeleteSection((v) => !v);
+                    }
+                  }}
+                >
+                  Delete section
+                </button>
+              </div>
+              {confirmDeleteSection && c.children.length > 0 && (
+                <div role="alertdialog" aria-label="Confirm section delete" className="inline-confirm">
+                  <p>Delete this section and its {c.children.length} child component(s), or unwrap them to the page?</p>
+                  <div className="row wrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dispatch({ type: 'remove', id: c.id });
+                        setConfirmDeleteSection(false);
+                      }}
+                    >
+                      Delete section and children
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dispatch({ type: 'unwrap-section', id: c.id });
+                        setConfirmDeleteSection(false);
+                      }}
+                    >
+                      Unwrap children
+                    </button>
+                    <button type="button" onClick={() => setConfirmDeleteSection(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </fieldset>
+          )}
         </>
       )}
     </section>

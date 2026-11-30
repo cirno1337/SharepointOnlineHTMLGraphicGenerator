@@ -311,4 +311,82 @@ test.describe('tenant test export', () => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });
+
+  test('UX-P0-02: Section container authoring lifecycle, canvas empty cue excluded from export, save/reopen, and 320px stacking', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Hide start guide' }).click();
+
+    // Create a Section -> editor preview shows Empty section affordance
+    await page.getByRole('button', { name: 'Add Section' }).click();
+    await expect(page.getByRole('heading', { name: /Inspector: section/ })).toBeVisible();
+    const frame = page.frameLocator('iframe[title="Exported page preview"]');
+    await expect(frame.locator('.sphs-section-empty')).toContainText('Empty section');
+    await expect(frame.locator('.sphs-section-empty')).toContainText('Add component');
+
+    // Configure 2 columns and verify export omits the editor-only Empty section affordance
+    await page.getByTestId('inspector-panel').getByLabel('Layout').selectOption('columns-2');
+    const [emptySecDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Export HTML' }).click(),
+    ]);
+    const emptySecPath = await emptySecDownload.path();
+    expect(emptySecPath).toBeTruthy();
+    if (emptySecPath) {
+      const html = readFileSync(emptySecPath, 'utf8');
+      expect(html).not.toContain('Empty section');
+      expect(html).not.toContain('sphs-section-empty');
+    }
+
+    // Add child KPI via Section Inspector "Add component to section"
+    await page.getByTestId('inspector-panel').getByLabel('Component type to add').selectOption('kpi');
+    await page.getByRole('button', { name: 'Add component to section' }).click();
+    await expect(page.getByRole('heading', { name: /Inspector: kpi/ })).toBeVisible();
+    await expect(page.getByTestId('section-container-bar')).toContainText('Inside section');
+    await expect(frame.locator('.sphs-section-empty')).toHaveCount(0);
+
+    // Add second child (Callout) inside section via Outline and verify child hierarchy
+    await page.getByRole('button', { name: 'Add Callout' }).click();
+    const nestedList = page.getByRole('list', { name: /Children of Section/ });
+    await expect(nestedList.getByRole('button', { name: /^KPI:/ })).toBeVisible();
+    await expect(nestedList.getByRole('button', { name: /^info:/ })).toBeVisible();
+
+    // Move Callout up inside section, move out to page root, then move back into section
+    await page.getByRole('button', { name: /^Move up: info:/ }).click();
+    await page.getByRole('button', { name: /^Move out of section: info:/ }).click();
+    await expect(nestedList.getByRole('button', { name: /^info:/ })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Move into section: info:/ }).click();
+    await expect(nestedList.getByRole('button', { name: /^info:/ })).toBeVisible();
+
+    // Duplicate section deep-copies children
+    await page.getByRole('button', { name: /^Duplicate: Section \(columns-2\)/ }).click();
+    await expect(page.getByRole('button', { name: /^Section \(columns-2\)/ })).toHaveCount(2);
+
+    // Save project -> reload -> reopen preserves section hierarchy
+    const [saveDl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Save project' }).click(),
+    ]);
+    const savedPath = await saveDl.path();
+    expect(savedPath).toBeTruthy();
+    await page.reload();
+    await page.getByRole('button', { name: 'Hide start guide' }).click();
+    await page.locator('input[type="file"]').first().setInputFiles(savedPath!);
+    await expect(page.getByRole('button', { name: /^Section \(columns-2\)/ })).toHaveCount(2);
+
+    // Delete populated section via deliberate confirmation dialog, then undo/redo
+    await page.getByRole('button', { name: /^Delete: Section \(columns-2\)/ }).first().click();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    await page.getByRole('button', { name: 'Delete section and children' }).click();
+    await expect(page.getByRole('button', { name: /^Section \(columns-2\)/ })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByRole('button', { name: /^Section \(columns-2\)/ })).toHaveCount(2);
+    await page.getByRole('button', { name: 'Redo' }).click();
+    await expect(page.getByRole('button', { name: /^Section \(columns-2\)/ })).toHaveCount(1);
+
+    // 320px responsive check with multi-column populated Section
+    await page.setViewportSize({ width: 320, height: 640 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
 });
