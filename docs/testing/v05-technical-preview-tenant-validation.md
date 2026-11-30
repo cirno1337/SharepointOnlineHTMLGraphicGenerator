@@ -159,3 +159,21 @@
 - **Restoration:** Clean up test page after `T05-01`/`T05-06`.
 - **STOP conditions:** Exported page breaks SharePoint site navigation/header scrolling or clips content unreadable inside narrow web-part containers.
 - **Evidence classification:** `TENANT_OBSERVED_ONCE`.
+
+---
+
+## Results (Claude Code review, 2026-11-30)
+
+Environment: TEST_SITE_A (isolated test site), AUTHOR profile re-confirmed before every tenant step by a same-origin identity check that returns only a YES/NO match. Pages were uploaded through the site's own REST (`Files/add`, `overwrite=false`) from the AUTHOR session; no list, permission, sharing, site or tenant setting was changed.
+
+| Test | Result | Observed (sanitized) | Classification |
+|---|---|---|---|
+| T05-01 Static Safe demo | **PASS** (one cosmetic finding fixed) | Technical Preview Demo exported with the default build (both experimental flags off). Pre-upload: Static Safe, 0 scripts, 39 synthetic snapshot rows, CSP meta present, no manifest, no Bridge/companion/localhost strings, no tenant host, no `ds-demo` identifier, no editor-only markup, 0 external references. Uploaded as a new temporary page. In SharePoint chrome: hero (container, accent background and border), KPI row (columns-3), bar and doughnut SVG charts with their data tables (columns-2), callout, snapshot table, cards, Timeline and the export stamp render correctly. A second temporary page covered **grid** (5 KPIs wrapping 3 + 2) and **stack** (narrow, centred, accent background); both render. Finding: Timeline steps showed "1. 1. …" because two templates put the number in the title; fixed in `008ea27` (regression test over all templates). | TENANT_OBSERVED_ONCE |
+| T05-02 Readiness vs file | **PASS** | Ready to export: Static Safe, 0 scripts, 39 rows embedded, no source identifiers, 0 external / 1 same-site link, CSP `default-src 'none'; style-src 'unsafe-inline'; img-src data:`, estimate 21,376 B. Downloaded file: 21,430 B (the difference is the export timestamp and build stamp), 0 scripts, 1 CSP meta, 0 manifest, 1 link, 0 Bridge/localhost. SharePoint-stored file: **byte-identical** to the uploaded file (same length and SHA-256 prefix); SharePoint did not rewrite the HTML. The served page rendered without visible errors. | TENANT_OBSERVED_ONCE |
+| T05-03 Automatic regional settings | **PENDING** | Needs the rebuilt extension reloaded in the AUTHOR Edge profile and a fresh companion pairing (user action). | TENANT_TEST_REQUIRED |
+| T05-04 Regional LiveData | **PENDING** | Depends on T05-03. Local evidence: tests/livedata-regional.test.ts with the observed L2-TYPES shapes. | TENANT_TEST_REQUIRED |
+| T05-05 Authoring + rebind | **PENDING** (local part PASS) | Local manual smoke on the review branch: Outline at top-left with Inspector directly below; selecting a Section child opens its Inspector; edits reach the canvas; add Section shows the editor-only cue (absent from export); Add component to section; move out, undo, redo; duplicate Section with fresh ids; delete vs unwrap both work; no horizontal Studio overflow at 320, 768, 1024 and Fit. Rebind against a real list needs T05-03. | LOCALLY_TESTED |
+| T05-06 Flagged Live after rebind | **PENDING** | Depends on T05-03/T05-05. | TENANT_TEST_REQUIRED |
+| T05-07 Responsive SharePoint layout | **PARTIAL** | Wide desktop: no page-wide horizontal overflow, sections, charts, tables and cards fit the SharePoint content column. Narrower widths could not be produced from the automation (the browser window could not be resized); to be checked by hand. | TENANT_OBSERVED_ONCE (wide only) |
+
+Tenant artifacts: `sphs-v05-t0501-demo.html` (retained temporarily for the manual narrow-width check of T05-07; to be recycled after it), `sphs-v05-t0501-layouts.html` (recycled after evidence capture, 2026-11-30). Template pages that already existed in Site Pages before this review were not touched.
