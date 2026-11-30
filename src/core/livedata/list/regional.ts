@@ -309,8 +309,9 @@ export function describeRegionalProfile(p: RegionalProfile): { label: string; va
     { label: 'Regional settings', value: via },
     { label: 'Locale', value: p.localeId === undefined ? 'unknown' : `${LCID_TAGS[p.localeId] ?? 'unknown tag'} (LCID ${p.localeId})` },
     { label: 'Date format', value: p.dateOrder === 'unknown' ? 'unknown (not documented or observed; date-times stay text)' : `${p.dateOrder.toUpperCase()}${p.dateSeparator ? `, separator "${p.dateSeparator}"` : ''}` },
-    { label: 'Time', value: p.time24 === true ? '24-hour' : p.time24 === false ? '12-hour (not supported for LiveData parsing yet)' : 'unknown' },
+    { label: 'Time', value: p.time24 === true ? `24-hour${p.timeSeparator ? `, separator "${p.timeSeparator}"` : ''}` : p.time24 === false ? '12-hour (not supported for LiveData parsing yet)' : 'unknown' },
     { label: 'Number', value: sample },
+    { label: 'Separators', value: `decimal "${d ?? '?'}", thousands "${g ?? '?'}", grouping ${p.digitGrouping ?? 'unknown'}, negative sign "${p.negativeSign ?? '?'}"` },
     { label: 'Time zone', value: p.siteTimeZoneMetadata?.description ?? 'not available' },
     { label: 'LiveData timezone semantics', value: 'Not verified' },
   ];

@@ -358,3 +358,13 @@ describe('observed LiveData shapes with an auto-discovered profile: KPIs, filter
     expect(html).not.toContain('retrievedAt');
   });
 });
+
+describe('T05-03 follow-up: the editor shows every discovered regional fact', () => {
+  it('lists separators, grouping and negative sign, and keeps the LiveData time zone unverified', async () => {
+    const { describeRegionalProfile } = await import('../src/core/livedata/list/regional');
+    const facts = Object.fromEntries(describeRegionalProfile(GB).map((f) => [f.label, f.value]));
+    expect(facts.Time).toBe('24-hour, separator ":"');
+    expect(facts.Separators).toBe('decimal ".", thousands ",", grouping 3;0, negative sign "-"');
+    expect(facts['LiveData timezone semantics']).toBe('Not verified');
+  });
+});
