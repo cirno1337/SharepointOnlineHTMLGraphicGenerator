@@ -3,6 +3,7 @@ import type { ExportReadiness } from '../core/exportReadiness';
 interface Props {
   readiness: ExportReadiness;
   onExport?: () => void;
+  onConfigureDataMode?: (sourceId?: string) => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -11,7 +12,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1048576).toFixed(2)} MB`;
 }
 
-export function ExportReadinessPanel({ readiness: r, onExport }: Props) {
+export function ExportReadinessPanel({ readiness: r, onExport, onConfigureDataMode }: Props) {
   const statusClass =
     r.status === 'blocked' ? 'readiness-status readiness-status--blocked' : r.status === 'ready-with-warnings' ? 'readiness-status readiness-status--warn' : 'readiness-status readiness-status--ready';
 
@@ -102,16 +103,47 @@ export function ExportReadinessPanel({ readiness: r, onExport }: Props) {
         <div className="readiness-group">
           <h3>Errors &amp; warnings</h3>
           <ul>
-            {r.errors.map((i, n) => (
-              <li key={`e-${n}`} className="error">
-                <strong>Error:</strong> {i.message}
-              </li>
-            ))}
-            {r.warnings.map((i, n) => (
-              <li key={`w-${n}`} className="warning">
-                <strong>Warning:</strong> {i.message}
-              </li>
-            ))}
+            {r.groupedIssues
+              .filter((g) => g.severity === 'error')
+              .map((g) => (
+                <li key={g.key} className="error">
+                  <strong>Error:</strong> {g.headline}
+                  {g.actionHint && onConfigureDataMode && (
+                    <div className="row" style={{ marginTop: '0.25rem' }}>
+                      <button type="button" onClick={() => onConfigureDataMode(g.sourceId)}>
+                        Configure data mode
+                      </button>
+                    </div>
+                  )}
+                  {g.componentLabels.length > 1 && (
+                    <details>
+                      <summary>Affected components ({g.componentLabels.length})</summary>
+                      <ul>
+                        {g.componentLabels.map((lbl, idx) => (
+                          <li key={`${g.key}-${idx}`}>{lbl}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </li>
+              ))}
+            {r.groupedIssues
+              .filter((g) => g.severity === 'warning')
+              .map((g) => (
+                <li key={g.key} className="warning">
+                  <strong>Warning:</strong> {g.headline}
+                  {g.componentLabels.length > 1 && (
+                    <details>
+                      <summary>Affected components ({g.componentLabels.length})</summary>
+                      <ul>
+                        {g.componentLabels.map((lbl, idx) => (
+                          <li key={`${g.key}-${idx}`}>{lbl}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </li>
+              ))}
           </ul>
         </div>
       )}

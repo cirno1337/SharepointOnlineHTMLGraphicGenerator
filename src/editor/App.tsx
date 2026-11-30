@@ -42,6 +42,7 @@ export function App() {
   const [previews, setPreviews] = useState<Record<string, PreviewSample | 'expired'>>({});
   const [connectedIds, setConnectedIds] = useState<string[]>([]);
   const [previewRequest, setPreviewRequest] = useState<string | null>(null);
+  const [modeRequest, setModeRequest] = useState<{ sourceId?: string; tick: number } | null>(null);
   const onPreview = useCallback((sourceId: string, sample: PreviewSample | null) => {
     setPreviews((p) => {
       const next = { ...p };
@@ -281,6 +282,9 @@ export function App() {
             components={project.page.components}
             previewRequest={previewRequest}
             onPreviewRequestDone={onPreviewRequestDone}
+            listLiveEnabled={LIST_LIVE_ENABLED}
+            modeRequest={modeRequest}
+            onModeRequestDone={() => setModeRequest(null)}
           />
           <WorkbookPanel
             workbook={workbook}
@@ -332,7 +336,18 @@ export function App() {
               <LiveDataPanel project={project} dispatch={dispatch} scenario={scenario} onScenario={setScenario} />
             </Suspense>
           )}
-          <ExportReadinessPanel readiness={readiness} onExport={exportHtml} />
+          <ExportReadinessPanel
+            readiness={readiness}
+            onExport={exportHtml}
+            onConfigureDataMode={(sourceId) => {
+              setModeRequest({ ...(sourceId ? { sourceId } : {}), tick: Date.now() });
+              window.setTimeout(() => {
+                const el = document.getElementById('source-modes') ?? document.getElementById('ds-url');
+                el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                el?.focus();
+              }, 0);
+            }}
+          />
           <TenantExportPanel project={project} hasErrors={hasErrors} liveEnabled={LIVE_ENABLED} listLiveEnabled={LIST_LIVE_ENABLED} />
           <CapabilitiesPanel />
         </div>

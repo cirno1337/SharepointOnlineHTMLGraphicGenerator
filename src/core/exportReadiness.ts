@@ -18,6 +18,18 @@ export interface ReadinessSourceState {
   detail: string;
 }
 
+export interface GroupedIssue {
+  key: string;
+  severity: Issue['severity'];
+  code: string;
+  headline: string;
+  actionHint?: 'data-mode' | 'data-live' | 'rebind';
+  sourceId?: string;
+  componentIds: string[];
+  componentLabels: string[];
+  messages: string[];
+}
+
 export interface ExportReadiness {
   status: 'ready' | 'ready-with-warnings' | 'blocked';
   headline: string;
@@ -25,6 +37,7 @@ export interface ExportReadiness {
   warningCount: number;
   errors: Issue[];
   warnings: Issue[];
+  groupedIssues: GroupedIssue[];
   exportProfile: ExportProfile;
   profileLabel: string;
   dataModesLabel: string;
@@ -67,6 +80,129 @@ const A11Y_CODES = new Set([
   'data-duplicate-label',
   'live-label',
 ]);
+
+const DATA_MODE_ACTION_CODES = new Set([
+  'data-preview-not-exportable',
+  'data-snapshot-missing',
+  'data-live-disabled',
+  'list-live-needs-interactive',
+  'list-live-not-configured',
+  'list-live-unacknowledged',
+  'list-live-field-not-approved',
+  'table-interactive-needs-live',
+]);
+
+function componentDisplayLabel(c: ReturnType<typeof flattenComponents>[number]): string {
+  switch (c.type) {
+    case 'dataTable':
+    case 'dataCards':
+    case 'dataChart':
+      return `${c.type === 'dataTable' ? 'Table' : c.type === 'dataCards' ? 'Cards' : 'Chart'}: ${c.caption || c.id}`;
+    case 'dataKpi':
+      return `KPI: ${c.label || c.id}`;
+    case 'heading':
+      return `Heading: ${c.text || c.id}`;
+    case 'kpi':
+      return `KPI: ${c.label || c.id}`;
+    case 'liveKpi':
+      return `Live KPI: ${c.label || c.id}`;
+    case 'table':
+      return `Table: ${c.caption || c.id}`;
+    case 'timeline':
+      return `Timeline: ${c.caption || c.id}`;
+    case 'link':
+      return `Link: ${c.text || c.id}`;
+    case 'callout':
+      return `Callout (${c.tone})`;
+    case 'text':
+      return c.text.slice(0, 30) || 'Text';
+    case 'section':
+      return `Section: ${c.title || c.layout}`;
+    case 'stamp':
+      return 'Export info';
+  }
+}
+
+/**
+ * Groups repeated identical validation issues by (severity, code, dataSourceId) while preserving
+ * all distinct severities, underlying messages, and affected components.
+ */
+export function groupExportIssues(issues: readonly Issue[], project: Project): GroupedIssue[] {
+  const all = flattenComponents(project.page.components);
+  const byComp = new Map(all.map((c) => [c.id, c]));
+  const dsById = new Map(project.page.dataSources.map((d) => [d.id, d]));
+
+  interface Bucket {
+    severity: Issue['severity'];
+    code: string;
+    sourceId: string | undefined;
+    issues: Issue[];
+    componentIds: string[];
+    componentLabels: string[];
+    messages: string[];
+  }
+
+  const buckets = new Map<string, Bucket>();
+  for (const issue of issues) {
+    const comp = issue.componentId ? byComp.get(issue.componentId) : undefined;
+    const sourceId = comp && isDataComponent(comp) ? comp.binding.dataSourceId : undefined;
+    const key = issue.componentId ? `${issue.severity}::${issue.code}::${sourceId ?? ''}` : `${issue.severity}::${issue.code}::page::${buckets.size}`;
+    let b = buckets.get(key);
+    if (!b) {
+      b = { severity: issue.severity, code: issue.code, sourceId, issues: [], componentIds: [], componentLabels: [], messages: [] };
+      buckets.set(key, b);
+    }
+    b.issues.push(issue);
+    if (issue.componentId && !b.componentIds.includes(issue.componentId)) {
+      b.componentIds.push(issue.componentId);
+      b.componentLabels.push(comp ? componentDisplayLabel(comp) : issue.componentId);
+    }
+    b.messages.push(issue.message);
+  }
+
+  const out: GroupedIssue[] = [];
+  for (const [key, b] of buckets) {
+    const count = b.issues.length;
+    const sourceName = b.sourceId ? (dsById.get(b.sourceId)?.displayName ?? b.sourceId) : undefined;
+    let actionHint: GroupedIssue['actionHint'];
+    if (b.code === 'data-source-missing') actionHint = 'rebind';
+    else if (DATA_MODE_ACTION_CODES.has(b.code)) actionHint = b.code.startsWith('list-live') ? 'data-live' : 'data-mode';
+
+    let headline = b.issues[0]?.message ?? '';
+    if (count > 1) {
+      if (b.code === 'data-preview-not-exportable' && sourceName) {
+        headline = `${count} components use Preview-only data from “${sourceName}”. Choose Snapshot or Live SharePoint List before exporting.`;
+      } else if (b.code === 'data-snapshot-missing' && sourceName) {
+        headline = `${count} components using “${sourceName}” need a confirmed Snapshot embedded before exporting.`;
+      } else if (b.code === 'data-live-disabled' && sourceName) {
+        headline = `${count} components using “${sourceName}” are set to Experimental Live mode, which is disabled in this build.`;
+      } else if (b.code === 'list-live-needs-interactive' && sourceName) {
+        headline = `${count} Live components using “${sourceName}” require the Interactive Safe export profile.`;
+      } else if (b.code === 'list-live-at-rest' && sourceName) {
+        headline = `${count} Live components using “${sourceName}” read rows on view only (0 rows embedded at rest).`;
+      } else if (b.code === 'data-snapshot-embedded' && sourceName) {
+        headline = `${count} Snapshot components using “${sourceName}” embed confirmed rows at rest.`;
+      } else if (b.code === 'data-source-missing') {
+        headline = `${count} components reference a SharePoint data source that is missing from this project.`;
+      } else {
+        headline = `${count} components share ${b.severity} (${b.code})${sourceName ? ` on “${sourceName}”` : ''}: ${headline}`;
+      }
+    }
+
+    out.push({
+      key,
+      severity: b.severity,
+      code: b.code,
+      headline,
+      ...(actionHint ? { actionHint } : {}),
+      ...(b.sourceId ? { sourceId: b.sourceId } : {}),
+      componentIds: b.componentIds,
+      componentLabels: b.componentLabels,
+      messages: b.messages,
+    });
+  }
+  return out;
+}
 
 export interface ExportReadinessOptions {
   liveEnabled?: boolean;
@@ -209,6 +345,7 @@ export function computeExportReadiness(
     warningCount: warnings.length,
     errors,
     warnings,
+    groupedIssues: groupExportIssues(issues, project),
     exportProfile: profile,
     profileLabel: interactive ? 'Interactive Safe (experimental inline runtime)' : 'Static Safe (no scripts)',
     dataModesLabel,

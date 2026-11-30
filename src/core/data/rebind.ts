@@ -1,5 +1,7 @@
 import { flattenComponents, mapComponents, type Component, type Project } from '../project';
-import { isCalcValid, isChartValid, isDataComponent, neededFields, validFilterOps, type DataComponent } from './binding';
+import { isCalcValid, isChartValid, isDataComponent, neededFields, validFilterOps, type DataComponent, type Snapshot } from './binding';
+import { buildSnapshot, snapshotSummary } from './snapshot';
+import { resolveData, type PreviewSample } from './viewModel';
 import type { DataSource, StudioField } from './types';
 
 export interface RebindSourceRef {
@@ -337,4 +339,136 @@ export function applySourceRebind(
       dataSources: nextDataSources,
     },
   };
+}
+
+export interface BatchSnapshotItem {
+  componentId: string;
+  label: string;
+  snapshot: Snapshot;
+  rows: number;
+  fields: string[];
+  personFields: string[];
+  sensitiveFields: string[];
+  partial: boolean;
+}
+
+export interface BatchSnapshotPlan {
+  sourceId: string;
+  items: BatchSnapshotItem[];
+  skipped: { componentId: string; label: string; reason: string }[];
+  maxRowsPerComponent: number;
+  uniqueFields: string[];
+  personFields: string[];
+  sensitiveFields: string[];
+  partial: boolean;
+}
+
+/**
+ * Prepares per-component Snapshot payloads from a memory-only PreviewSample across all compatible
+ * components using `source`. Never approves unincluded/hidden/system fields or carries skipped components.
+ */
+export function prepareBatchSnapshotPlan(
+  components: readonly Component[],
+  source: DataSource,
+  sample: PreviewSample,
+): BatchSnapshotPlan {
+  const items: BatchSnapshotItem[] = [];
+  const skipped: { componentId: string; label: string; reason: string }[] = [];
+  const fieldSet = new Set<string>();
+  const personSet = new Set<string>();
+  const sensitiveSet = new Set<string>();
+  let maxRows = 0;
+  let partial = false;
+
+  for (const c of flattenComponents(components)) {
+    if (!isDataComponent(c) || c.binding.dataSourceId !== source.id) continue;
+    const label = componentLabel(c);
+    const probe: DataComponent = { ...c, binding: { ...c.binding, mode: 'design-preview' } };
+    const r = resolveData(probe, [source], { target: 'editor', previews: { [source.id]: sample }, connected: [source.id] });
+    if (r.state === 'missing-source' || r.state === 'missing-field' || r.state === 'invalid-calculation') {
+      skipped.push({ componentId: c.id, label, reason: r.message });
+      continue;
+    }
+    const unapproved = neededFields(c).filter((n) => source.fieldSettings[n]?.include !== true);
+    if (unapproved.length > 0) {
+      skipped.push({ componentId: c.id, label, reason: `Column “${unapproved[0]}” is not approved for inclusion.` });
+      continue;
+    }
+    const snap = buildSnapshot(c, source, sample);
+    const sum = snapshotSummary(snap, source);
+    items.push({
+      componentId: c.id,
+      label,
+      snapshot: snap,
+      rows: sum.rows,
+      fields: sum.fields.map((f) => f.displayName),
+      personFields: sum.personFields,
+      sensitiveFields: sum.sensitiveFields,
+      partial: sum.partial,
+    });
+    if (sum.rows > maxRows) maxRows = sum.rows;
+    if (sum.partial) partial = true;
+    for (const f of sum.fields) fieldSet.add(f.displayName);
+    for (const p of sum.personFields) personSet.add(p);
+    for (const s of sum.sensitiveFields) sensitiveSet.add(s);
+  }
+
+  return {
+    sourceId: source.id,
+    items,
+    skipped,
+    maxRowsPerComponent: maxRows,
+    uniqueFields: [...fieldSet],
+    personFields: [...personSet],
+    sensitiveFields: [...sensitiveSet],
+    partial,
+  };
+}
+
+/** Commits confirmed batch Snapshots after explicit user consent. */
+export function applyBatchSnapshotPlan(components: readonly Component[], plan: BatchSnapshotPlan): Component[] {
+  const byId = new Map(plan.items.map((item) => [item.componentId, item.snapshot]));
+  return mapComponents(components, (c) => {
+    if (!isDataComponent(c)) return c;
+    const snap = byId.get(c.id);
+    if (!snap) return c;
+    return { ...c, binding: { ...c.binding, mode: 'snapshot', snapshot: snap } };
+  });
+}
+
+/**
+ * Applies Experimental Live SharePoint List mode ONLY to compatible components using `source`.
+ * Never approves hidden/system/excluded columns and always removes any embedded snapshot rows (ZERO_DATA_AT_REST).
+ */
+export function applySourceLiveMode(
+  components: readonly Component[],
+  source: DataSource,
+): { nextComponents: Component[]; appliedCount: number; skipped: { componentId: string; label: string; reason: string }[] } {
+  const skipped: { componentId: string; label: string; reason: string }[] = [];
+  let appliedCount = 0;
+
+  const nextComponents = mapComponents(components, (c) => {
+    if (!isDataComponent(c) || c.binding.dataSourceId !== source.id) return c;
+    const label = componentLabel(c);
+    const unapproved = neededFields(c).filter((n) => {
+      const f = source.schema.fields.find((x) => x.internalName === n);
+      return !f || f.hidden || f.system || source.fieldSettings[n]?.include !== true;
+    });
+    if (unapproved.length > 0) {
+      skipped.push({ componentId: c.id, label, reason: `Column “${unapproved[0]}” is excluded, hidden, or system.` });
+      return c;
+    }
+    const probe: DataComponent = { ...c, binding: { ...c.binding, mode: 'design-preview' } };
+    const r = resolveData(probe, [source], { target: 'export', previews: {}, connected: [] });
+    if (r.state === 'missing-source' || r.state === 'missing-field' || r.state === 'invalid-calculation') {
+      skipped.push({ componentId: c.id, label, reason: r.message });
+      return c;
+    }
+    appliedCount += 1;
+    const binding = { ...c.binding, mode: 'live' as const };
+    delete (binding as { snapshot?: unknown }).snapshot;
+    return { ...c, binding };
+  });
+
+  return { nextComponents, appliedCount, skipped };
 }
