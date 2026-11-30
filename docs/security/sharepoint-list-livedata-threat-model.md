@@ -10,7 +10,7 @@ Assets: list contents (all fields, including hidden, system and person fields), 
 |---|---|---|---|
 | Full-list delivery into the viewer's runtime | TENANT_OBSERVED_ONCE: all 78 fields, all rows | Expected under the product assumption; audience warning for administrators; projection for component isolation; consumed results deleted; nothing logged | Inappropriate for pages whose audience may not read the whole list (administrator decision) |
 | Row data at rest (export or project) | Live mode needs no rows at rest | ZERO_DATA_AT_REST suite; no snapshot or fallback rows for live components; `projectAtRest` on save and load | None known |
-| Viewer without list access receives data | UNVERIFIED (L2-PERM pending) | Export blocked by the permission gate; `HOST_ACCESS_DENIED` state if the host denies | Unknown until L2-PERM |
+| Viewer without list access receives data | TENANT_OBSERVED_ONCE (L2-PERM 2026-11-30): page yes / list no gave no rows; list Read gave rows | Host delivery follows the viewer's list permission; Studio shows `NOT_DELIVERED` / `HOST_ACCESS_DENIED` / `NO_ROWS_DELIVERED`, never an empty list | One tenant, one run; reproduce before wider use |
 | Item-level permissions bypassed | UNVERIFIED | none in Studio | Unknown until L2-PERM extension |
 | Malicious field names (prototype keys, markup) | Headers are internal names | Strict internal-name regex, forbidden keys, duplicate refusal | None known |
 | Malicious values (HTML, script, formulas, bidi) | Cells are strings | textContent only; escaped attribute JSON; values never evaluated | Formula text shown verbatim (not executed) |

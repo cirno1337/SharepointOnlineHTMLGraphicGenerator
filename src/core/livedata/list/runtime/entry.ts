@@ -304,10 +304,12 @@ export function renderSection(section: HTMLElement, manifest: unknown[], results
     else {
       const p = projectListLiveData(found.raw, neededFields(cfg.comp), schema);
       if (!p.ok) {
-        failure = p.code === 'host-error' ? (/denied|forbidden|unauthori[sz]ed|401|403|access/i.test(p.hostErrorCode ?? '') ? 'HOST_ACCESS_DENIED' : 'HOST_ERROR') : p.code === 'unsupported-format' ? 'UNSUPPORTED_FORMAT' : p.code === 'payload-too-large' || p.code === 'too-many-rows' || p.code === 'too-many-headers' ? 'PAYLOAD_TOO_LARGE' : 'MALFORMED_DATA';
+        failure = p.code === 'host-error' ? (/denied|forbidden|unauthori[sz]ed|401|403|access/i.test(p.hostErrorCode ?? '') ? 'HOST_ACCESS_DENIED' : 'HOST_ERROR') : p.code === 'unsupported-format' ? 'UNSUPPORTED_FORMAT' : p.code === 'payload-too-large' || p.code === 'too-many-rows' || p.code === 'too-many-headers' ? 'PAYLOAD_TOO_LARGE' : p.code === 'missing-content' || p.code === 'no-headers' ? 'NOT_DELIVERED' : 'MALFORMED_DATA';
       } else {
         warnings = p.value.warnings;
         if (warnings.some((w) => w.code === 'field-missing')) failure = 'FIELD_MISSING';
+        // audit M6: zero delivered rows is ambiguous (an empty list or a viewer without access): never shown as "empty"
+        else if (p.value.deliveredRows === 0) failure = 'NO_ROWS_DELIVERED';
         else ctx = { target: 'export', previews: {}, connected: [], live: { [cfg.sourceId]: { records: p.value.records, deliveredRows: p.value.deliveredRows, loadedAt: now.toISOString() } } };
       }
     }

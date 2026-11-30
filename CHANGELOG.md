@@ -123,3 +123,7 @@
 - Live SharePoint List components embed and save no rows (snapshot and runtime fallback removed for live); `projectAtRest` on save/load.
 - Wording: live "List records are loaded by SharePoint when the page opens. Studio does not embed list rows in the HTML file.", snapshot "Data is embedded in this HTML file and will not automatically update.", audience warning, configuration values identified.
 - Release-blocking `tests/zero-data-at-rest.test.ts`; audit H1 reclassified.
+
+### 2026-11-30 addendum: L2-RB-01 and L2-PERM
+- Controlled tenant tests: Studio-generated List LiveData page PASS; permission isolation PASS once (page yes / list no gives no rows; list Read gives rows; restored).
+- New runtime states `NOT_DELIVERED` and `NO_ROWS_DELIVERED` so a denial or zero rows never reads as an empty list (audit M6 closed).

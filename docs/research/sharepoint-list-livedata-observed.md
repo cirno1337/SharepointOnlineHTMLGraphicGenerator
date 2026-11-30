@@ -97,3 +97,6 @@ Read-only schema check of SYNTHETIC_LIST_A (field type counts only, no names or 
 | Multi-choice, URL, image, location, taxonomy | UNOBSERVED | no | DISABLED_PENDING_EVIDENCE |
 
 Next (needs approval): one new probe page that prints, per type, the shape class of each cell (counts of patterns such as ISO date, digits, separators), never values.
+
+## 10. Viewer authorization and denial shape (L2-PERM, 2026-11-30)
+`TENANT_OBSERVED_ONCE`: with page access but no list access, the host still placed a result under the page's `spItemUrl` key with `format: "rows"`, without `error` or `errorCode`, and without parseable content (headers and rows absent or empty); no list value reached the page. After a direct Read on the list, the same user on the same page received all 23 rows. A Studio-generated page (L2-RB-01) received data exactly like the Copilot page. LiveData DateTime strings are not strict ISO with a zone (format unobserved).

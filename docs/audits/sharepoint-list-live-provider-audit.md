@@ -12,7 +12,7 @@ Scope: commits d0dedaf..HEAD on `feature/data-foundation` (parser, projection, c
 | M3 | MEDIUM | Date-only coercion of a date-time shifted the day through UTC. | Fixed: a date-time for a date-only column stays text with a warning until the format is observed. |
 | M4 | MEDIUM | Shared transforms parsed any string as a date; KPIs silently excluded unreadable numbers. | Fixed: only ISO strings are compared as instants; live KPIs state how many values were excluded. |
 | M5 | MEDIUM | Interactive table reformatted every cell on every keystroke; Intl objects created per cell. | Fixed: per-table cell cache, cached number formatters, 200 ms search debounce. |
-| M6 | MEDIUM | Denial could look like an empty live list. | Partly: KPI wording now says "delivered to you"; zero-row delivery added to the L2-PERM matrix. Open until L2-PERM. |
+| M6 | MEDIUM | Denial could look like an empty live list. | **Closed 2026-11-30 (L2-PERM):** a viewer without list access received a "rows" result with no readable content and no error (shape E); no data appeared. Studio now shows `NOT_DELIVERED` for that shape and `NO_ROWS_DELIVERED` for headers without rows, never an empty list or a 0 KPI. |
 | L1 | LOW | `cfg.fields` carried field ids and native schema. | Fixed: minimal field facts only. |
 | L2 | LOW | A failed resolve in the live branch was labelled LIVE. | Fixed: failure state. |
 | L3 | LOW | Row count overstated when the projection was capped. | Fixed. |
@@ -28,3 +28,6 @@ Remaining risk (cannot be fixed in Studio): the host delivers the whole list to 
 
 ## 2026-11-30 data-at-rest invariant
 Product clarification: the security boundary for list data is **data at rest**, plus viewer authorization. Live mode HTML must contain zero list rows; projects must not persist LiveData or Browser Bridge preview rows. Implemented: no snapshot in live configurations or saved projects, no data fallback in the live runtime, `projectAtRest` on save and load, Live and Snapshot at-rest labels, configuration values identified in validation and the filter editor. Release-blocking test suite: `tests/zero-data-at-rest.test.ts` (sentinels through preview, project state and serialization, mock preview, live configuration, live export, manifest, data attributes, runtime, validation report, tenant-test report, diagnostics, console, committed files). L2-PERM remains release-blocking: PAGE yes / LIST no must give no live rows.
+
+## 2026-11-30 L2-PERM
+Permission isolation PASS once in the test tenant (Case C no rows, Case B rows, restored). The remaining tenant risk is reproducibility and item-level permissions (not tested). Security audit state: no BLOCKER or HIGH open; M6 closed; LOW L6, L7, L8 accepted.

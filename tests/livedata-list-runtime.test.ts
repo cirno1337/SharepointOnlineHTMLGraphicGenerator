@@ -320,3 +320,27 @@ describe('audit M1: the validator checks each live list configuration', () => {
     expect(validateHtml(repointed, { profile: 'interactive-safe' }).some((i) => i.code === 'list-live-config-invalid')).toBe(true);
   });
 });
+
+describe('audit M6: denial never looks like an empty list', () => {
+  const st = async (res: unknown, comps: DataComponent[] = [table, kpi]) => {
+    const { doc } = await run(renderPage(project(comps), undefined, undefined, { listLive: true }), res);
+    return [...doc.querySelectorAll('[data-sphs-list-live]')].map((s) => [s.getAttribute('data-sphs-state'), s.querySelector('.sphs-list-live__body')?.textContent]);
+  };
+  it('a "rows" result without readable content (observed for a viewer without list access) is NOT_DELIVERED, not empty', async () => {
+    for (const res of [{ [KEY]: { spItemUrl: KEY, format: 'rows', content: null } }, { [KEY]: { spItemUrl: KEY, format: 'rows' } }, { [KEY]: withContent({ headers: [], rows: [] }) }]) {
+      const s = await st(res);
+      for (const [state, text] of s) {
+        expect(state).toBe('NOT_DELIVERED');
+        expect(text).toContain('You may not have access to the list');
+        expect(text).not.toMatch(/No rows to show|^0$/);
+      }
+    }
+  });
+  it('headers with zero rows is NO_ROWS_DELIVERED: the KPI does not claim 0 and the table does not claim the list is empty', async () => {
+    const s = await st({ [KEY]: withContent({ headers: ['ID', 'Title', 'SyntheticCol12'], rows: [] }) });
+    for (const [state, text] of s) {
+      expect(state).toBe('NO_ROWS_DELIVERED');
+      expect(text).toBe('SharePoint delivered no list rows. The list may be empty, or you may not have access to it.');
+    }
+  });
+});

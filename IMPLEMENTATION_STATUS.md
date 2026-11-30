@@ -94,3 +94,6 @@ Status `LIST_LIVEDATA_CONTRACT_OBSERVED` (one tenant, observed once). A Copilot-
 
 ## 2026-11-30 data-at-rest invariant
 Live mode embeds and saves zero list rows (no snapshot or fallback rows for live components, `projectAtRest` on save and load); Snapshot keeps its informed confirmation with "Data is embedded in this HTML file and will not automatically update."; configuration values are identified as such; audit H1 reclassified (data minimization, audience warning); release-blocking `tests/zero-data-at-rest.test.ts`. L2-PERM stays release-blocking.
+
+## 2026-11-30 L2-RB-01 and L2-PERM
+L2-RB-01 PASS (Studio-generated page, all components live, zero list values in the stored file). L2-PERM PASS (Case C: page yes / list no gave no LiveData rows; Case B: list Read gave rows; RESTORED). Audit M6 closed with `NOT_DELIVERED` and `NO_ROWS_DELIVERED` states. Readiness: LIST_PROVIDER_TENANT `TENANT_VALIDATED_ONCE`; SharePoint List LiveData `EXPERIMENTAL_WORKING_FEATURE` (still off by default; not production-ready). The export permission gate is still in the code pending the decision to lift it.

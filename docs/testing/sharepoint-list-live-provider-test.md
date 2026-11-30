@@ -38,3 +38,17 @@ A Studio Interactive Safe export (commit 64fb923 code) with three live KPIs, a l
 | Upload rewrite | stored 69,818 bytes vs 69,452 characters uploaded (SharePoint's usual additions) |
 
 Open from this run: L2-PERM (release-blocking), L2-TYPES (DateTime format), L2-FRESHNESS.
+
+## L2-PERM result (2026-11-30, executed with approval, restoration included): PASS
+Page `sphs-lab-l2-rb01.html`, list SYNTHETIC_LIST_A, viewer **TEST_VIEWER** (the non-admin account used for LD-07, in its own Edge profile, signed in by the user; two addresses the user gave resolved to the same SharePoint user, which received every grant). AUTHOR made the permission changes through the SharePoint REST API from the author's browser; TEST_VIEWER reported what the page showed (states and counts only). No group, site, sharing-link or list-data change.
+
+| Phase | Page | List | TEST_VIEWER saw | Result |
+|---|---|---|---|---|
+| Baseline | inherits, 16 assignments; no item access for TEST_VIEWER | inherits, 16 assignments; no item access | page and list: "You need access" | suitable |
+| Case C: page inheritance broken (copy), Read for TEST_VIEWER on the page only | Read | inherits, no access | every component (3 KPIs, live table, interactive table, cards): "The list data SharePoint delivered could not be read." **No count, no row, no card.** | **CASE_C_PASS** |
+| Case B: list inheritance broken (copy; it inherited before), Read for TEST_VIEWER on the list | Read | Read | KPIs 23 and 2 (date KPI "No value", 23 excluded as before), live table 23 of 23 rows, interactive table page 1 of 3, 6 cards; "Loaded from SharePoint at …" | **CASE_B_PASS** |
+| Restoration: both grants removed, page and list inheritance reset | inherits, 16 assignments, equal to the baseline and to the site | inherits, 16 assignments, equal to the baseline | page and list: "You need access" | **RESTORED** |
+
+C → B comparison (TENANT_OBSERVED_ONCE, not Microsoft-documented): same user, same HTML page, same list, same browser profile, same runtime; the only changed variable was direct Read on the list. Case C: page access yes, list access no, LiveData rows **no**. Case B: page access yes, list access yes, LiveData rows **yes**. The host therefore delivered list rows according to the viewer's own list permission in this test.
+
+Denial shape (audit M6): in Case C the runtime state was MALFORMED_DATA, which (by the runtime's mapping) means the result key WAS present with `format: "rows"`, no `error`/`errorCode`, and content that did not parse into headers and rows (missing, null or without headers). Shape class **E (another shape)**: not an explicit access error (A), not a missing key (B), not headers with zero rows (C), not rows=[] with headers (D). The exact payload was not captured (no probe page was authorized for TEST_VIEWER). Studio change after the test: this case is now `NOT_DELIVERED` ("SharePoint did not deliver readable list data. You may not have access to the list, or the data is unavailable."), and headers with zero rows are `NO_ROWS_DELIVERED` ("SharePoint delivered no list rows. The list may be empty, or you may not have access to it."), so a denial never reads as an empty list. Limited Access entries and the User Information List entry were left untouched (TEST_VIEWER already had site-level Limited Access from LD-07).

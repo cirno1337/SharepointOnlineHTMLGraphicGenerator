@@ -6,6 +6,8 @@ export type ListLiveState =
   | 'HOST_ACCESS_DENIED'
   | 'HOST_ERROR'
   | 'NO_PREFETCH'
+  | 'NOT_DELIVERED'
+  | 'NO_ROWS_DELIVERED'
   | 'UNSUPPORTED_FORMAT'
   | 'MALFORMED_DATA'
   | 'FIELD_MISSING'
@@ -26,6 +28,9 @@ const MESSAGES: Record<ListLiveState, string> = {
   NO_PREFETCH: 'Live data is unavailable in the SharePoint editor or was not delivered. Publish or preview the page to load current data.',
   HOST_ACCESS_DENIED: 'SharePoint did not deliver this list to you. You may not have access to the list.',
   HOST_ERROR: 'SharePoint could not deliver this list right now. Try Refresh later.',
+  // L2-PERM Case C (TENANT_OBSERVED_ONCE): a viewer without list access received a "rows" result without readable content and without an error
+  NOT_DELIVERED: 'SharePoint did not deliver readable list data. You may not have access to the list, or the data is unavailable.',
+  NO_ROWS_DELIVERED: 'SharePoint delivered no list rows. The list may be empty, or you may not have access to it.',
   UNSUPPORTED_FORMAT: 'SharePoint delivered this list in a format Studio does not recognize.',
   MALFORMED_DATA: 'The list data SharePoint delivered could not be read.',
   FIELD_MISSING: 'A column this component uses is no longer delivered by the list.',
