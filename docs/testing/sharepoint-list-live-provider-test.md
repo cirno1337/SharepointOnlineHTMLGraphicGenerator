@@ -59,3 +59,21 @@ Executed from the author's own browser profile (AUTHOR) with read-only REST meta
 - The HTML viewer's LiveData frame cannot be read from the hosting page (one frame sandboxed without `allow-same-origin`, one on another origin: both `SecurityError`). Observing how values serialize therefore needs a probe page running inside the frame (a new lab file in Site Pages), which is a tenant write and waits for separate approval.
 - SYNTHETIC_LIST_A (generic list, 23 items, 89 fields by schema; LiveData delivered 78 headers in L1-03). Field types present (TypeAsString, counts): Text 5 (+4 hidden), Choice 2, DateTime 2 (Created, Modified), User 2 (Author, Editor), UserMulti 1, Counter 1, Lookup 8 (+28 hidden), Boolean 2 (hidden), Integer 5 (hidden), Number 1 (hidden), Guid 2 (hidden), Note 1 (hidden), Computed 21, ContentTypeId 1, File 1, ModStat 1, Attachments 1.
 - Coverage without list changes: Text, Choice, DateTime (date and time), User, UserMulti, Counter, Integer, Number (hidden system column only), Boolean (hidden), Lookup (system), Guid, Note (hidden). **Not present** (need list changes and separate approval): Currency, MultiChoice, visible Number, URL/Image, Location, managed metadata, date-only DateTime, a visible multi-line Note, localized number/date formats.
+
+## L2-TYPES probe result (2026-11-30, approved; AUTHOR profile; TENANT_OBSERVED_ONCE)
+Probe page `sphs-lab-l2-types.html` (new lab file in Site Pages: the control page's manifest plus a probe script; the column-type map was embedded in the page in the browser, nothing written to disk). Inside the frame it classified every delivered cell into a pattern and displayed **counts per column type only** (no values, no column names). Digits in shapes are masked as 9. Site regional settings read through REST: locale 2057 (en-GB), 24-hour time, decimal ".", thousands ",", time zone UTC (London). No list, permission or sharing change.
+
+| Type (delivered columns) | Observed pattern counts (23 rows) | Reading |
+|---|---|---|
+| DateTime (2) | 46 × `99/99/9999 99:99` | **`DD/MM/YYYY HH:mm`**: 92 date-time cells overall, first part > 12 in 50, second part never > 12; 24-hour (hour > 12 in 8); no seconds; **no time zone** |
+| Number (1, hidden) | `999` × 9, `9,999` × 14 | locale-formatted with a **thousands separator** (matches the site's ","); not invariant |
+| Integer (4, hidden) | plain digits | invariant |
+| Counter (1) | plain digits | invariant |
+| Boolean (2, hidden) | `Yes` × 23, empty × 23 | **localized words**, not true/false or 1/0 |
+| User (2) | display text with ", " × 46 | display names, no e-mail |
+| UserMulti (1) | empty × 23 | shape unobserved (no values in the list) |
+| Lookup (31, mostly system) | includes `;#` × 23, date-times, GUIDs, digits | mixed; system lookups carry `id;#value` or derived values |
+| Choice (2) | text, digits | plain text |
+| Guid, Text, Note, Computed | as expected (Note empty) | text |
+
+Consequences for Studio (no code change yet): today's coercion is strict and invariant, so DateTime, grouped numbers and Yes/No stay text with a warning, which is the designed conservative behavior (the "Latest created" KPI showed "No value" in L2-RB-01 for exactly this reason). Whether LiveData follows the site or the viewer's regional settings, and whether date-times are in site-local or UTC time, is **not observed** (the run was in UTC winter time, author and site share the format). A locale-aware coercion would have to be pinned to declared site regional settings and tested with a viewer whose locale differs before it is trusted.
