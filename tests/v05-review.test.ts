@@ -170,3 +170,13 @@ describe('11: grouped readiness keeps distinct severities and codes apart', () =
     expect(g.find((x) => x.severity === 'error' && x.code === 'data-preview-not-exportable')?.messages).toEqual(['e1', 'e2']);
   });
 });
+
+describe('T05-01 finding: Timeline steps are numbered once', () => {
+  it('no template step title carries its own number (the renderer numbers the steps)', async () => {
+    const { TEMPLATE_CATALOG, buildTemplateProject } = await import('../src/core/templates/catalog');
+    for (const t of TEMPLATE_CATALOG) {
+      const html = renderPage(buildTemplateProject(t.id));
+      expect(html, t.id).not.toMatch(/<strong>\d+\. \d+\./);
+    }
+  });
+});
