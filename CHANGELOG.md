@@ -118,3 +118,8 @@
 - Tests: parser, projection, coercion, runtime (jsdom), interactive table, charts, Playwright (Chromium runtime, axe, keyboard).
 ### Changed
 - Zod-free helpers moved to `data/names.ts` and `data/bindingCore.ts` (re-exported); the disabled list placeholder provider was removed.
+
+### 2026-11-30 addendum: data at rest
+- Live SharePoint List components embed and save no rows (snapshot and runtime fallback removed for live); `projectAtRest` on save/load.
+- Wording: live "List records are loaded by SharePoint when the page opens. Studio does not embed list rows in the HTML file.", snapshot "Data is embedded in this HTML file and will not automatically update.", audience warning, configuration values identified.
+- Release-blocking `tests/zero-data-at-rest.test.ts`; audit H1 reclassified.

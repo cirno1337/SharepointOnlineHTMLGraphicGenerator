@@ -22,14 +22,18 @@ export const LIST_VOLUME_WARNINGS = { rows: [500, 2_000], deliveredFields: 150, 
 
 export const LIST_LIVE_WARNING =
   'Experimental: SharePoint List LiveData was observed in one test tenant and is not a documented API. Microsoft may change or remove it without notice.';
+/** Projection: component isolation and correctness, NOT a confidentiality boundary (the host delivers the readable list). */
 export const LIST_PROJECTION_NOTICE =
-  "SharePoint's HTML Page host may deliver additional list fields to the page frame. Studio immediately discards fields not selected by this component.";
+  "SharePoint's HTML Page host may deliver additional readable list fields to the page runtime. Studio uses only the fields selected for this component.";
+/** Live mode data at rest: the exported HTML never contains list rows. */
+export const LIST_LIVE_AT_REST = 'List records are loaded by SharePoint when the page opens. Studio does not embed list rows in the HTML file.';
 /**
- * Audit H1: projection limits what Studio SHOWS, not what the viewer's browser RECEIVES. The host delivers every
- * field of every row it allows the viewer to read into the page frame (visible to that viewer's browser tools).
+ * Audit H1 (reclassified): the host delivers every readable field of every readable row into the viewer's page
+ * runtime. Under the product assumption that page viewers may read the whole source list this is not a
+ * confidentiality failure; it is a data-minimization concern and an audience rule for administrators.
  */
 export const LIST_EXPOSURE_NOTICE =
-  "Studio only shows the fields you select. SharePoint's HTML Page host still delivers every field of every row it lets the viewer read into the viewer's browser (observed: all fields, including hidden, system and person fields). Do not use List LiveData for lists whose other columns a page viewer must not be able to read.";
+  'Use Live SharePoint List only when everyone who can view this page is permitted to read the source list. SharePoint may deliver additional readable list fields to the page runtime even when components display only selected columns.';
 export const LIST_VOLUME_NOTICE =
   'Studio has observed List LiveData only on a small test list. Microsoft may apply undocumented row, field or payload limits.';
 export const LIST_PERMISSION_NOTICE = 'List LiveData permission isolation has not yet been validated.';

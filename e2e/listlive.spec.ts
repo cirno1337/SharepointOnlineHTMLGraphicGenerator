@@ -96,7 +96,7 @@ test('flagged build: live mode, source configuration with every notice, and the 
   await expect(page.getByLabel('Export mode')).toHaveValue('live');
   const cfg = page.getByTestId('list-live-config');
   await expect(cfg).toBeVisible();
-  for (const t of ["SharePoint's HTML Page host may deliver additional list fields to the page frame. Studio immediately discards fields not selected by this component.", 'Studio has observed List LiveData only on a small test list.', 'List LiveData permission isolation has not yet been validated.', 'tenant-sensitive']) await expect(cfg).toContainText(t);
+  for (const t of ["SharePoint's HTML Page host may deliver additional readable list fields to the page runtime. Studio uses only the fields selected for this component.", 'Use Live SharePoint List only when everyone who can view this page is permitted to read the source list.', 'Studio has observed List LiveData only on a small test list.', 'List LiveData permission isolation has not yet been validated.', 'tenant-sensitive']) await expect(cfg).toContainText(t);
   await expect(cfg.getByRole('status')).toContainText('con***.sharepoint.com');
   await expect(cfg.getByRole('status')).not.toContainText(LIST_ID);
   await expect(page.getByText('Export of live list components stays blocked until the controlled permission test (L2-PERM) passes.', { exact: false }).first()).toBeVisible();
@@ -136,7 +136,7 @@ async function axeViolations(browser: Browser, path: string, results: unknown): 
   return v;
 }
 
-test('axe: live, loading-replaced states, access denied, no prefetch, malformed, empty list and snapshot fallback', async ({ browser }) => {
+test('axe: live, loading-replaced states, access denied, no prefetch, malformed, empty list and a live component whose snapshot was dropped', async ({ browser }) => {
   const snapTable: DataTableComponent = { ...table, binding: { ...table.binding, snapshot: { takenAt: '2026-11-01T10:00:00.000Z', confirmedAt: '2026-11-01T10:00:00.000Z', fields: ['Title', 'SyntheticCol12'], rows: [{ id: '1', values: { Title: 'Snapshot row', SyntheticCol12: 'Open' } }], partial: false, filtersKey: '[]' } } };
   const cases: [string, unknown, DataComponent[]?][] = [
     ['live', ok()],

@@ -101,3 +101,6 @@ Implemented only against the contract observed once (L1, revision `observed-2026
 
 ## D-032 Interactive tables and charts (2026-11-29)
 Interactive tables (search, sortable columns, pages of 10/25/50) run only on projected live list rows in the Interactive Safe runtime; Static Safe and snapshot tables stay script-free. Charts start as a bounded, provider-neutral view model rendered as static accessible SVG with a data table (no CDN, no Chart.js); the Microsoft-managed Chart.js route stays unverified and unused.
+
+## D-033 List LiveData security boundary is data at rest (2026-11-30)
+Product assumption: a viewer allowed to use a LiveData page may read the whole source list, so full-list delivery into the viewer's page runtime is not a confidentiality failure (audit H1 reclassified as a data-minimization concern with an audience warning). Boundaries: Live mode HTML and projects contain zero list rows (ROW_DATA_VALUE); configuration values (CONFIGURATION_VALUE) such as filter values are intentionally saved and exported and are identified as such; viewer authorization (page yes / list no gives no LiveData) is verified by the release-blocking L2-PERM. Live components have no data fallback. Release-blocking test: `tests/zero-data-at-rest.test.ts`.

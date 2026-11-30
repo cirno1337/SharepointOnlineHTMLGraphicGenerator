@@ -91,3 +91,6 @@ Status `LIST_LIVEDATA_CONTRACT_OBSERVED` (one tenant, observed once). A Copilot-
 - Gates: unit tests and Playwright see the final report in the thread; export of live list components blocked by the permission gate.
 - Readiness: LIST_CONTRACT `LIST_LIVEDATA_CONTRACT_OBSERVED`; LIST_PROVIDER_LOCAL `LOCALLY_TESTED`; LIST_PROVIDER_TENANT `BLOCKED (L2-PERM, L2-RB-01 not run)`; INTERACTIVE_TABLE `LOCALLY_TESTED`; CHARTS `FOUNDATION_ONLY`; OVERALL_TECHNICAL_PREVIEW `EXPERIMENTAL_LOCAL_PREVIEW`.
 - Docs: docs/architecture/sharepoint-list-live-provider.md, docs/security/sharepoint-list-livedata-threat-model.md, docs/audits/sharepoint-list-live-provider-audit.md, docs/testing/sharepoint-list-live-provider-test.md.
+
+## 2026-11-30 data-at-rest invariant
+Live mode embeds and saves zero list rows (no snapshot or fallback rows for live components, `projectAtRest` on save and load); Snapshot keeps its informed confirmation with "Data is embedded in this HTML file and will not automatically update."; configuration values are identified as such; audit H1 reclassified (data minimization, audience warning); release-blocking `tests/zero-data-at-rest.test.ts`. L2-PERM stays release-blocking.

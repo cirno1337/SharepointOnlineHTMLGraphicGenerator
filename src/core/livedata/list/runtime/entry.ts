@@ -330,20 +330,8 @@ export function renderSection(section: HTMLElement, manifest: unknown[], results
     setState(section, state);
     return state;
   }
-  // failure: an explicitly labelled snapshot fallback if the component has one, never presented as live
-  const snap = cfg.comp.binding.snapshot;
+  // failure: a message only. A live export carries no rows, so there is no data fallback (ZERO_DATA_AT_REST).
   const message = listStateMessage(failure ?? 'ERROR_WITHOUT_FALLBACK');
-  if (snap) {
-    const comp = { ...cfg.comp, binding: { ...cfg.comp.binding, mode: 'snapshot' as const } } as DataComponent;
-    const r = resolveData(comp, [{ ...source, live: undefined } as DataSource], { target: 'export', previews: {}, connected: [] });
-    const node = renderResolved(comp, r, lang);
-    if (node) {
-      body.appendChild(el('p', 'sphs-list-live__fallback', `Snapshot fallback (taken ${snap.takenAt.slice(0, 16).replace('T', ' ')} UTC), not live data. ${message}`));
-      body.appendChild(node);
-      setState(section, 'SNAPSHOT_FALLBACK');
-      return 'SNAPSHOT_FALLBACK';
-    }
-  }
   body.appendChild(el('p', 'sphs-list-live__message', message));
   setState(section, failure ?? 'ERROR_WITHOUT_FALLBACK');
   return failure ?? 'ERROR_WITHOUT_FALLBACK';

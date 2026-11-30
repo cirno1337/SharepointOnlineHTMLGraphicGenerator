@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { isDataComponent, type DataComponent } from '../core/data/binding';
 import { draftFor, previewProject, type DraftKind } from '../core/data/drafts';
-import { buildSnapshot, SNAPSHOT_CONSENT, snapshotSummary, type SnapshotSummary } from '../core/data/snapshot';
+import { buildSnapshot, SNAPSHOT_AT_REST, SNAPSHOT_CONSENT, snapshotSummary, type SnapshotSummary } from '../core/data/snapshot';
 import type { DataSource } from '../core/data/types';
 import type { DataContext, PreviewSample } from '../core/data/viewModel';
-import { LIST_EXPOSURE_NOTICE, LIST_LIVE_WARNING, LIST_PERMISSION_NOTICE, LIST_PROJECTION_NOTICE, LIST_VOLUME_NOTICE } from '../core/livedata/list/constants';
+import { LIST_EXPOSURE_NOTICE, LIST_LIVE_AT_REST, LIST_LIVE_WARNING, LIST_PERMISSION_NOTICE, LIST_PROJECTION_NOTICE, LIST_VOLUME_NOTICE } from '../core/livedata/list/constants';
 import { maskListLive } from '../core/livedata/list/provider';
 import { renderPage } from '../core/export/render';
 import { DataComponentEditor } from './DataComponentEditor';
@@ -144,8 +144,8 @@ export function ExportModeControls({ component: c, dataSources, previews, onChan
 
   function setMode(mode: 'design-preview' | 'snapshot' | 'live') {
     const rest = { ...c.binding, mode };
-    // rows are never kept unless a snapshot is chosen; a live component may keep one as its labelled fallback
-    if (mode === 'design-preview') delete rest.snapshot;
+    // rows are kept only in Snapshot mode; Live mode embeds and saves no rows (data at rest)
+    if (mode === 'design-preview' || mode === 'live') delete rest.snapshot;
     onChange({ ...c, binding: rest } as DataComponent);
     setPending(null);
   }
@@ -172,7 +172,12 @@ export function ExportModeControls({ component: c, dataSources, previews, onChan
       </label>
       {!listLiveEnabled && <p className="muted">Live SharePoint List: Experimental. Microsoft documents live SharePoint List data for HTML Pages, but Studio has not yet verified the runtime binding contract, so it is not available in this build.</p>}
       {listLiveEnabled && c.binding.mode === 'live' && source && <ListLiveConfig key={source.id} source={source} {...(onDataSourceChange ? { onDataSourceChange } : {})} />}
-      {listLiveEnabled && c.binding.mode === 'live' && <p className="muted">Studio shows a labelled mock LiveData preview from the sample rows. In SharePoint the page reads the rows the host delivers. An embedded snapshot, if any, is shown as a labelled fallback when live data is unavailable.</p>}
+      {listLiveEnabled && c.binding.mode === 'live' && (
+        <p className="muted" data-testid="live-at-rest">
+          {LIST_LIVE_AT_REST} Studio shows a labelled mock LiveData preview from memory-only sample rows; nothing from the preview is saved or exported.
+        </p>
+      )}
+      {c.binding.mode === 'snapshot' && <p className="muted" data-testid="snapshot-at-rest">{SNAPSHOT_AT_REST}</p>}
       {c.binding.mode === 'design-preview' && <p className="muted">This component shows memory-only preview rows in Studio. Nothing from SharePoint is exported until you embed a snapshot.</p>}
       {c.binding.mode === 'snapshot' && (
         <>

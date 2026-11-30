@@ -209,9 +209,25 @@ function migrateLegacyLiveKpis(json: unknown): { json: unknown; legacyComponentI
   return { json: { ...(json as object), page: { ...page, components } }, legacyComponentIds: ids };
 }
 
+/**
+ * Data at rest (ZERO_DATA_AT_REST): a project never keeps list rows for a Live SharePoint List component. Only a
+ * component in Snapshot mode may hold rows, and only an explicitly confirmed snapshot. Applied when saving and loading.
+ */
+export function projectAtRest(p: Project): Project {
+  let changed = false;
+  const components = p.page.components.map((c) => {
+    if (!('binding' in c) || !c.binding || typeof c.binding !== 'object' || !('mode' in c.binding) || c.binding.mode !== 'live' || !('snapshot' in c.binding) || c.binding.snapshot === undefined) return c;
+    changed = true;
+    const binding = { ...c.binding };
+    delete (binding as { snapshot?: unknown }).snapshot;
+    return { ...c, binding } as typeof c;
+  });
+  return changed ? { ...p, page: { ...p.page, components } } : p;
+}
+
 export function parseProject(json: unknown): { ok: true; project: Project; legacyComponentIds: string[] } | { ok: false; error: string } {
   const migrated = migrateLegacyLiveKpis(json);
   const r = ProjectSchema.safeParse(migrated.json);
-  if (r.success) return { ok: true, project: r.data, legacyComponentIds: migrated.legacyComponentIds };
+  if (r.success) return { ok: true, project: projectAtRest(r.data), legacyComponentIds: migrated.legacyComponentIds };
   return { ok: false, error: r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).slice(0, 5).join('; ') };
 }

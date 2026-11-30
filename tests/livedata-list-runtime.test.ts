@@ -100,7 +100,8 @@ describe('List LiveData manifest and export', () => {
     const staticP = project([table]);
     expect(codes({ listLiveEnabled: true, listLivePermissionTest: true }, { ...staticP, page: { ...staticP.page, exportProfile: 'static-safe' } })).toContain('list-live-needs-interactive');
     const warnings = validateProject(project([table]), { listLiveEnabled: true, listLivePermissionTest: true }).map((i) => i.message).join('\n');
-    expect(warnings).toContain("SharePoint's HTML Page host may deliver additional list fields to the page frame. Studio immediately discards fields not selected by this component.");
+    expect(warnings).toContain("SharePoint's HTML Page host may deliver additional readable list fields to the page runtime. Studio uses only the fields selected for this component.");
+    expect(warnings).toContain('List records are loaded by SharePoint when the page opens. Studio does not embed list rows in the HTML file.');
     expect(warnings).toContain('Studio has observed List LiveData only on a small test list.');
   });
 
@@ -166,13 +167,14 @@ describe('List LiveData runtime in a page (jsdom, synthetic __LD_RESULTS__)', ()
     expect((await state({ [KEY]: { ...LIST_FX.result, errorCode: 'throttled' } }))[0]![0]).toBe('HOST_ERROR');
   });
 
-  it('shows an explicitly labelled snapshot fallback when live data is unavailable, never as live', async () => {
+  it('a live component has no data fallback: a snapshot is neither exported nor shown (ZERO_DATA_AT_REST)', async () => {
     const snap: DataTableComponent = { ...table, binding: { ...table.binding, snapshot: { takenAt: '2026-11-01T10:00:00.000Z', confirmedAt: '2026-11-01T10:00:00.000Z', fields: ['Title', 'SyntheticCol12'], rows: [{ id: '1', values: { Title: 'Snapshot row', SyntheticCol12: 'Open' } }], partial: false, filtersKey: '[]' } } };
-    const { doc } = await run(renderPage(project([snap]), undefined, undefined, { listLive: true }), undefined);
+    const html = renderPage(project([snap]), undefined, undefined, { listLive: true });
+    expect(html).not.toContain('Snapshot row');
+    const { doc } = await run(html, undefined);
     const s = doc.querySelector('[data-sphs-list-live]')!;
-    expect(s.getAttribute('data-sphs-state')).toBe('SNAPSHOT_FALLBACK');
-    expect(s.textContent).toContain('Snapshot fallback (taken 2026-11-01 10:00 UTC), not live data.');
-    expect(s.textContent).toContain('Snapshot row');
+    expect(s.getAttribute('data-sphs-state')).toBe('NO_PREFETCH');
+    expect(s.textContent).not.toContain('Snapshot row');
     expect(s.textContent).not.toContain('Loaded from SharePoint');
   });
 
@@ -253,19 +255,19 @@ describe('Interactive table (live, Interactive Safe)', () => {
 describe('audit regressions (List LiveData provider audit)', () => {
   it('H1: the exposure notice is shown: projection limits display, not delivery', () => {
     const msgs = validateProject(project([table]), { listLiveEnabled: true, listLivePermissionTest: true }).map((i) => i.message).join('\n');
-    expect(msgs).toContain("SharePoint's HTML Page host still delivers every field of every row it lets the viewer read");
+    expect(msgs).toContain('Use Live SharePoint List only when everyone who can view this page is permitted to read the source list. SharePoint may deliver additional readable list fields to the page runtime even when components display only selected columns.');
   });
 
-  it('H2: a snapshot fallback is reduced to the needed fields, the component filters and its row limit', () => {
+  it('H2 (superseded by ZERO_DATA_AT_REST): a live configuration carries no snapshot and no row', () => {
     const rows = Array.from({ length: 25 }, (_, i) => ({ id: String(i + 1), values: { Title: `Row ${i + 1}`, SyntheticCol12: i % 2 ? 'Open' : 'Done', SyntheticCol13: 900000 + i } }));
     const t: DataTableComponent = { ...table, maxRows: 5, binding: { ...table.binding, fields: ['Title'], sorts: [], filters: [{ field: 'SyntheticCol12', op: 'equals', value: 'Open' }], snapshot: { takenAt: '2026-11-01T10:00:00.000Z', confirmedAt: '2026-11-01T10:00:00.000Z', fields: ['Title', 'SyntheticCol12', 'SyntheticCol13'], rows, partial: false, filtersKey: JSON.stringify([{ field: 'SyntheticCol12', op: 'equals', value: 'Open' }]) } } };
     const html = renderPage(project([t]), undefined, undefined, { listLive: true });
     expect(html).not.toContain('9000');
     expect(html).not.toContain('Row 1&quot;');
     const cfg = JSON.parse(/data-sphs-cfg="([^"]*)"/.exec(html)![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')) as { comp: DataTableComponent; fields: { internalName: string; id: string }[] };
-    expect(cfg.comp.binding.snapshot?.rows).toHaveLength(5);
-    expect(cfg.comp.binding.snapshot?.fields).toEqual(['Title', 'SyntheticCol12']);
-    for (const r of cfg.comp.binding.snapshot!.rows) expect(Object.keys(r.values).sort()).toEqual(['SyntheticCol12', 'Title']);
+    expect(cfg.comp.binding.snapshot).toBeUndefined();
+    expect(html).not.toContain('Row 1');
+    expect(cfg.comp.binding.filters).toEqual([{ field: 'SyntheticCol12', op: 'equals', value: 'Open' }]); // CONFIGURATION_VALUE, allowed
     expect(cfg.fields.every((f) => f.id === f.internalName)).toBe(true); // L1: no field GUIDs or native schema
   });
 

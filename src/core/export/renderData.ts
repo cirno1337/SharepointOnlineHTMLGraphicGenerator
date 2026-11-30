@@ -38,27 +38,17 @@ function minimalField(f: DataSource['schema']['fields'][number]) {
   return { id: f.internalName, internalName: f.internalName, displayName: f.displayName, type: f.type, nullable: true, required: false, readOnly: true, hidden: false, multiple: f.multiple, source: { provider: 'sharepoint-list', nativeType: f.type }, system: false, confidence: 'native-schema', warnings: [], ...(metadata && Object.keys(metadata).length ? { metadata } : {}) };
 }
 
-/**
- * The component as the runtime needs it. A snapshot fallback is reduced to the component's needed fields, its own
- * filters and its visible row limit, so no other column or row of the snapshot reaches the page (audit H2).
- */
-function minimalComponent(c: DataComponent, source: DataSource): DataComponent {
-  const snap = c.binding.snapshot;
-  if (!snap) return c;
-  const needed = neededFieldsOf(c);
-  const r = resolveData({ ...c, binding: { ...c.binding, mode: 'snapshot' } } as DataComponent, [{ ...source, live: undefined }], EXPORT_DATA_CONTEXT);
-  const limit = c.type === 'dataTable' ? c.maxRows : c.type === 'dataCards' ? c.maxCards : r.records.length;
-  const rows = (r.state === 'ready' || r.state === 'empty' ? r.records : []).slice(0, c.type === 'dataKpi' ? undefined : limit).map((rec) => ({ id: rec.id, values: Object.fromEntries(needed.filter((n) => n in rec.values).map((n) => [n, rec.values[n] ?? null])) }));
-  return { ...c, binding: { ...c.binding, snapshot: { ...snap, fields: snap.fields.filter((f) => needed.includes(f)), rows, filtersKey: '[]' }, filters: [] } } as DataComponent;
+/** The component as the runtime needs it: configuration only, never rows (ZERO_DATA_AT_REST). */
+function liveConfigComponent(c: DataComponent): DataComponent {
+  const binding = { ...c.binding };
+  delete (binding as { snapshot?: unknown }).snapshot;
+  return { ...c, binding } as DataComponent;
 }
 
 function renderListLivePlaceholder(c: DataComponent, source: DataSource, index: number, lang: string): string {
   const needed = new Set(neededFieldsOf(c));
   const fields = source.schema.fields.filter((f) => needed.has(f.internalName)).map(minimalField);
-  // the snapshot rows above are already filtered; the live rows still get the component's filters
-  const comp = minimalComponent(c, source);
-  const liveComp = c.binding.snapshot ? { ...comp, binding: { ...comp.binding, filters: c.binding.filters } } : comp;
-  const cfg = { v: 1, src: index, comp: liveComp, fields, sourceId: source.id, lang };
+  const cfg = { v: 1, src: index, comp: liveConfigComponent(c), fields, sourceId: source.id, lang };
   const id = domId(c.id);
   const title = c.type === 'dataKpi' ? c.label : c.caption || 'Data';
   const kind = c.type === 'dataTable' ? 'table' : c.type === 'dataKpi' ? 'kpi' : 'cards';

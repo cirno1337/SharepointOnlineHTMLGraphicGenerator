@@ -306,7 +306,7 @@ describe('export behavior: preview rows never leave Studio', () => {
     expect(s.personFields).toEqual(['Created By', 'Owners']);
     expect(s.sensitiveFields).toEqual(['Salary']);
     expect(s.estimatedBytes).toBeGreaterThan(1000);
-    expect(SNAPSHOT_CONSENT(25)).toBe('You are about to embed 25 SharePoint records and the selected fields into the HTML file. Anyone who can view the page may receive this snapshot according to page permissions.');
+    expect(SNAPSHOT_CONSENT(25)).toBe('You are about to embed 25 SharePoint records and the selected fields into the HTML file. Data is embedded in this HTML file and will not automatically update. Anyone who can view the page may receive this snapshot according to page permissions.');
     expect(SNAPSHOT_CONSENT(1)).toContain('1 SharePoint record and');
   });
 

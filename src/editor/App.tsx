@@ -6,7 +6,7 @@ import type { WorkbookData } from '../core/excel/types';
 import { exportContext, renderPage } from '../core/export/render';
 import { compileManifest } from '../core/livedata/manifest';
 import { buildMockResults, mockFixtureWorkbook, mockInjectionScript, type MockScenario } from '../core/livedata/mock';
-import { emptyProject, LEGACY_CELL_NOTICE, parseProject, type Component } from '../core/project';
+import { emptyProject, LEGACY_CELL_NOTICE, parseProject, type Component, projectAtRest } from '../core/project';
 import { BASELINE_TEMPLATE_NAME, buildBaselineProject } from '../core/templates/baseline';
 import { validateHtml, validateProject } from '../core/validate';
 import { downloadText, safeFileName } from './download';
@@ -99,7 +99,7 @@ export function App() {
     if (project.page.dataSources.length > 0 && !window.confirm('This project contains SharePoint list schemas (site and list names, column names and choices). They may be tenant-sensitive. No sample rows are saved. Save it?')) return;
     const snapshots = project.page.components.filter((c) => isDataComponent(c) && c.binding.snapshot).length;
     if (snapshots > 0 && !window.confirm(`This project contains ${snapshots} embedded snapshot(s) of SharePoint records that you confirmed for export. Do not commit or share the project file. Save it?`)) return;
-    downloadText(safeFileName(project.name, 'studio.json'), 'application/json', JSON.stringify(project, null, 2));
+    downloadText(safeFileName(project.name, 'studio.json'), 'application/json', JSON.stringify(projectAtRest(project), null, 2));
   }
 
   function loadBaseline() {

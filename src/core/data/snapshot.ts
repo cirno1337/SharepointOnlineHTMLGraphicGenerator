@@ -8,8 +8,10 @@ import type { DataSource, StudioValue } from './types';
  * rows can leave Studio, and only through a component that holds a confirmed snapshot. Nothing here reads from
  * whatever happens to be in memory: the caller passes the preview sample the user is looking at.
  */
+/** Snapshot data at rest: rows are deliberately embedded, after the informed confirmation. */
+export const SNAPSHOT_AT_REST = 'Data is embedded in this HTML file and will not automatically update.';
 export const SNAPSHOT_CONSENT = (rows: number) =>
-  `You are about to embed ${rows} SharePoint record${rows === 1 ? '' : 's'} and the selected fields into the HTML file. Anyone who can view the page may receive this snapshot according to page permissions.`;
+  `You are about to embed ${rows} SharePoint record${rows === 1 ? '' : 's'} and the selected fields into the HTML file. ${SNAPSHOT_AT_REST} Anyone who can view the page may receive this snapshot according to page permissions.`;
 
 const SENSITIVE_NAME = /e-?mail|phone|mobile|salary|wage|\bssn\b|social|passport|\biban\b|account|password|secret|token|birth|\bdob\b|address|gender|ethnic|medical|health|national|\btax|pesel|\bnip\b|confidential|private/i;
 

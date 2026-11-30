@@ -85,6 +85,7 @@ function FiltersEditor({ source, filters, onChange }: { source: DataSource | und
   return (
     <fieldset>
       <legend>Filters (all must match)</legend>
+      <p className="muted" data-testid="filter-config-note">Filter values are configuration: they are saved with the project and written into the exported page (they are not list rows).</p>
       {filters.map((flt, i) => {
         const f = source?.schema.fields.find((x) => x.internalName === flt.field);
         const ops = f ? validFilterOps(f.type) : [];

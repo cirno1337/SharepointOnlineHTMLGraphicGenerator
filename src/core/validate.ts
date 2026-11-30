@@ -5,7 +5,8 @@ import { INTERACTIVE_CSP, STATIC_CSP } from './export/render';
 import { LIVEDATA_WARNING, MAX_LIVE_SOURCES, PERMISSION_BLOCKER_NOTICE, SELECTOR_SEMANTICS_NOTICE } from './livedata/constants';
 import { validateSelector } from './livedata/selector';
 import { RUNTIME_SOURCE } from './livedata/runtime';
-import { LIST_PERMISSION_NOTICE } from './livedata/list/constants';
+import { LIST_LIVE_AT_REST, LIST_PERMISSION_NOTICE } from './livedata/list/constants';
+import { SNAPSHOT_AT_REST } from './data/snapshot';
 import { neededFields } from './data/bindingCore';
 import { unapprovedLiveFields } from './export/renderData';
 import { isValidListManifestEntry, validateListLiveSource } from './livedata/list/provider';
@@ -89,6 +90,11 @@ function validateData(project: Project, opts: ValidateProjectOptions = {}): Issu
     if (c.type === 'dataKpi' ? !c.label.trim() : !c.caption.trim()) warn('data-label', `${c.type === 'dataKpi' ? 'Data KPI needs a label.' : 'Add a caption so the component has an accessible name.'}`);
     const sameName = page.components.filter((o) => isDataComponent(o) && o.type === c.type && o.id !== c.id && (o.type === 'dataKpi' ? o.label : o.caption) === label).length;
     if (label.trim() && sameName > 0) warn('data-duplicate-label', 'Another component of this kind has the same title; screen reader users cannot tell them apart. Give each its own title.');
+    const configValues = c.binding.filters.filter((f) => f.value !== undefined && f.value !== null && f.value !== '');
+    if (configValues.length > 0 && c.binding.mode !== 'design-preview') {
+      const names = (n: string) => page.dataSources.find((d) => d.id === c.binding.dataSourceId)?.schema.fields.find((f) => f.internalName === n)?.displayName ?? n;
+      warn('data-config-values', `"${label || c.type}" embeds configuration values in the page (filters, not list rows): ${configValues.map((f) => `${names(f.field)} ${f.op} "${Array.isArray(f.value) ? f.value.join(', ') : String(f.value)}"`).join('; ')}.`);
+    }
     if (c.type === 'dataTable' && c.interactive && c.binding.mode !== 'live') err('table-interactive-needs-live', 'Interactive tables (search, sorting, pages) need Live SharePoint List mode and the Interactive Safe runtime. Turn off "Interactive table" for snapshot tables.');
     const r = resolveData(c, page.dataSources, { target: 'export', previews: {}, connected: [] });
     if (r.state === 'missing-source') err('data-source-missing', `"${label || c.type}": ${r.message}`);
@@ -108,17 +114,14 @@ function validateData(project: Project, opts: ValidateProjectOptions = {}): Issu
         if (unapproved.length > 0) err('list-live-field-not-approved', `"${label || c.type}": the column "${unapproved[0]}" is not selected for reading in the data source. Live components may only use selected columns.`);
         const sensitive = neededFields(c).map((n) => src.schema.fields.find((f) => f.internalName === n)).filter((f) => f && (f.system || f.hidden || f.type === 'person' || f.type === 'multi-person' || SENSITIVE_FIELD_NAME.test(f.displayName) || SENSITIVE_FIELD_NAME.test(f.internalName)));
         if (sensitive.length > 0) warn('list-live-sensitive-field', `"${label || c.type}" shows ${sensitive.map((f) => f?.displayName).join(', ')}: system, hidden, person or possibly sensitive columns. Check that every page viewer may see them.`);
-        if (c.binding.snapshot) {
-          const s = resolveData({ ...c, binding: { ...c.binding, mode: 'snapshot' } } as typeof c, page.dataSources.map((d) => ({ ...d, live: undefined })), { target: 'export', previews: {}, connected: [] });
-          if (s.state === 'snapshot-stale') err('data-snapshot-stale', `"${label || c.type}": the snapshot fallback is stale: ${s.message}`);
-          else warn('list-live-fallback', `The embedded snapshot (only the rows and columns this component shows) is used, labelled as a fallback, when live data is unavailable. Anyone who can view the page receives it.`);
-        }
+        if (c.binding.snapshot) warn('list-live-snapshot-dropped', 'Live components never embed or save rows: the snapshot of this component is not saved and not exported.');
+        warn('list-live-at-rest', LIST_LIVE_AT_REST);
       }
     }
     else if (!c.binding.snapshot) err('data-snapshot-missing', 'Snapshot mode needs a confirmed snapshot: open the component settings and embed one.');
     else {
       const n = c.binding.snapshot.rows.length;
-      warn('data-snapshot-embedded', `Embeds ${n} SharePoint record${n === 1 ? '' : 's'} (${c.binding.snapshot.fields.length} fields) as a snapshot. Anyone who can view the page may receive it.`);
+      warn('data-snapshot-embedded', `Embeds ${n} SharePoint record${n === 1 ? '' : 's'} (${c.binding.snapshot.fields.length} fields) as a snapshot. ${SNAPSHOT_AT_REST} Anyone who can view the page may receive it.`);
     }
   }
   return issues;

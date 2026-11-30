@@ -161,7 +161,7 @@ test('snapshot export needs an informed confirmation and then exports only the c
   await expect(page.getByRole('button', { name: 'Export HTML' })).toBeDisabled(); // snapshot chosen but not yet confirmed
   await page.getByRole('button', { name: 'Embed snapshot…' }).click();
   const consent = page.getByTestId('snapshot-consent');
-  await expect(consent).toContainText('You are about to embed 25 SharePoint records and the selected fields into the HTML file. Anyone who can view the page may receive this snapshot according to page permissions.');
+  await expect(consent).toContainText('You are about to embed 25 SharePoint records and the selected fields into the HTML file. Data is embedded in this HTML file and will not automatically update. Anyone who can view the page may receive this snapshot according to page permissions.');
   await expect(page.getByTestId('snapshot-summary')).toContainText('Rows: 25');
   await expect(page.getByTestId('snapshot-summary')).toContainText('Estimated size');
   await expect(page.getByTestId('snapshot-summary')).toContainText('Person fields present: none');

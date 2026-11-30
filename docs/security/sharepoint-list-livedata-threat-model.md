@@ -2,9 +2,14 @@
 
 Assets: list contents (all fields, including hidden, system and person fields), the viewer's access boundary, tenant identifiers (host, site path, list id), the page's integrity. Trust: the host-injected `__LD_RESULTS__` and every list value are untrusted text; the exported page is authored by Studio but can be edited by anyone with edit rights on the page.
 
+**Product assumption (2026-11-30).** A viewer who may use a LiveData page may read the entire source list. Full-list delivery into that viewer's page runtime is therefore expected, not a confidentiality failure. The security boundaries are: (1) **data at rest**: Live mode HTML and projects contain zero list rows (Snapshot embeds rows only after explicit confirmation); (2) **viewer authorization**: a viewer who can open the page but cannot read the list must receive no LiveData (L2-PERM, release-blocking). Data in browser memory (host → `__LD_RESULTS__` → runtime → projection → transforms → rendering) is expected and acceptable.
+
+**CONFIGURATION_VALUE vs ROW_DATA_VALUE.** Values the author types into the configuration (a filter "Status equals Open", a label, a prefix) are CONFIGURATION_VALUE: intentionally saved and exported, and identified as such in validation ("embeds configuration values in the page") and in the filter editor. Values that come from list items (row values, sample rows, person or lookup display values, previously received `__LD_RESULTS__`, cached live rows, hidden or system field values) are ROW_DATA_VALUE: never at rest in Live mode.
+
 | Threat | Observed fact or assumption | Control | Residual |
 |---|---|---|---|
-| Over-delivery: unused sensitive fields reach the frame | TENANT_OBSERVED_ONCE: all 78 fields, all rows | Default-deny projection at read time; the config carries only needed fields; no raw result kept, logged or exposed; projection notice shown | The host still delivers them; anyone who edits the page can render them. Studio cannot prevent delivery. |
+| Full-list delivery into the viewer's runtime | TENANT_OBSERVED_ONCE: all 78 fields, all rows | Expected under the product assumption; audience warning for administrators; projection for component isolation; consumed results deleted; nothing logged | Inappropriate for pages whose audience may not read the whole list (administrator decision) |
+| Row data at rest (export or project) | Live mode needs no rows at rest | ZERO_DATA_AT_REST suite; no snapshot or fallback rows for live components; `projectAtRest` on save and load | None known |
 | Viewer without list access receives data | UNVERIFIED (L2-PERM pending) | Export blocked by the permission gate; `HOST_ACCESS_DENIED` state if the host denies | Unknown until L2-PERM |
 | Item-level permissions bypassed | UNVERIFIED | none in Studio | Unknown until L2-PERM extension |
 | Malicious field names (prototype keys, markup) | Headers are internal names | Strict internal-name regex, forbidden keys, duplicate refusal | None known |
