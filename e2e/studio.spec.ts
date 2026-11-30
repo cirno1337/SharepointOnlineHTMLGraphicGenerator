@@ -274,4 +274,41 @@ test.describe('tenant test export', () => {
     await page.keyboard.press('Tab');
     await expect(page.locator(':focus')).toBeVisible();
   });
+
+  test('UX-P0-01: Inspector sits immediately below Outline in left column, opens on selection/creation, and updates canvas', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Hide start guide' }).click();
+
+    const outlineBox = await page.getByTestId('outline-panel').boundingBox();
+    const inspectorBox = await page.getByTestId('inspector-panel').boundingBox();
+    const dataBox = await page.getByTestId('data-panel').boundingBox();
+    expect(outlineBox).not.toBeNull();
+    expect(inspectorBox).not.toBeNull();
+    expect(dataBox).not.toBeNull();
+    if (!outlineBox || !inspectorBox || !dataBox) return;
+    // Left column order: Outline -> Inspector -> Data Sources
+    expect(Math.abs(inspectorBox.x - outlineBox.x)).toBeLessThan(10);
+    expect(inspectorBox.y).toBeGreaterThan(outlineBox.y);
+    expect(dataBox.y).toBeGreaterThan(inspectorBox.y);
+
+    // Newly created component updates Inspector automatically
+    await page.getByRole('button', { name: 'Add Callout' }).click();
+    await expect(page.getByRole('heading', { name: /Inspector: callout/ })).toBeVisible();
+    await page.getByTestId('inspector-panel').getByRole('textbox', { name: 'Text', exact: true }).fill('Updated callout body');
+    const frame = page.frameLocator('iframe[title="Exported page preview"]');
+    await expect(frame.locator('.sphs-callout')).toContainText('Updated callout body');
+
+    // Selecting another item in Outline updates the same Inspector
+    await page.getByRole('button', { name: /^H1: Project status/ }).click();
+    await expect(page.getByRole('heading', { name: /Inspector: heading/ })).toBeVisible();
+    await page.getByTestId('inspector-panel').getByRole('textbox', { name: 'Text', exact: true }).fill('New Page Heading');
+    await expect(frame.locator('h1')).toHaveText('New Page Heading');
+
+    // 320px responsive check with Inspector open in left column
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect(page.getByTestId('inspector-panel')).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
 });

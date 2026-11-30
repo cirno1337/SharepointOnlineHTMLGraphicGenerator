@@ -328,10 +328,43 @@ function BindingEditor({ component, workbook, pick, onChange }: { component: Ext
   );
 }
 
+function componentSummaryLabel(c: Component): string {
+  switch (c.type) {
+    case 'heading':
+      return `H${c.level}: ${c.text || 'untitled'}`;
+    case 'text':
+      return c.text.slice(0, 30) || 'Text';
+    case 'callout':
+      return c.tone;
+    case 'link':
+      return c.text || 'Link';
+    case 'stamp':
+      return 'Export info';
+    case 'kpi':
+      return c.label || 'KPI';
+    case 'table':
+      return c.caption || 'Table';
+    case 'liveKpi':
+      return c.label || 'Live KPI';
+    case 'timeline':
+      return c.caption || 'Timeline';
+    case 'section':
+      return c.title || c.layout;
+    case 'dataTable':
+      return c.caption || 'Data table';
+    case 'dataKpi':
+      return c.label || 'Data KPI';
+    case 'dataCards':
+      return c.caption || 'Data cards';
+    case 'dataChart':
+      return c.caption || 'Data chart';
+  }
+}
+
 export function Inspector({ component, workbook, pick, liveSources, dataSources, previews, onChange, listLiveEnabled = false, onDataSourceChange }: Props) {
   if (!component) {
     return (
-      <section aria-labelledby="insp-h" className="panel">
+      <section aria-labelledby="insp-h" className="panel" data-testid="inspector-panel">
         <h2 id="insp-h">Inspector</h2>
         <p className="muted">Select a component in the outline to edit it.</p>
       </section>
@@ -339,8 +372,10 @@ export function Inspector({ component, workbook, pick, liveSources, dataSources,
   }
   const c = component;
   return (
-    <section aria-labelledby="insp-h" className="panel">
-      <h2 id="insp-h">Inspector: {c.type}</h2>
+    <section aria-labelledby="insp-h" className="panel" data-testid="inspector-panel">
+      <h2 id="insp-h">
+        Inspector: {c.type} <span className="muted">({componentSummaryLabel(c)})</span>
+      </h2>
       {isDataComponent(c) && (
         <>
           <DataComponentEditor component={c} dataSources={dataSources} onChange={onChange} />

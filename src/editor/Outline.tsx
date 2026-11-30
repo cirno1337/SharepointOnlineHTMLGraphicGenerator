@@ -1,4 +1,4 @@
-import type { Component, SimpleComponentType } from '../core/project';
+import { newComponent, type Component, type SimpleComponentType } from '../core/project';
 import type { Action } from './state';
 
 const TYPES: { type: SimpleComponentType; label: string }[] = [
@@ -81,20 +81,22 @@ export function Outline({ components, selectedId, onSelect, dispatch, liveEnable
   );
 
   return (
-    <section aria-labelledby="outline-h" className="panel">
+    <section aria-labelledby="outline-h" className="panel" data-testid="outline-panel">
       <h2 id="outline-h">Page outline</h2>
       <div role="group" aria-label="Add component" className="row wrap">
         {(liveEnabled ? [...TYPES, LIVE_TYPE] : TYPES).map((t) => (
           <button
             key={t.type}
             type="button"
-            onClick={() =>
+            onClick={() => {
+              const created = newComponent(t.type);
               dispatch({
-                type: 'add',
-                component: t.type,
+                type: 'insert',
+                component: created,
                 ...(selectedSection && t.type !== 'section' ? { sectionId: selectedSection.id } : {}),
-              })
-            }
+              });
+              onSelect(created.id);
+            }}
           >
             Add {t.label}
           </button>

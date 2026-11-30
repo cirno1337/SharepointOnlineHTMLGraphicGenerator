@@ -242,6 +242,7 @@ export function App() {
         <div className="layout">
         <div className="col">
           <Outline components={project.page.components} selectedId={selectedId} onSelect={setSelectedId} dispatch={dispatch} liveEnabled={LIVE_ENABLED} />
+          <Inspector component={selected} workbook={workbook} pick={pick} liveSources={project.page.liveSources} dataSources={project.page.dataSources} previews={previews} onChange={update} listLiveEnabled={LIST_LIVE_ENABLED} onDataSourceChange={(ds) => dispatch({ type: 'page', patch: { dataSources: project.page.dataSources.map((d) => (d.id === ds.id ? ds : d)) } })} />
           <DataSourcesPanel
             dataSources={project.page.dataSources}
             dispatch={dispatch}
@@ -314,7 +315,6 @@ export function App() {
           )}
           <ExportReadinessPanel readiness={readiness} onExport={exportHtml} />
           <TenantExportPanel project={project} hasErrors={hasErrors} liveEnabled={LIVE_ENABLED} listLiveEnabled={LIST_LIVE_ENABLED} />
-          <Inspector component={selected} workbook={workbook} pick={pick} liveSources={project.page.liveSources} dataSources={project.page.dataSources} previews={previews} onChange={update} listLiveEnabled={LIST_LIVE_ENABLED} onDataSourceChange={(ds) => dispatch({ type: 'page', patch: { dataSources: project.page.dataSources.map((d) => (d.id === ds.id ? ds : d)) } })} />
           <CapabilitiesPanel />
         </div>
         </div>
