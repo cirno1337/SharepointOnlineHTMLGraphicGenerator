@@ -41,3 +41,26 @@ Derived from `BACKLOG.md` and actual verified state on `agent/technical-preview-
 - **BUG-P0-03 and grouped readiness:** `TENANT_OBSERVED_ONCE` (T05-05, T05-06 PASS).
 - New finding fixed: Export profile choice missing in List LiveData-only builds (T05-06).
 - **TP-022:** unchanged (`PARTIAL`): grouped Number and Yes/No were not present visibly in the synthetic list; Date-only, MultiChoice, UserMulti values, LookupMulti, URL/Image, Location and Taxonomy remain text.
+
+### Milestone closed (2026-11-30)
+v0.5 = `TECHNICAL_PREVIEW_VALIDATED_ONCE`. Final T05 matrix, cleanup and known limitations: `docs/testing/v05-technical-preview-tenant-validation.md`, `docs/releases/v0.5-technical-preview.md`. v0.6 proposal (not started) follows.
+
+#### v0.6 proposal (prioritized, not implemented)
+- **P0:**
+  - remove stale template labels such as "(synthetic snapshot)" after rebind;
+  - normal-user soak testing on the test site;
+  - project and source usability polish (save/reopen/reconnect flow, fewer reconnect prompts).
+- **P1:**
+  - Dashboard Generation Wizard (TP-002);
+  - Accordion (TP-008) and Tabs (TP-009);
+  - further responsive polish;
+  - additional templates.
+- **P2 research (tenant evidence first, list changes need approval):**
+  - Date-only;
+  - grouped Number and Yes/No regional LiveData;
+  - MultiChoice, UserMulti, LookupMulti, URL/Image, Location and Taxonomy;
+  - a second locale;
+  - a second tenant.
+- **Platform decisions:**
+  - Browser Bridge packaging and distribution (store or enterprise deployment, update strategy);
+  - CLI connector decision (M6-A stays BLOCKED_BY_CLI_AUTH_SETUP).

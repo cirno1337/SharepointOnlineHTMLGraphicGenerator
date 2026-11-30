@@ -189,3 +189,35 @@ Tenant artifacts: `sphs-v05-t0501-demo.html` (retained temporarily for the manua
 | T05-07 Responsive | **PASS** | Wide desktop checked by automation; narrow widths checked by the user ("looks okay"). | TENANT_OBSERVED_ONCE |
 
 Tenant artifacts of this review: `sphs-v05-t0501-demo.html`, `sphs-v05-t0501-layouts.html`, `sphs-v05-t0506-live.html`, all recycled (site recycle bin) after evidence capture. No list item, permission, sharing link or setting was changed. Local files: the exported Live HTML remains in the user's Downloads folder (it contains the test site address and list id; not committed).
+
+## Final v0.5 matrix and closure (2026-11-30)
+
+| Test | Final state |
+|---|---|
+| T05-01 | PASS |
+| T05-02 | PASS |
+| T05-03 | PASS |
+| T05-04 | PASS for the types present in SYNTHETIC_LIST_A (DateTime parsing, Latest/Earliest KPIs, monthly chart grouping). Grouped Number and Yes/No regional LiveData were **not present** in the list and stay LOCALLY_TESTED, not tenant-observed. |
+| T05-05 | PASS |
+| T05-06 | PASS after the Interactive Safe List-only build fix (`3829d4f`) |
+| T05-07 | PASS (wide by automation, narrow widths by the user) |
+
+**Classification:** v0.5 = `TECHNICAL_PREVIEW_VALIDATED_ONCE`. This means one SharePoint Online tenant, one isolated test site, one synthetic list, one controlled Browser Bridge installation and one primary AUTHOR environment. The LiveData contract is experimental. v0.5 is not production-ready, not generally validated, and not Microsoft-documented at the concrete runtime-contract level.
+
+### Cleanup state
+
+| Item | State |
+|---|---|
+| `sphs-v05-t0501-demo.html` (temporary page) | recycled (site recycle bin, not emptied) |
+| `sphs-v05-t0501-layouts.html` (temporary page) | recycled (site recycle bin, not emptied) |
+| `sphs-v05-t0506-live.html` (temporary page) | recycled (site recycle bin, not emptied) |
+| Older lab and template pages | untouched (not deleted) |
+| Companion processes | stopped |
+| Studio preview servers started for the tests | stopped (a dev server the user started before the review was left running) |
+| Browser Bridge extension | development build reloaded by the user; holds no tenant state needing cleanup (session ended on disconnect) |
+| SYNTHETIC_LIST_A items and schema | unchanged |
+| Permissions | unchanged |
+| Sharing | unchanged (no link created) |
+| Local Downloads folder | contains one tenant-specific Live HTML export from T05-06; not added to Git |
+
+Release notes and known limitations: `docs/releases/v0.5-technical-preview.md`.

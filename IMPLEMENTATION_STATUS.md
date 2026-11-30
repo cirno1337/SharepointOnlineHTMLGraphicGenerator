@@ -115,3 +115,6 @@ Browser Bridge REGIONAL_SETTINGS and TIME_ZONE (fixed GETs, minimized, strict sc
 
 ## 2026-11-30 v0.5 Technical Preview: review, integration and tenant validation
 Agent branch `agent/technical-preview-v0.5` reviewed independently and merged into `feature/data-foundation` (`95fcda6`). Review fixes: flaky e2e assertion, Timeline double numbering, export profile in List-only builds, regional facts display. Gates: Vitest 616, Bridge 78, Playwright 57 with axe. Tenant validation T05-01 to T05-07 PASS once (see docs/testing/v05-technical-preview-tenant-validation.md). Readiness: **v0.5 = TECHNICAL_PREVIEW_VALIDATED_ONCE**; List LiveData and regional parsing stay EXPERIMENTAL (flagged, TENANT_OBSERVED_ONCE).
+
+## 2026-11-30 v0.5 milestone closed
+v0.5 = `TECHNICAL_PREVIEW_VALIDATED_ONCE` (one tenant, one test site, one synthetic list, one Bridge installation, one AUTHOR environment). Release notes and known limitations: `docs/releases/v0.5-technical-preview.md`. Package version stays 0.2.0; no tag; `main` not merged. v0.6 not started.

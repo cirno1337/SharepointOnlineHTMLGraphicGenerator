@@ -152,3 +152,7 @@
 - Merged the v0.5 Technical Preview work (Start experience, templates, Sections, Timeline, Export Readiness, rebind, grouped blockers, undo/redo, Chart Inspector).
 - Fixed: Timeline steps numbered once; Export profile choice in List LiveData-only builds; regional profile shows separators, grouping and negative sign.
 - Controlled tenant validation T05-01 to T05-07 passed once on an isolated synthetic test site.
+
+### 2026-11-30: v0.5 Technical Preview milestone closed
+- Release notes: `docs/releases/v0.5-technical-preview.md` (classification TECHNICAL_PREVIEW_VALIDATED_ONCE, known limitations).
+- Lint ignores the List-only Playwright build output (`dist-listonly`).

@@ -33,3 +33,6 @@ Build with `VITE_EXPERIMENTAL_EXCEL_LIVE=true` to enable an experimental mode th
 
 ## Data-bound components (M5)
 From a connected SharePoint list, Data sources -> Create component (Table, KPI or Cards) -> Add to page. Components show memory-only sample rows in Studio. They are blocked from export until you embed a confirmed snapshot (Export mode in the Inspector). See docs/audits/data-bound-components-audit.md.
+
+## v0.5 Technical Preview (validated once)
+v0.5 is a Technical Preview validated once, in one SharePoint Online test tenant, on an isolated site with a synthetic list. The SharePoint List and Excel LiveData features are experimental and off by default. See `docs/releases/v0.5-technical-preview.md` for highlights, evidence and known limitations. It is not production-ready.
