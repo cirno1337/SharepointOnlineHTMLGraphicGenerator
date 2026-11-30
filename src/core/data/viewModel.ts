@@ -175,11 +175,7 @@ export function formatDate(v: string, dateOnly: boolean): string {
 }
 
 export function formatCount(n: number, lang = 'en'): string {
-  try {
-    return new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(n);
-  } catch {
-    return String(n);
-  }
+  return numberFormat(lang, { maximumFractionDigits: 0 }).format(n);
 }
 
 const NF_CACHE = new Map<string, Intl.NumberFormat>();

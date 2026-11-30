@@ -255,4 +255,23 @@ test.describe('tenant test export', () => {
     await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Export HTML' })).toBeEnabled();
   });
+
+  test('Full-Studio accessibility audit (axe WCAG 2.1 AA + keyboard navigation)', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Use “Technical Preview Demo”' }).click();
+    await page.getByRole('button', { name: /^Section \(container\): Hero/ }).click();
+
+    await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+    const violations = await page.evaluate(async () => {
+      const w = window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: { id: string; impact: string; nodes: { html: string }[] }[] }> } };
+      const r = await w.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } });
+      return r.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.slice(0, 2).map((n) => n.html.slice(0, 120)) }));
+    });
+    expect(violations).toEqual([]);
+
+    // Keyboard Tab reaches topbar inputs/buttons cleanly
+    await page.locator('h1').focus().catch(() => undefined);
+    await page.keyboard.press('Tab');
+    await expect(page.locator(':focus')).toBeVisible();
+  });
 });

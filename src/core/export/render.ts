@@ -239,14 +239,16 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
     case 'timeline': {
       const statusLabel = { pending: 'Pending', 'in-progress': 'In progress', complete: 'Complete', blocked: 'Blocked' } as const;
       const items = c.steps
-        .map(
-          (s, i) =>
-            `<li class="sphs-timeline__step sphs-timeline__step--${s.status}">` +
-            `<div class="sphs-timeline__head"><strong>${i + 1}. ${escapeHtml(s.title)}</strong><span class="sphs-timeline__badge">${statusLabel[s.status]}</span></div>` +
+        .map((s, i) => {
+          const st = Object.prototype.hasOwnProperty.call(statusLabel, s.status) ? s.status : 'pending';
+          return (
+            `<li class="sphs-timeline__step sphs-timeline__step--${st}">` +
+            `<div class="sphs-timeline__head"><strong>${i + 1}. ${escapeHtml(s.title)}</strong><span class="sphs-timeline__badge">${statusLabel[st]}</span></div>` +
             (s.date ? `<div class="sphs-timeline__date">${escapeHtml(s.date)}</div>` : '') +
             (s.description ? `<p class="sphs-timeline__desc">${escapeHtml(s.description)}</p>` : '') +
-            `</li>`,
-        )
+            `</li>`
+          );
+        })
         .join('');
       const tid = domId(c.id);
       return `<section class="sphs-timeline" aria-labelledby="${tid}-cap"><div class="sphs-timeline__title" id="${tid}-cap">${escapeHtml(c.caption)}</div><ol class="sphs-timeline__list">${items}</ol></section>`;
@@ -264,7 +266,7 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
       ].join(' ');
       const aria = c.title.trim() ? ` aria-label="${escapeHtml(c.title.trim())}"` : '';
       const inner = c.children.map((ch) => renderComponent(ch, ctx, opts)).join('\n');
-      return `<section class="${cls}"${aria}>\n${inner}\n</section>`;
+      return `<section class="${escapeHtml(cls)}"${aria}>\n${inner}\n</section>`;
     }
   }
 }
