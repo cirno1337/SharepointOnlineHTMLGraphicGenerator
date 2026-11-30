@@ -21,7 +21,20 @@ function gitBuild(): string {
 export default defineConfig({
   plugins: [react()],
   define: { __STUDIO_VERSION__: JSON.stringify(version), __STUDIO_BUILD__: JSON.stringify(gitBuild()) },
-  build: { sourcemap: false },
+  build: {
+    sourcemap: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'react-vendor', test: /node_modules[\\/]react(-dom)?[\\/]/ },
+            { name: 'zod-vendor', test: /node_modules[\\/]zod[\\/]/ },
+            { name: 'livedata-core', test: /src[\\/]core[\\/]livedata[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   test: {
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
     environment: 'node',

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useReducer, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useReducer, useState } from 'react';
 import { isDataComponent, type DataComponent } from '../core/data/binding';
 import { resolveData, type DataContext, type PreviewSample } from '../core/data/viewModel';
 import { applyRefresh, planRefresh, type RefreshPlan } from '../core/excel/refresh';
@@ -16,7 +16,6 @@ import { LIST_LIVE_ENABLED, LIVE_ENABLED } from './flags';
 import { ExportReadinessPanel } from './ExportReadinessPanel';
 import { Inspector } from './Inspector';
 import { DataSourcesPanel } from './DataSourcesPanel';
-import { LiveDataPanel } from './LiveDataPanel';
 import { Outline } from './Outline';
 import { CapabilitiesPanel, RefreshPanel } from './Panels';
 import { Preview } from './Preview';
@@ -24,6 +23,8 @@ import { StartExperience } from './StartExperience';
 import { historyReducer, initHistory } from './state';
 import { TenantExportPanel } from './TenantExportPanel';
 import { WorkbookPanel, type Pick } from './WorkbookPanel';
+
+const LiveDataPanel = lazy(() => import('./LiveDataPanel').then((m) => ({ default: m.LiveDataPanel })));
 
 export function App() {
   const [history, dispatch] = useReducer(historyReducer, undefined, () => initHistory(emptyProject()));
@@ -306,7 +307,11 @@ export function App() {
               }}
             />
           )}
-          {LIVE_ENABLED && <LiveDataPanel project={project} dispatch={dispatch} scenario={scenario} onScenario={setScenario} />}
+          {LIVE_ENABLED && (
+            <Suspense fallback={<p className="panel muted">Loading Live Excel panel…</p>}>
+              <LiveDataPanel project={project} dispatch={dispatch} scenario={scenario} onScenario={setScenario} />
+            </Suspense>
+          )}
           <ExportReadinessPanel readiness={readiness} onExport={exportHtml} />
           <TenantExportPanel project={project} hasErrors={hasErrors} liveEnabled={LIVE_ENABLED} listLiveEnabled={LIST_LIVE_ENABLED} />
           <Inspector component={selected} workbook={workbook} pick={pick} liveSources={project.page.liveSources} dataSources={project.page.dataSources} previews={previews} onChange={update} listLiveEnabled={LIST_LIVE_ENABLED} onDataSourceChange={(ds) => dispatch({ type: 'page', patch: { dataSources: project.page.dataSources.map((d) => (d.id === ds.id ? ds : d)) } })} />

@@ -6,18 +6,20 @@ import { defineConfig } from 'vite';
  * browser-bridge-extension/dist (manifest.json, popup.html/css, popup.js, background.js). Not part of the Studio
  * bundle and never exported. Minification is off so the injected function stays readable and auditable.
  */
+const ROOT = import.meta.dirname;
+
 export default defineConfig({
-  root: __dirname,
-  publicDir: resolve(__dirname, 'public'),
+  root: ROOT,
+  publicDir: resolve(ROOT, 'public'),
   build: {
-    outDir: resolve(__dirname, 'dist'),
+    outDir: resolve(ROOT, 'dist'),
     emptyOutDir: true,
     target: 'es2022',
     minify: false,
     sourcemap: false,
     modulePreload: false,
     rollupOptions: {
-      input: { popup: resolve(__dirname, 'src/popup.ts'), background: resolve(__dirname, 'src/background.ts') },
+      input: { popup: resolve(ROOT, 'src/popup.ts'), background: resolve(ROOT, 'src/background.ts') },
       output: { entryFileNames: '[name].js', chunkFileNames: 'shared-[hash].js', format: 'es' },
     },
   },
