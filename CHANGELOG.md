@@ -130,3 +130,6 @@
 
 ### 2026-11-30 addendum: gate removal
 - Removed the temporary `VITE_EXPERIMENTAL_LIST_LIVE_TENANT_TEST` flag and the L2-PERM export gate. Experimental builds export List LiveData after the explicit acknowledgement; default builds cannot. New acknowledgement text and permission notice (observed once; Studio does not control authorization).
+
+### 2026-11-30 addendum: chart page component
+- New data component `dataChart` (bar, line, doughnut) with summary, value labels and a data table; works as snapshot, design preview and experimental Live SharePoint List; covered by ZERO_DATA_AT_REST, unit, Playwright and axe tests.

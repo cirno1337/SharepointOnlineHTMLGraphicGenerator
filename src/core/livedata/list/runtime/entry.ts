@@ -1,12 +1,14 @@
 /* SharePoint HTML Studio: List LiveData runtime. EXPERIMENTAL, observed contract observed-2026-11-list-r1.
  *
  * Reads the list rows that the SharePoint HTML viewer injects into this frame (window.__LD_RESULTS__), projects them
- * at once to the fields each component declares (the host delivers every field), and renders Data Table, KPI and
- * Cards with textContent only. It makes NO network request, uses NO browser storage, keeps no raw result and logs
+ * at once to the fields each component declares (the host delivers every field), and renders Data Table, KPI, Cards
+ * and Chart with textContent (and createElementNS for chart SVG) only. It makes NO network request, uses NO browser storage, keeps no raw result and logs
  * nothing. The only message it posts is the fixed refresh request observed on Microsoft-generated pages.
  * Undocumented: Microsoft may change or remove this behavior without notice. Built from TypeScript by
  * `npm run runtime:list` (src/core/livedata/list/runtime/entry.ts). */
-import type { DataCardsComponent, DataComponent, DataKpiComponent, DataTableComponent } from '../../../data/binding';
+import type { DataCardsComponent, DataChartComponent, DataComponent, DataKpiComponent, DataTableComponent } from '../../../data/binding';
+import { chartComponentViewModel } from '../../../data/chart';
+import { chartTree, type ChartNode } from '../../../export/renderChart';
 import { neededFields } from '../../../data/bindingCore';
 import { interactiveTableState, PAGE_SIZES, type InteractiveQuery, type PageSize } from '../../../data/interactiveTable';
 import type { DataSource, StudioField } from '../../../data/types';
@@ -259,10 +261,29 @@ function renderCards(c: DataCardsComponent, r: Resolved, lang: string): HTMLElem
   return box;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/** The chart element tree as DOM: createElement(NS), setAttribute and text nodes only (never markup). */
+function chartDom(node: ChartNode | string, svg: boolean): Node {
+  if (typeof node === 'string') return document.createTextNode(node);
+  const inSvg = svg || node.t === 'svg';
+  const e = inSvg ? document.createElementNS(SVG_NS, node.t) : document.createElement(node.t);
+  for (const [k, v] of Object.entries(node.a ?? {})) e.setAttribute(k, v);
+  for (const ch of node.c ?? []) e.appendChild(chartDom(ch, inSvg));
+  return e;
+}
+
+function renderChartLive(c: DataChartComponent, r: Resolved, lang: string): HTMLElement {
+  const { vm, note } = chartComponentViewModel(c, r, lang);
+  const box = el('div', 'sphs-list-live__chart');
+  box.appendChild(chartDom(chartTree(vm, c.id, { showTable: c.showTable, note }), false));
+  return box;
+}
+
 function renderResolved(c: DataComponent, r: Resolved, lang: string): HTMLElement | null {
   if (r.state !== 'ready' && r.state !== 'empty') return null;
   if (c.type === 'dataTable') return renderTable(c, r, lang);
   if (c.type === 'dataKpi') return r.state === 'ready' ? renderKpi(c, r, lang) : null;
+  if (c.type === 'dataChart') return renderChartLive(c, r, lang);
   return renderCards(c, r, lang);
 }
 

@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { DataCardsComponent, DataComponent, DataKpiComponent, DataTableComponent } from '../src/core/data/binding';
+import type { DataCardsComponent, DataChartComponent, DataComponent, DataKpiComponent, DataTableComponent } from '../src/core/data/binding';
 import type { DataSource } from '../src/core/data/types';
 import { renderPage } from '../src/core/export/render';
 import { listSpItemUrl } from '../src/core/livedata/list/provider';
@@ -37,6 +37,8 @@ const b = (fields: string[], extra: Partial<DataTableComponent['binding']> = {})
 const table: DataTableComponent = { id: 't1', type: 'dataTable', caption: 'Items', showHeader: true, density: 'comfortable', striped: false, maxRows: 25, emptyText: 'No rows to show.', binding: b(['Title', 'SyntheticCol12'], { sorts: [{ field: 'Title', direction: 'asc' }] }) };
 const kpi: DataKpiComponent = { id: 'k1', type: 'dataKpi', label: 'Open items', calc: { fn: 'count' }, prefix: '', suffix: '', emptyText: 'No value', binding: b([], { filters: [{ field: 'SyntheticCol12', op: 'equals', value: 'Open' }] }) };
 const cards: DataCardsComponent = { id: 'c1', type: 'dataCards', caption: 'Cards', titleField: 'Title', statusField: 'SyntheticCol12', columns: 3, density: 'comfortable', statusAccent: true, maxCards: 12, emptyText: 'No items to show.', binding: b(['Title', 'SyntheticCol12']) };
+
+const chart: DataChartComponent = { id: 'g1', type: 'dataChart', caption: 'Items by status', chart: { kind: 'bar', groupBy: 'SyntheticCol12', agg: 'count' }, showTable: true, emptyText: 'No data to chart.', binding: b(['SyntheticCol12']) };
 
 function project(components: DataComponent[]): Project {
   const p = emptyProject();
@@ -178,6 +180,18 @@ test('interactive live table: keyboard search, sort and pages; axe clean', async
   await page.locator('input[type="search"]').fill('');
   await s.getByRole('button', { name: 'Next page' }).click();
   await expect(s.locator('p.sphs-data-note[role="status"]')).toContainText('Page 2 of 3');
+  expect(requests.filter((u) => !u.startsWith('file:'))).toEqual([]);
+  expect(await axeViolations(browser, path, ok())).toEqual([]);
+});
+
+test('live chart page component: SVG and data table from delivered rows, no network; axe clean', async ({ page, browser }) => {
+  const path = writePage([chart, { ...chart, id: 'g2', caption: 'Items by status (doughnut)', chart: { ...chart.chart, kind: 'doughnut' } }]);
+  const requests = await openAsHost(page, path, ok());
+  const s = page.locator('[data-sphs-list-live="chart"]').first();
+  await expect(s).toHaveAttribute('data-sphs-state', 'LIVE');
+  await expect(s.locator('svg[role="img"]')).toBeVisible();
+  await expect(s.locator('table tbody tr').first()).toBeVisible();
+  await expect(s).toContainText('Drawn from the LiveData rows SharePoint currently delivered to you');
   expect(requests.filter((u) => !u.startsWith('file:'))).toEqual([]);
   expect(await axeViolations(browser, path, ok())).toEqual([]);
 });

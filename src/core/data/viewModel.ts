@@ -1,5 +1,5 @@
 import type { DataCardsComponent, DataComponent, DataKpiComponent, DataTableComponent } from './binding';
-import { isCalcValid, MAX_CARDS, MAX_COMPONENT_ROWS, MAX_LIVE_TABLE_ROWS, neededFields } from './bindingCore';
+import { isCalcValid, isChartValid, MAX_CARDS, MAX_COMPONENT_ROWS, MAX_LIVE_TABLE_ROWS, neededFields } from './bindingCore';
 import { aggregate, applyFilters, sortRecords, type FilterSpec, type SortSpec } from './transform';
 import type { DataSource, StudioDataSetSchema, StudioField, StudioRecord, StudioValue } from './types';
 
@@ -97,6 +97,10 @@ export function resolveData(c: DataComponent, dataSources: DataSource[], ctx?: D
   if (missing.length > 0) return none('missing-field', `The column "${missing[0]}" is no longer in the data source schema.`, { schema, source });
   if (c.type === 'dataKpi' && !isCalcValid(c.calc.fn, c.calc.field ? schema.fields.find((f) => f.internalName === c.calc.field) : undefined)) {
     return none('invalid-calculation', 'This calculation is not valid for the selected column type.', { schema, source });
+  }
+  if (c.type === 'dataChart') {
+    const fd = (n: string | undefined) => (n ? schema.fields.find((f) => f.internalName === n) : undefined);
+    if (!isChartValid(c.chart.agg, fd(c.chart.groupBy), fd(c.chart.valueField))) return none('invalid-calculation', 'Sum, average, minimum and maximum need a number column; the grouping column must be readable.', { schema, source });
   }
   if (b.mode === 'live') {
     const live = ctx?.live?.[source.id];

@@ -2,8 +2,10 @@ import type { DataComponent } from '../data/binding';
 import { LIST_FRESHNESS_HINT } from '../livedata/list/constants';
 import type { DataSource } from '../data/types';
 import { neededFields as neededFieldsOf } from '../data/bindingCore';
+import { chartComponentViewModel } from '../data/chart';
 import { cardsViewModel, kpiViewModel, resolveData, tableViewModel, type DataContext } from '../data/viewModel';
 import { escapeHtml } from './escape';
+import { renderChart } from './renderChart';
 
 /**
  * HTML for data-bound components. Every value is escaped text: no innerHTML, no links from list values, no script.
@@ -51,7 +53,7 @@ function renderListLivePlaceholder(c: DataComponent, source: DataSource, index: 
   const cfg = { v: 1, src: index, comp: liveConfigComponent(c), fields, sourceId: source.id, lang };
   const id = domId(c.id);
   const title = c.type === 'dataKpi' ? c.label : c.caption || 'Data';
-  const kind = c.type === 'dataTable' ? 'table' : c.type === 'dataKpi' ? 'kpi' : 'cards';
+  const kind = c.type === 'dataTable' ? 'table' : c.type === 'dataKpi' ? 'kpi' : c.type === 'dataChart' ? 'chart' : 'cards';
   const head = c.type === 'dataKpi' ? `<span class="sphs-kpi__label" id="${id}-label">${escapeHtml(title)}</span>` : `<h2 class="sphs-list-live__title" id="${id}-label">${escapeHtml(title)}</h2>`;
   return (
     `<section class="sphs-list-live${c.type === 'dataKpi' ? ' sphs-kpi sphs-data-kpi' : ''}" role="group" aria-labelledby="${id}-label" data-sphs-list-live="${kind}" data-sphs-state="LOADING" data-sphs-cfg="${escapeHtml(JSON.stringify(cfg))}">` +
@@ -92,6 +94,11 @@ export function renderDataComponent(c: DataComponent, dataSources: DataSource[],
       `<table class="${cls}" aria-describedby="${id}-note"><caption>${escapeHtml(c.caption)}</caption>${head}<tbody>${body}</tbody></table>` +
       `<p class="sphs-data-note" id="${id}-note">${escapeHtml(vm.note)}${vm.warnings.length ? ` ${escapeHtml(vm.warnings.join(' '))}` : ''}</p></div>`
     );
+  }
+  if (c.type === 'dataChart') {
+    if (resolved.state !== 'ready' && resolved.state !== 'empty') return stateBlock(title, resolved.message, c.id);
+    const { vm, note } = chartComponentViewModel(c, resolved, lang);
+    return renderChart(vm, c.id, { showTable: c.showTable, note });
   }
   if (c.type === 'dataKpi') {
     const vm = kpiViewModel(c, resolved, lang);
@@ -155,5 +162,8 @@ export const DATA_CSS = `
 .sphs-itable__sort{font:inherit;font-weight:600;border:0;background:none;padding:0;cursor:pointer;text-align:left;color:inherit;text-decoration:underline}
 .sphs-itable button:focus-visible,.sphs-itable input:focus-visible,.sphs-itable select:focus-visible{outline:3px solid #005a9e;outline-offset:2px}
 .sphs-itable__pager button:disabled{opacity:.6;cursor:default}
+.sphs-chart{margin:0;display:flex;flex-direction:column;gap:.4rem}
+.sphs-chart figcaption{font-weight:600}
+.sphs-chart svg{max-width:40rem;height:auto}
 .sphs-accent-0{border-left-color:#0f6cbd}.sphs-accent-1{border-left-color:#0b6a0b}.sphs-accent-2{border-left-color:#8a5a00}.sphs-accent-3{border-left-color:#a4262c}.sphs-accent-4{border-left-color:#5c2e91}.sphs-accent-5{border-left-color:#005b70}.sphs-accent-6{border-left-color:#4a4a4a}
 `.trim();

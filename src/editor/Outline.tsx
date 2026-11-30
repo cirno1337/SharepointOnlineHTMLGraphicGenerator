@@ -35,6 +35,8 @@ export function summary(c: Component): string {
       return `Data KPI: ${c.label} (${c.binding.mode})`;
     case 'dataCards':
       return `Data cards: ${c.caption || 'untitled'} (${c.binding.mode})`;
+    case 'dataChart':
+      return `Data chart: ${c.caption || 'untitled'} (${c.chart.kind}, ${c.binding.mode})`;
     case 'liveKpi':
       return `Live KPI: ${c.label} (${c.worksheet}, ${c.selector.type === 'label-adjacent' ? 'row label' : 'removed cell selection'}, experimental)`;
   }

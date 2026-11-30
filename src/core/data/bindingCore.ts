@@ -13,6 +13,10 @@ export function neededFields(c: DataComponent): string[] {
   const names = new Set<string>(c.binding.fields);
   if (c.type === 'dataKpi' && c.calc.field) names.add(c.calc.field);
   if (c.type === 'dataCards') for (const n of [c.titleField, c.subtitleField, c.bodyField, c.statusField, c.metaField]) if (n) names.add(n);
+  if (c.type === 'dataChart') {
+    names.add(c.chart.groupBy);
+    if (c.chart.agg !== 'count' && c.chart.valueField) names.add(c.chart.valueField);
+  }
   for (const f of c.binding.filters) names.add(f.field);
   for (const s of c.binding.sorts) names.add(s.field);
   return [...names];
@@ -37,3 +41,8 @@ export function isCalcValid(fn: AggFn, f: Pick<StudioField, 'type'> | undefined)
   return !!f && validAggregations(f).includes(fn);
 }
 
+/** A chart groups by any readable column; sum, average, minimum and maximum need a number column. */
+export function isChartValid(agg: string, groupBy: Pick<StudioField, 'type'> | undefined, value: Pick<StudioField, 'type'> | undefined): boolean {
+  if (!groupBy || groupBy.type === 'attachments' || groupBy.type === 'json') return false;
+  return agg === 'count' || (!!value && NUMERIC.includes(value.type));
+}

@@ -1,6 +1,7 @@
+import type { DataChartComponent } from './binding';
 import { isBlank } from './transform';
 import type { StudioDataSetSchema, StudioField, StudioRecord, StudioValue } from './types';
-import { formatCount, formatValue } from './viewModel';
+import { formatCount, formatValue, type Resolved } from './viewModel';
 
 /**
  * Chart foundation (local, provider-neutral). Groups records by one field and aggregates per group. Rendered by
@@ -48,11 +49,13 @@ export function chartViewModel(records: StudioRecord[], schema: StudioDataSetSch
     if (!vf || !NUMERIC.has(vf.type)) return { ok: false, title: spec.title, message: 'Sum, average, minimum and maximum need a number column.' };
   }
   const groups = new Map<string, number[]>();
+  const order = new Map<string, string | number>();
   let blank = 0;
   for (const r of records) {
     const raw = r.values[g.internalName] ?? null;
     const key = isBlank(raw) ? '(blank)' : formatValue(g, raw, lang);
     if (key === '(blank)') blank++;
+    if (!order.has(key)) order.set(key, typeof raw === 'number' || typeof raw === 'string' ? raw : key);
     const list = groups.get(key) ?? [];
     if (spec.agg === 'count') list.push(1);
     else {
@@ -70,7 +73,9 @@ export function chartViewModel(records: StudioRecord[], schema: StudioDataSetSch
   };
   let pts = [...groups.entries()].map(([label, xs]) => ({ label, value: agg(xs) })).filter((p): p is { label: string; value: number } => p.value !== null && Number.isFinite(p.value));
   // stable, readable order: largest first for bar/doughnut, label order for line
-  pts = spec.type === 'line' ? pts.sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0)) : pts.sort((a, b) => b.value - a.value || (a.label < b.label ? -1 : 1));
+  const ord = (l: string) => (l === '(blank)' ? '\uffff' : (order.get(l) ?? l));
+  const cmp = (a: string | number, b: string | number) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
+  pts = spec.type === 'line' ? pts.sort((a, b) => cmp(ord(a.label), ord(b.label))) : pts.sort((a, b) => b.value - a.value || (a.label < b.label ? -1 : 1));
   let other = 0;
   if (pts.length > MAX_CATEGORIES && (spec.agg === 'count' || spec.agg === 'sum')) {
     const rest = pts.slice(MAX_CATEGORIES - 1);
@@ -90,4 +95,24 @@ export function chartViewModel(records: StudioRecord[], schema: StudioDataSetSch
       ? 'No data to chart.'
       : `${valueLabel} by ${g.displayName}: ${points.length} group${points.length === 1 ? '' : 's'}${top && spec.type !== 'line' ? `; highest ${top.label} (${top.text})` : ''}${other ? `; ${other} more group${other === 1 ? '' : 's'} ${spec.agg === 'count' || spec.agg === 'sum' ? 'combined as Other' : 'not shown'}` : ''}${blank ? `; ${blank} row${blank === 1 ? '' : 's'} without a ${g.displayName}` : ''}.`;
   return { ok: true, title: spec.title, type: spec.type, points, total: records.length, blankGroups: blank, otherGroups: other, summary, valueLabel, groupLabel: g.displayName };
+}
+
+/**
+ * A page chart component (dataChart) from its resolved rows: preview, snapshot or live. The provenance note says
+ * where the numbers come from, like the KPI and the table do.
+ */
+export function chartComponentViewModel(c: DataChartComponent, r: Resolved, lang = 'en'): { vm: ChartViewModel; note: string } {
+  const title = c.caption || 'Chart';
+  if (!r.schema || (r.state !== 'ready' && r.state !== 'empty')) return { vm: { ok: false, title, message: r.message || 'This chart could not be drawn.' }, note: '' };
+  if (r.records.length === 0) return { vm: { ok: false, title, message: c.emptyText }, note: '' };
+  const vm = chartViewModel(r.records, r.schema, { type: c.chart.kind, title, groupBy: c.chart.groupBy, agg: c.chart.agg, ...(c.chart.valueField ? { valueField: c.chart.valueField } : {}) }, lang);
+  const n = r.records.length;
+  const rows = `${n} row${n === 1 ? '' : 's'}`;
+  const note =
+    r.origin === 'live'
+      ? r.mock
+        ? `Mock LiveData preview from ${rows}; in SharePoint it is drawn from the LiveData rows currently delivered by SharePoint.`
+        : `Drawn from the LiveData rows SharePoint currently delivered to you (${rows} after filters, ${r.rowsRead} delivered).`
+      : `Based on a ${r.origin === 'snapshot' ? 'snapshot' : 'preview'} of ${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'}${r.sample ? ' (a sample, not the whole list)' : ''}.`;
+  return { vm, note };
 }

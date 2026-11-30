@@ -13,6 +13,7 @@ const KINDS: { kind: DraftKind; label: string }[] = [
   { kind: 'dataTable', label: 'Table' },
   { kind: 'dataKpi', label: 'KPI' },
   { kind: 'dataCards', label: 'Cards' },
+  { kind: 'dataChart', label: 'Chart' },
 ];
 
 interface WizardProps {

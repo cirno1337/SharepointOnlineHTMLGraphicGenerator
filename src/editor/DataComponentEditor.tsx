@@ -1,4 +1,5 @@
-import { AGG_LABEL, FILTER_OP_LABEL, filterValueFor, isCalcValid, MAX_CARDS, MAX_COMPONENT_ROWS, validAggregations, validFilterOps, type DataComponent } from '../core/data/binding';
+import { AGG_LABEL, CHART_AGG_FNS, CHART_KINDS, FILTER_OP_LABEL, filterValueFor, isCalcValid, MAX_CARDS, MAX_COMPONENT_ROWS, validAggregations, validFilterOps, type DataChartComponent, type DataComponent } from '../core/data/binding';
+import { MAX_CATEGORIES } from '../core/data/chart';
 import type { AggFn, FilterSpec, SortSpec } from '../core/data/transform';
 import type { DataSource, StudioField } from '../core/data/types';
 
@@ -171,6 +172,52 @@ function SortEditor({ source, sorts, onChange }: { source: DataSource | undefine
   );
 }
 
+const CHART_KIND_LABEL: Record<DataChartComponent['chart']['kind'], string> = { bar: 'Bar', line: 'Line', doughnut: 'Doughnut' };
+const NUMBER_TYPES = new Set(['number', 'currency', 'counter']);
+
+/** Chart DATA settings. The binding's fields always follow the grouping and value columns. */
+function ChartEditor({ c, source, onChange }: { c: DataChartComponent; source: DataSource | undefined; onChange: (c: DataComponent) => void }) {
+  const set = (chart: DataChartComponent['chart']) => onChange({ ...c, chart, binding: { ...c.binding, fields: [chart.groupBy, ...(chart.agg !== 'count' && chart.valueField ? [chart.valueField] : [])].filter(Boolean) } });
+  const hasNumber = (source?.schema.fields ?? []).some((f) => NUMBER_TYPES.has(f.type) && source?.fieldSettings[f.internalName]?.include === true);
+  return (
+    <>
+      <label className="field">
+        Chart type
+        <select aria-label="Chart type" value={c.chart.kind} onChange={(e) => set({ ...c.chart, kind: (CHART_KINDS as readonly string[]).includes(e.target.value) ? (e.target.value as DataChartComponent['chart']['kind']) : 'bar' })}>
+          {CHART_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {CHART_KIND_LABEL[k]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <FieldSelect label="Group by column" source={source} value={c.chart.groupBy || undefined} optional={false} only={(f) => !NUMBER_TYPES.has(f.type) || f.type === 'number'} onChange={(v) => set({ ...c.chart, groupBy: v ?? '' })} />
+      <label className="field">
+        Value
+        <select
+          aria-label="Chart value"
+          value={c.chart.agg}
+          onChange={(e) => {
+            const agg = (CHART_AGG_FNS as readonly string[]).includes(e.target.value) ? (e.target.value as DataChartComponent['chart']['agg']) : 'count';
+            // a value aggregation needs a number column: pick the first offered one so the chart is valid at once
+            const firstNumber = (source?.schema.fields ?? []).find((f) => NUMBER_TYPES.has(f.type) && source?.fieldSettings[f.internalName]?.include === true && !f.system);
+            set({ ...c.chart, agg, ...(agg !== 'count' && !c.chart.valueField && firstNumber ? { valueField: firstNumber.internalName } : {}) });
+          }}
+        >
+          {CHART_AGG_FNS.filter((a) => a === 'count' || hasNumber).map((a) => (
+            <option key={a} value={a}>
+              {a === 'count' ? 'Count rows' : AGG_LABEL[a]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {c.chart.agg !== 'count' && <FieldSelect label="Number column" source={source} value={c.chart.valueField} optional={false} only={(f) => NUMBER_TYPES.has(f.type)} onChange={(v) => set({ ...c.chart, ...(v ? { valueField: v } : {}) })} />}
+      {c.chart.kind === 'line' && <p className="muted">A line chart joins the groups in column order (dates and numbers ascending). Use it for a column with an order, such as a date.</p>}
+      <p className="muted">At most {MAX_CATEGORIES} groups are drawn. For counts and sums the rest are combined as Other; for averages, minimums and maximums they are not shown, and the summary says so.</p>
+    </>
+  );
+}
+
 /**
  * Configuration of a data-bound component: DATA, DISPLAY, BEHAVIOR and ACCESSIBILITY. Used by the add-to-page wizard
  * and by the Inspector. Only choices that can work are offered (aggregations and operators follow the column type).
@@ -312,6 +359,27 @@ export function DataComponentEditor({ component: c, dataSources, onChange }: Pro
             <input value={c.emptyText} onChange={(e) => onChange({ ...c, emptyText: e.target.value })} />
           </label>
           <p className="muted">The label and the sentence describing the calculation are announced together with the value.</p>
+        </>
+      )}
+
+      {c.type === 'dataChart' && (
+        <>
+          <ChartEditor c={c} source={source} onChange={onChange} />
+          <FiltersEditor source={source} filters={c.binding.filters as FilterSpec[]} onChange={(filters) => setBinding({ filters })} />
+          <h4>Display</h4>
+          <label className="field">
+            Title
+            <input value={c.caption} onChange={(e) => onChange({ ...c, caption: e.target.value })} />
+          </label>
+          <h4>Accessibility</h4>
+          <label>
+            <input type="checkbox" checked={c.showTable} onChange={(e) => onChange({ ...c, showTable: e.target.checked })} /> Show the data table under the chart (recommended: the numbers stay readable without the picture)
+          </label>
+          <p className="muted">The chart has a text summary, every bar, point and segment is labelled with its value, and colour is never the only distinction.</p>
+          <label className="field">
+            Empty-state text
+            <input value={c.emptyText} onChange={(e) => onChange({ ...c, emptyText: e.target.value })} />
+          </label>
         </>
       )}
 

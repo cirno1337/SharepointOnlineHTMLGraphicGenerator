@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { describe, expect, it } from 'vitest';
-import type { DataCardsComponent, DataComponent, DataKpiComponent, DataTableComponent } from '../src/core/data/binding';
+import type { DataCardsComponent, DataChartComponent, DataComponent, DataKpiComponent, DataTableComponent } from '../src/core/data/binding';
 import { DiagnosticsLog, formatDiagnostics } from '../src/core/data/diagnostics';
 import { buildSnapshot } from '../src/core/data/snapshot';
 import type { DataSource, StudioRecord } from '../src/core/data/types';
@@ -49,6 +49,7 @@ const source: DataSource = {
 const b = (fields: string[], extra: Partial<DataTableComponent['binding']> = {}) => ({ dataSourceId: 'zd1', fields, filters: [], sorts: [], mode: 'live' as const, ...extra });
 const table: DataTableComponent = { id: 't', type: 'dataTable', caption: 'Items', showHeader: true, density: 'comfortable', striped: false, maxRows: 25, emptyText: 'No rows to show.', binding: b(['Title', 'Owner', 'Project'], { filters: [{ field: 'Status', op: 'equals', value: CONFIG_VALUE }] }) };
 const kpi: DataKpiComponent = { id: 'k', type: 'dataKpi', label: 'Open', calc: { fn: 'count' }, prefix: '', suffix: '', emptyText: 'No value', binding: b([]) };
+const chart: DataChartComponent = { id: 'g', type: 'dataChart', caption: 'Items by owner', chart: { kind: 'bar', groupBy: 'Owner', agg: 'count' }, showTable: true, emptyText: 'No data to chart.', binding: b(['Owner']) };
 const cards: DataCardsComponent = { id: 'c', type: 'dataCards', caption: 'Cards', titleField: 'Title', statusField: 'Status', metaField: 'Owner', columns: 3, density: 'comfortable', statusAccent: true, maxCards: 12, emptyText: 'No items to show.', binding: b(['Title', 'Status', 'Owner']) };
 
 // 1. Browser Bridge preview rows (memory only) carrying every sentinel
@@ -65,7 +66,8 @@ function dirtyProject(): Project {
   const snapComp = { ...table, binding: { ...table.binding, mode: 'snapshot' as const } };
   const snap = buildSnapshot(snapComp, source, preview);
   const liveWithSnap: DataTableComponent = { ...table, binding: { ...table.binding, snapshot: snap } };
-  return projectWith([liveWithSnap, kpi, cards]);
+  const chartSnap = buildSnapshot({ ...chart, binding: { ...chart.binding, mode: 'snapshot' as const } }, source, preview);
+  return projectWith([liveWithSnap, kpi, cards, { ...chart, binding: { ...chart.binding, snapshot: chartSnap } }]);
 }
 
 function assertNoSentinel(where: string, text: string): void {
@@ -130,7 +132,7 @@ describe('ZERO_DATA_AT_REST: Live SharePoint List mode', () => {
     const logs: string[] = [];
     const vc = new VirtualConsole();
     vc.on('jsdomError', (e) => logs.push(String(e)));
-    const html = renderPage(projectWith([table, kpi, cards]), undefined, undefined, { listLive: true });
+    const html = renderPage(projectWith([table, kpi, cards, chart]), undefined, undefined, { listLive: true });
     let consoleCalls = 0;
     const dom = new JSDOM(html, {
       runScripts: 'dangerously',
@@ -145,6 +147,7 @@ describe('ZERO_DATA_AT_REST: Live SharePoint List mode', () => {
     const text = dom.window.document.body.textContent ?? '';
     expect(text).toContain(S.row); // approved, displayed in memory
     expect(text).toContain(S.person);
+    expect(dom.window.document.querySelector('[data-sphs-list-live="chart"] svg')?.textContent).toContain(S.person); // chart drawn in memory
     expect(text).not.toContain(S.unused); // unselected column never rendered
     expect(Object.keys((dom.window as unknown as { __LD_RESULTS__: Record<string, unknown> }).__LD_RESULTS__)).toEqual([]);
     expect(consoleCalls).toBe(0);

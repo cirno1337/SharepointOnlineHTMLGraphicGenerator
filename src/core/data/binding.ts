@@ -107,17 +107,39 @@ export const DataCardsSchema = z.object({
   binding: DataBindingSchema,
 });
 
+/**
+ * Chart (bar, line, doughnut) grouped by one column. Static, script-free SVG plus a data table in snapshot exports; in
+ * Live SharePoint List mode the List runtime draws the same SVG from the projected rows (textContent only).
+ */
+export const CHART_KINDS = ['bar', 'line', 'doughnut'] as const;
+export const CHART_AGG_FNS = ['count', 'sum', 'average', 'min', 'max'] as const;
+export const DataChartSchema = z.object({
+  ...baseId,
+  type: z.literal('dataChart'),
+  caption: text(300),
+  chart: z.object({
+    kind: z.enum(CHART_KINDS).default('bar'),
+    groupBy: InternalNameSchema,
+    agg: z.enum(CHART_AGG_FNS).default('count'),
+    valueField: InternalNameSchema.optional(),
+  }),
+  showTable: z.boolean().default(true),
+  emptyText: text(200).default('No data to chart.'),
+  binding: DataBindingSchema,
+});
+
 export type DataTableComponent = z.infer<typeof DataTableSchema>;
 export type DataKpiComponent = z.infer<typeof DataKpiSchema>;
 export type DataCardsComponent = z.infer<typeof DataCardsSchema>;
-export type DataComponent = DataTableComponent | DataKpiComponent | DataCardsComponent;
-export const DATA_COMPONENT_TYPES = ['dataTable', 'dataKpi', 'dataCards'] as const;
+export type DataChartComponent = z.infer<typeof DataChartSchema>;
+export type DataComponent = DataTableComponent | DataKpiComponent | DataCardsComponent | DataChartComponent;
+export const DATA_COMPONENT_TYPES = ['dataTable', 'dataKpi', 'dataCards', 'dataChart'] as const;
 export function isDataComponent(c: { type: string }): c is DataComponent {
   return (DATA_COMPONENT_TYPES as readonly string[]).includes(c.type);
 }
 
 import { DATES, NUMERIC, TEXTLIKE } from './bindingCore';
-export { neededFields, validAggregations, isCalcValid } from './bindingCore';
+export { neededFields, validAggregations, isCalcValid, isChartValid } from './bindingCore';
 
 /** Filter operators offered for a column type (never an operator that cannot work on it). */
 export function validFilterOps(type: StudioFieldType): FilterOp[] {

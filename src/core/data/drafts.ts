@@ -1,4 +1,4 @@
-import { AGG_FNS, MAX_CARDS, MAX_COMPONENT_ROWS, type DataBinding, type DataCardsComponent, type DataComponent, type DataKpiComponent, type DataTableComponent } from './binding';
+import { AGG_FNS, MAX_CARDS, MAX_COMPONENT_ROWS, type DataBinding, type DataCardsComponent, type DataChartComponent, type DataComponent, type DataKpiComponent, type DataTableComponent } from './binding';
 import { newId, type Project } from '../project';
 import type { Suggestion } from './suggest';
 import type { DataSource, StudioField } from './types';
@@ -7,7 +7,7 @@ import type { DataSource, StudioField } from './types';
  * Starting points for data components, built from the schema and the user's current field selection. Nothing here
  * touches rows. A draft is only ever added to the page by an explicit "Add to page".
  */
-export type DraftKind = 'dataTable' | 'dataKpi' | 'dataCards';
+export type DraftKind = 'dataTable' | 'dataKpi' | 'dataCards' | 'dataChart';
 
 const MAX_DEFAULT_COLUMNS = 8;
 const TEXTISH = ['text', 'long-text', 'unknown'];
@@ -65,13 +65,21 @@ export function draftCards(source: DataSource, selected: string[]): DataCardsCom
   };
 }
 
+/** A bar chart counting rows per category: the first choice column, else the first text-like or date column. */
+export function draftChart(source: DataSource, selected: string[]): DataChartComponent {
+  const fs = selectedFields(source, selected);
+  const group = first(fs, (f) => f.type === 'choice') ?? first(fs, (f) => ['text', 'person', 'lookup', 'boolean'].includes(f.type)) ?? first(fs, (f) => DATES.includes(f.type)) ?? fs[0];
+  const groupBy = group?.internalName ?? '';
+  return { id: newId(), type: 'dataChart', caption: group ? `Rows by ${group.displayName}` : source.displayName, chart: { kind: 'bar', groupBy, agg: 'count' }, showTable: true, emptyText: 'No data to chart.', binding: binding(source, groupBy ? [groupBy] : []) };
+}
+
 export function draftFor(kind: DraftKind, source: DataSource, selected: string[]): DataComponent {
-  return kind === 'dataTable' ? draftTable(source, selected) : kind === 'dataKpi' ? draftKpi(source, selected) : draftCards(source, selected);
+  return kind === 'dataTable' ? draftTable(source, selected) : kind === 'dataKpi' ? draftKpi(source, selected) : kind === 'dataChart' ? draftChart(source, selected) : draftCards(source, selected);
 }
 
 /**
- * A suggestion becomes a draft only for components that exist in this milestone (table, KPI, cards). Charts, filters
- * and timelines are not available yet, so those suggestions have no draft and are shown as such.
+ * A suggestion becomes a draft only for components that exist (table, KPI, cards, chart). Filters and timelines are
+ * not available yet, so those suggestions have no draft and are shown as such.
  */
 export function draftFromSuggestion(s: Suggestion, source: DataSource): DataComponent | null {
   const f = source.schema.fields.find((x) => x.internalName === s.fields[0]);
@@ -103,6 +111,13 @@ export function draftFromSuggestion(s: Suggestion, source: DataSource): DataComp
     case 'text': {
       const t = draftTable(source, [f.internalName, ...rest.filter((n) => n !== f.internalName).slice(0, 5)]);
       return { ...t, caption: `${f.displayName} details` };
+    }
+    case 'sum-by-choice': {
+      // fields: [number, choice]
+      const g = source.schema.fields.find((x) => x.internalName === s.fields[1]);
+      if (!g) return null;
+      const c = draftChart(source, [g.internalName]);
+      return { ...c, caption: `${f.displayName} by ${g.displayName}`, chart: { kind: 'bar', groupBy: g.internalName, agg: 'sum', valueField: f.internalName }, binding: { ...c.binding, fields: [g.internalName, f.internalName] } };
     }
     default:
       return null;

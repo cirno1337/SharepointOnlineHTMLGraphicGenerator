@@ -100,3 +100,6 @@ L2-RB-01 PASS (Studio-generated page, all components live, zero list values in t
 
 ## 2026-11-30 gate removal (D-034)
 Temporary tenant-test flag and permission export gate removed. Default build: List LiveData unavailable. `VITE_EXPERIMENTAL_LIST_LIVE=true`: configuration and export after the explicit acknowledgement and validation. Evidence unchanged (TENANT_OBSERVED_ONCE / TENANT_VALIDATED_ONCE); product EXPERIMENTAL_WORKING_FEATURE.
+
+## 2026-11-30 Chart page component (D-035)
+`dataChart` (bar, line, doughnut; count, sum, average, minimum, maximum; at most 12 groups) is a page component: wizard kind "Chart", Inspector settings, snapshot export (static SVG plus data table), mock preview and Live SharePoint List rendering through the runtime. Line charts follow the column order (dates and numbers ascending). The sum-by-choice suggestion now creates a chart draft. Readiness: CHARTS `LOCALLY_TESTED` (not tenant-tested).

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { MAX_LIVE_SOURCES } from './livedata/constants';
-import { DataCardsSchema, DataKpiSchema, DataTableSchema } from './data/binding';
+import { DataCardsSchema, DataChartSchema, DataKpiSchema, DataTableSchema } from './data/binding';
 import { DataSourceSchema, MAX_DATA_SOURCES } from './data/types';
 import { defaultLabelAdjacent, LiveSelectorSchema } from './livedata/selector';
 import { LiveSourceSchema } from './livedata/source';
@@ -104,11 +104,12 @@ export const ComponentSchema = z.discriminatedUnion('type', [
   DataTableSchema,
   DataKpiSchema,
   DataCardsSchema,
+  DataChartSchema,
 ]);
 export type Component = z.infer<typeof ComponentSchema>;
 export type ComponentType = Component['type'];
 /** Component types created with the Outline's Add buttons. Data components are created from a data source instead. */
-export type SimpleComponentType = Exclude<ComponentType, 'dataTable' | 'dataKpi' | 'dataCards'>;
+export type SimpleComponentType = Exclude<ComponentType, 'dataTable' | 'dataKpi' | 'dataCards' | 'dataChart'>;
 
 export const ProjectSchema = z.object({
   schemaVersion: z.literal(1),

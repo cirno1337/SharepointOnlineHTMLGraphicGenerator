@@ -103,6 +103,15 @@ test('data-bound components: create from a connected source, show rows on the ca
   await expect(canvas(page).locator('li.sphs-card')).toHaveCount(12);
   await expect(canvas(page).locator('li.sphs-card').first()).toContainText('Issue 1');
 
+  // CHART: rows per category, drawn as static SVG with a summary and a data table
+  await page.getByRole('group', { name: 'Component kind' }).getByRole('button', { name: 'Chart' }).click();
+  await expect(page.frameLocator('iframe[title="Component preview"]').locator('figure.sphs-chart svg[role="img"]')).toBeVisible();
+  await page.getByTestId('component-wizard').getByLabel('Chart type').selectOption('doughnut');
+  await page.getByRole('button', { name: 'Add to page' }).click();
+  await expect(canvas(page).locator('figure.sphs-chart')).toHaveCount(1);
+  await expect(canvas(page).locator('figure.sphs-chart table tbody tr').first()).toBeVisible();
+  await expect(canvas(page).locator('figure.sphs-chart')).toContainText('Based on a preview of 25 rows');
+
   // an invalid aggregation is never offered: Sum needs a number column
   await page.getByRole('group', { name: 'Component kind' }).getByRole('button', { name: 'KPI' }).click();
   await page.getByTestId('component-wizard').getByLabel('Calculate on column').selectOption('Title');
@@ -119,13 +128,14 @@ test('data-bound components: create from a connected source, show rows on the ca
   expect(saved).toContain('"type": "dataTable"');
   expect(saved).toContain('"type": "dataKpi"');
   expect(saved).toContain('"type": "dataCards"');
+  expect(saved).toContain('"type": "dataChart"');
   expect(saved).not.toMatch(/Issue \d|Alex Example|Sam Sample|alex@example|"values"/);
 
   // reload: components remain but need a connection
   await page.reload();
   await page.getByTestId('open-project').setInputFiles({ name: 'p.studio.json', mimeType: 'application/json', buffer: Buffer.from(saved) });
   await expect(canvas(page).locator('.sphs-data-state').first()).toContainText('Reconnect data source to preview.');
-  await expect(canvas(page).locator('.sphs-data-state')).toHaveCount(3);
+  await expect(canvas(page).locator('.sphs-data-state')).toHaveCount(4);
   await expect(canvas(page).locator('table.sphs-data-table')).toHaveCount(0);
   await expect(page.getByTestId('data-needs')).toContainText('Reconnect data source to preview.');
 
@@ -136,14 +146,15 @@ test('data-bound components: create from a connected source, show rows on the ca
   await page.getByTestId('data-needs').getByRole('button', { name: 'Read preview' }).click();
   await expect(page.getByTestId('preview-confirm')).toBeVisible();
   await page.getByTestId('preview-confirm').getByRole('button', { name: 'Read preview' }).click();
-  await expect(canvas(page).locator('table.sphs-data-table tbody tr')).toHaveCount(25, { timeout: 10_000 });
+  await expect(canvas(page).locator('[data-sphs-data="table"] table tbody tr')).toHaveCount(25, { timeout: 10_000 });
   await expect(canvas(page).locator('.sphs-data-kpi .sphs-kpi__value')).toHaveText('6');
+  await expect(canvas(page).locator('figure.sphs-chart svg[role="img"]')).toBeVisible();
   expect(again.ext.page.calls.some((c) => c.path.includes('/items'))).toBe(true);
 
   // Disconnect: the components stay, the preview data goes
   await page.getByRole('button', { name: 'Disconnect' }).click();
   await expect(canvas(page).locator('.sphs-data-state').first()).toContainText('Preview data is no longer available.');
-  await expect(canvas(page).locator('.sphs-data-state')).toHaveCount(3);
+  await expect(canvas(page).locator('.sphs-data-state')).toHaveCount(4);
 });
 
 test('snapshot export needs an informed confirmation and then exports only the confirmed rows', async ({ page }) => {
