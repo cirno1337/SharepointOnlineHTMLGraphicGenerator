@@ -4,6 +4,7 @@ import { resolveData, type DataContext, type PreviewSample } from '../core/data/
 import { applyRefresh, planRefresh, type RefreshPlan } from '../core/excel/refresh';
 import type { WorkbookData } from '../core/excel/types';
 import { exportContext, renderPage } from '../core/export/render';
+import { computeExportReadiness } from '../core/exportReadiness';
 import { compileManifest } from '../core/livedata/manifest';
 import { buildMockResults, mockFixtureWorkbook, mockInjectionScript, type MockScenario } from '../core/livedata/mock';
 import { emptyProject, LEGACY_CELL_NOTICE, parseProject, type Component, projectAtRest } from '../core/project';
@@ -11,11 +12,12 @@ import { BASELINE_TEMPLATE_NAME, buildBaselineProject } from '../core/templates/
 import { validateHtml, validateProject } from '../core/validate';
 import { downloadText, safeFileName } from './download';
 import { LIST_LIVE_ENABLED, LIVE_ENABLED } from './flags';
+import { ExportReadinessPanel } from './ExportReadinessPanel';
 import { Inspector } from './Inspector';
 import { DataSourcesPanel } from './DataSourcesPanel';
 import { LiveDataPanel } from './LiveDataPanel';
 import { Outline } from './Outline';
-import { CapabilitiesPanel, RefreshPanel, ValidationPanel } from './Panels';
+import { CapabilitiesPanel, RefreshPanel } from './Panels';
 import { Preview } from './Preview';
 import { reducer } from './state';
 import { TenantExportPanel } from './TenantExportPanel';
@@ -75,6 +77,10 @@ export function App() {
   const issues = useMemo(
     () => [...validateProject(project, { liveEnabled: LIVE_ENABLED, listLiveEnabled: LIST_LIVE_ENABLED }), ...validateHtml(html, { profile: project.page.exportProfile })],
     [project, html],
+  );
+  const readiness = useMemo(
+    () => computeExportReadiness(project, html, issues, { liveEnabled: LIVE_ENABLED, listLiveEnabled: LIST_LIVE_ENABLED, dataCtx }),
+    [project, html, issues, dataCtx],
   );
   const interactive = project.page.exportProfile === 'interactive-safe';
   // Mock LiveData preview only: sanitized fixture or the locally imported workbook, never SharePoint.
@@ -238,9 +244,9 @@ export function App() {
             />
           )}
           {LIVE_ENABLED && <LiveDataPanel project={project} dispatch={dispatch} scenario={scenario} onScenario={setScenario} />}
+          <ExportReadinessPanel readiness={readiness} onExport={exportHtml} />
           <TenantExportPanel project={project} hasErrors={hasErrors} liveEnabled={LIVE_ENABLED} listLiveEnabled={LIST_LIVE_ENABLED} />
           <Inspector component={selected} workbook={workbook} pick={pick} liveSources={project.page.liveSources} dataSources={project.page.dataSources} previews={previews} onChange={update} listLiveEnabled={LIST_LIVE_ENABLED} onDataSourceChange={(ds) => dispatch({ type: 'page', patch: { dataSources: project.page.dataSources.map((d) => (d.id === ds.id ? ds : d)) } })} />
-          <ValidationPanel issues={issues} />
           <CapabilitiesPanel />
         </div>
       </main>

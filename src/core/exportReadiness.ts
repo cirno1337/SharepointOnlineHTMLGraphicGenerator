@@ -1,0 +1,249 @@
+import { MAX_HTML_BYTES } from './capabilities';
+import { isDataComponent } from './data/binding';
+import type { DataContext } from './data/viewModel';
+import { INTERACTIVE_CSP, STATIC_CSP } from './export/render';
+import { unapprovedLiveFields } from './export/renderData';
+import { compileListManifestEntry } from './livedata/list/provider';
+import { compileManifest } from './livedata/manifest';
+import type { ExportProfile, Project } from './project';
+import { percentOfLimit } from './tenant/report';
+import { scanExport, type Issue } from './validate';
+
+export interface ReadinessSourceState {
+  id: string;
+  name: string;
+  kind: 'sharepoint-list' | 'excel-live';
+  mode: string;
+  state: 'ready' | 'attention' | 'experimental';
+  detail: string;
+}
+
+export interface ExportReadiness {
+  status: 'ready' | 'ready-with-warnings' | 'blocked';
+  headline: string;
+  errorCount: number;
+  warningCount: number;
+  errors: Issue[];
+  warnings: Issue[];
+  exportProfile: ExportProfile;
+  profileLabel: string;
+  dataModesLabel: string;
+  experimentalFeatures: string[];
+  sourceStates: ReadinessSourceState[];
+  htmlBytes: number;
+  limitBytes: number;
+  percentOfLimit: number;
+  externalLinkCount: number;
+  sameSiteLinkCount: number;
+  scriptCount: number;
+  resourceReferenceCount: number;
+  accessibilityStatus: 'pass' | 'warnings' | 'errors';
+  accessibilityIssues: Issue[];
+  sharePointCompatibility: {
+    status: 'unverified-local-pass' | 'blocked';
+    summary: string;
+    cspSummary: string;
+  };
+  dataAtRest: {
+    rowsEmbeddedInHtml: number;
+    rowsEmbeddedLabel: string;
+    configurationValuesEmbedded: number;
+    configurationValuesDetail: string;
+    sourceIdentifiersEmbedded: boolean;
+    sourceIdentifiersDetail: string;
+    runtimeDataNotEmbedded: string;
+  };
+}
+
+const A11Y_CODES = new Set([
+  'no-h1',
+  'multi-h1',
+  'heading-skip',
+  'empty-heading',
+  'link-text',
+  'kpi-label',
+  'table-caption',
+  'data-label',
+  'data-duplicate-label',
+  'live-label',
+]);
+
+export interface ExportReadinessOptions {
+  liveEnabled?: boolean;
+  listLiveEnabled?: boolean;
+  dataCtx?: DataContext;
+}
+
+/**
+ * Computes one authoritative export-readiness summary from the authored project, rendered HTML,
+ * and validation issues. Never persists or exposes row values.
+ */
+export function computeExportReadiness(
+  project: Project,
+  html: string,
+  issues: readonly Issue[],
+  opts: ExportReadinessOptions = {},
+): ExportReadiness {
+  const errors = issues.filter((i) => i.severity === 'error');
+  const warnings = issues.filter((i) => i.severity === 'warning');
+  const { page } = project;
+  const profile = page.exportProfile;
+  const interactive = profile === 'interactive-safe';
+
+  const hasLiveExcel = page.components.some((c) => c.type === 'liveKpi');
+  const dataComps = page.components.filter(isDataComponent);
+  const hasLiveList = dataComps.some((c) => c.binding.mode === 'live');
+  const hasDesignPreview = dataComps.some((c) => c.binding.mode === 'design-preview');
+
+  let rowsEmbeddedInHtml = 0;
+  let hasSnapshot = false;
+  let configValues = 0;
+
+  for (const c of page.components) {
+    if (isDataComponent(c)) {
+      if (c.binding.mode === 'snapshot' && c.binding.snapshot) {
+        hasSnapshot = true;
+        rowsEmbeddedInHtml += c.binding.snapshot.rows.length;
+      }
+      if (c.binding.mode !== 'design-preview') {
+        configValues += c.binding.filters.filter((f) => f.value !== undefined && f.value !== null && f.value !== '').length;
+      }
+    } else if (c.type === 'kpi' && c.binding) {
+      hasSnapshot = true;
+      rowsEmbeddedInHtml += 1;
+    } else if (c.type === 'table' && c.binding && c.binding.snapshot.kind === 'table') {
+      hasSnapshot = true;
+      rowsEmbeddedInHtml += c.binding.snapshot.rows.length;
+    } else if (c.type === 'liveKpi' && c.selector.type === 'label-adjacent' && c.selector.label.trim()) {
+      configValues += 1;
+    }
+  }
+
+  const modeTags: string[] = [];
+  if (hasLiveList) modeTags.push('Live SharePoint List');
+  if (hasLiveExcel) modeTags.push('Live Excel');
+  if (hasSnapshot) modeTags.push('Snapshot');
+  if (hasDesignPreview) modeTags.push('Design preview (export blocked)');
+  const dataModesLabel = modeTags.length > 0 ? modeTags.join(', ') : 'Static content only';
+
+  const experimentalFeatures: string[] = [];
+  if (hasLiveExcel) {
+    experimentalFeatures.push('Live Excel KPI (experimental, undocumented host contract, TENANT_OBSERVED_ONCE)');
+  }
+  if (hasLiveList) {
+    experimentalFeatures.push('Live SharePoint List (experimental, undocumented host contract, TENANT_OBSERVED_ONCE)');
+  }
+  if (interactive && !hasLiveExcel && !hasLiveList) {
+    experimentalFeatures.push('Interactive Safe profile (experimental inline script CSP)');
+  }
+
+  const excelLiveIds = new Set(page.components.flatMap((c) => (c.type === 'liveKpi' ? [c.sourceId] : [])));
+  const excelManifest = interactive && hasLiveExcel ? compileManifest(page.liveSources, excelLiveIds) : null;
+  const listManifestEntries =
+    interactive && opts.listLiveEnabled
+      ? page.dataSources.filter(
+          (ds) =>
+            dataComps.some((c) => c.binding.mode === 'live' && c.binding.dataSourceId === ds.id && unapprovedLiveFields(c, ds).length === 0) &&
+            compileListManifestEntry(ds) !== null,
+        )
+      : [];
+  const manifestCount = (excelManifest?.entries.length ?? 0) + listManifestEntries.length;
+
+  const sourceStates: ReadinessSourceState[] = [];
+  for (const ds of page.dataSources) {
+    const used = dataComps.filter((c) => c.binding.dataSourceId === ds.id);
+    const liveCount = used.filter((c) => c.binding.mode === 'live').length;
+    const snapCount = used.filter((c) => c.binding.mode === 'snapshot').length;
+    const prevCount = used.filter((c) => c.binding.mode === 'design-preview').length;
+    const connected = opts.dataCtx?.connected.includes(ds.id) ?? false;
+    const preview = opts.dataCtx?.previews[ds.id];
+    const previewLabel = preview === 'expired' ? 'sample expired' : preview ? `${preview.rows.length} sample row(s) in memory` : 'no sample';
+    let state: ReadinessSourceState['state'] = 'ready';
+    if (prevCount > 0 || (snapCount > 0 && used.some((c) => c.binding.mode === 'snapshot' && !c.binding.snapshot))) state = 'attention';
+    else if (liveCount > 0) state = !ds.live || !ds.live.acknowledgedExperimental ? 'attention' : 'experimental';
+    const modeParts = [
+      liveCount ? `${liveCount} live` : '',
+      snapCount ? `${snapCount} snapshot` : '',
+      prevCount ? `${prevCount} design preview` : '',
+    ].filter(Boolean);
+    sourceStates.push({
+      id: ds.id,
+      name: ds.displayName,
+      kind: 'sharepoint-list',
+      mode: modeParts.join(', ') || 'unused',
+      state,
+      detail: `${connected ? 'connected' : 'not connected'}, ${previewLabel}`,
+    });
+  }
+  for (const ls of page.liveSources) {
+    const usedCount = page.components.filter((c) => c.type === 'liveKpi' && c.sourceId === ls.id).length;
+    sourceStates.push({
+      id: ls.id,
+      name: ls.displayName || ls.id,
+      kind: 'excel-live',
+      mode: `${usedCount} Live KPI(s)`,
+      state: 'experimental',
+      detail: opts.liveEnabled ? 'experimental Excel LiveData source' : 'experimental Excel LiveData disabled in this build',
+    });
+  }
+
+  const scan = scanExport(html);
+  const htmlBytes = new TextEncoder().encode(html).length;
+  const a11yIssues = issues.filter((i) => A11Y_CODES.has(i.code));
+  const a11yHasErrors = a11yIssues.some((i) => i.severity === 'error');
+  const accessibilityStatus: ExportReadiness['accessibilityStatus'] = a11yHasErrors ? 'errors' : a11yIssues.length > 0 ? 'warnings' : 'pass';
+
+  const status: ExportReadiness['status'] = errors.length > 0 ? 'blocked' : warnings.length > 0 ? 'ready-with-warnings' : 'ready';
+  const headline =
+    status === 'blocked'
+      ? `Not ready to export — ${errors.length} error(s), ${warnings.length} warning(s).`
+      : status === 'ready-with-warnings'
+        ? `Ready to export with ${warnings.length} warning(s).`
+        : 'No issues. Export is ready.';
+
+  return {
+    status,
+    headline,
+    errorCount: errors.length,
+    warningCount: warnings.length,
+    errors,
+    warnings,
+    exportProfile: profile,
+    profileLabel: interactive ? 'Interactive Safe (experimental inline runtime)' : 'Static Safe (no scripts)',
+    dataModesLabel,
+    experimentalFeatures,
+    sourceStates,
+    htmlBytes,
+    limitBytes: MAX_HTML_BYTES,
+    percentOfLimit: percentOfLimit(htmlBytes),
+    externalLinkCount: scan.externalLinkCount,
+    sameSiteLinkCount: scan.sameSiteLinkCount,
+    scriptCount: scan.scriptCount,
+    resourceReferenceCount: scan.resourceReferenceCount,
+    accessibilityStatus,
+    accessibilityIssues: a11yIssues,
+    sharePointCompatibility: {
+      status: errors.length > 0 ? 'blocked' : 'unverified-local-pass',
+      summary:
+        errors.length > 0
+          ? 'Blocked by local validation errors. Resolve errors before testing in SharePoint.'
+          : 'Local checks pass; real SharePoint tenant upload is not verified locally.',
+      cspSummary: interactive ? INTERACTIVE_CSP : STATIC_CSP,
+    },
+    dataAtRest: {
+      rowsEmbeddedInHtml,
+      rowsEmbeddedLabel: `Rows embedded in HTML: ${rowsEmbeddedInHtml}`,
+      configurationValuesEmbedded: configValues,
+      configurationValuesDetail:
+        configValues > 0
+          ? `${configValues} filter or selector label value(s) embedded as configuration (not list rows).`
+          : 'None',
+      sourceIdentifiersEmbedded: manifestCount > 0,
+      sourceIdentifiersDetail:
+        manifestCount > 0
+          ? `${manifestCount} SharePoint item/list identifier(s) in the LiveData manifest (no sharing links or tokens).`
+          : 'None (workbook and list names stay in the project file only).',
+      runtimeDataNotEmbedded: 'SharePoint LiveData and Browser Bridge preview rows are not embedded in the HTML.',
+    },
+  };
+}

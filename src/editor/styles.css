@@ -51,3 +51,11 @@ fieldset{border:1px solid var(--line);border-radius:4px;margin:.75rem 0 0}
 .regional-facts div{display:contents}
 .regional-facts dt{font-weight:600}
 .regional-facts dd{margin:0}
+
+.readiness-status{padding:.5rem .75rem;border-radius:4px;border-left:5px solid var(--accent);background:#eff6fc;margin-bottom:.75rem}
+.readiness-status--ready{border-left-color:#0b6a0b;background:#f1faf1}
+.readiness-status--warn{border-left-color:#8a5a00;background:#fff8eb}
+.readiness-status--blocked{border-left-color:var(--err);background:#fdf3f4}
+.readiness-group{margin-top:.75rem;padding-top:.6rem;border-top:1px solid var(--line)}
+.readiness-group h3{font-size:.95rem;margin:0 0 .35rem}
+.readiness-list{margin:.25rem 0;padding-left:1.2rem}

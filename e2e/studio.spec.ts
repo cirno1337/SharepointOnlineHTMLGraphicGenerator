@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
 const FIXTURE = 'fixtures/project-status.xlsx';
 
@@ -128,5 +129,20 @@ test.describe('tenant test export', () => {
     await expect(frame.locator('a')).toHaveCount(0);
     await page.getByLabel(/^Target/).fill('https://example.com/x');
     await expect(frame.locator('a')).toHaveAttribute('href', 'https://example.com/x');
+  });
+
+  test('Export Readiness panel shows data-at-rest summary, size, links, and is axe-clean', async ({ page }) => {
+    await page.goto('/');
+    const panel = page.getByTestId('export-readiness-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('Static Safe');
+    await expect(panel).toContainText('Rows embedded in HTML: 0');
+    await expect(panel).toContainText('SharePoint LiveData and Browser Bridge preview rows are not embedded');
+    await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+    const v = await page.evaluate(async () => {
+      const w = window as unknown as { axe: { run: (c: Element, o: object) => Promise<{ violations: { id: string }[] }> } };
+      return (await w.axe.run(document.querySelector('[data-testid="export-readiness-panel"]') as Element, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((x) => x.id);
+    });
+    expect(v).toEqual([]);
   });
 });
