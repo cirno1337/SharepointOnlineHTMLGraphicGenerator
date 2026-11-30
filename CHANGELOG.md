@@ -147,3 +147,8 @@
 ### 2026-11-30 addendum: automatic regional settings
 - Browser Bridge reads the site's regional settings and time zone (two fixed read-only GETs, minimized in the tab) when a list schema is loaded; the Data sources panel shows them in plain language. Pasting responses is now an Advanced/Offline fallback.
 - The site time zone is kept as metadata only; LiveData date-times are never converted.
+
+### 2026-11-30 addendum: v0.5 Technical Preview integrated and validated once
+- Merged the v0.5 Technical Preview work (Start experience, templates, Sections, Timeline, Export Readiness, rebind, grouped blockers, undo/redo, Chart Inspector).
+- Fixed: Timeline steps numbered once; Export profile choice in List LiveData-only builds; regional profile shows separators, grouping and negative sign.
+- Controlled tenant validation T05-01 to T05-07 passed once on an isolated synthetic test site.

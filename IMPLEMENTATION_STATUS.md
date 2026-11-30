@@ -112,3 +112,6 @@ Chart date buckets and order; type-aware chart recommendations (choice, date, pe
 
 ## 2026-11-30 Automatic regional settings (D-038)
 Browser Bridge REGIONAL_SETTINGS and TIME_ZONE (fixed GETs, minimized, strict schemas, 8 security tests; manifest byte-identical). Regional profile discovered on schema load and shown in plain language (locale, date format, time, number sample, site time zone, "LiveData timezone semantics: Not verified"). Local validation with the observed shapes: Latest/Earliest, Sum/Average/Min/Max, date and Yes/No filters, monthly chart grouping. Tenant validation: see the L2-TYPES section of the provider test plan.
+
+## 2026-11-30 v0.5 Technical Preview: review, integration and tenant validation
+Agent branch `agent/technical-preview-v0.5` reviewed independently and merged into `feature/data-foundation` (`95fcda6`). Review fixes: flaky e2e assertion, Timeline double numbering, export profile in List-only builds, regional facts display. Gates: Vitest 616, Bridge 78, Playwright 57 with axe. Tenant validation T05-01 to T05-07 PASS once (see docs/testing/v05-technical-preview-tenant-validation.md). Readiness: **v0.5 = TECHNICAL_PREVIEW_VALIDATED_ONCE**; List LiveData and regional parsing stay EXPERIMENTAL (flagged, TENANT_OBSERVED_ONCE).

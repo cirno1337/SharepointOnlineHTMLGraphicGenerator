@@ -40,3 +40,8 @@ New attack surface reviewed: regional strings are parsed with anchored, whole-st
 - Lookup display text and chart labels are text nodes or escaped HTML; hostile values tested. No finding.
 - Recommendations, template and status panel read the schema, the selection and counts only; ZERO_DATA_AT_REST and the snapshot confirmation are unchanged (template components start in design preview). No finding.
 - Accessibility: status cards use text labels (colour is decorative), the pager is a labelled group, Clear search returns focus to the search box, details/summary for technical notes; axe clean on the interactive table, live chart and Data sources panel. LOW: the chart SVG text uses fixed 12 px labels that scale with the SVG, not with the user's text size (accepted; the data table carries the same values).
+
+## 2026-11-30 v0.5 tenant validation (security-relevant observations)
+- ZERO_DATA_AT_REST held in the tenant: the exported Live page contained no delivered row value (titles, people, date-times checked), one minimum manifest entry and no Bridge, localhost or network code; SharePoint stored it unchanged. Schema choice labels are exported as field metadata (configuration, allowed by D-033).
+- Browser Bridge REGIONAL_SETTINGS and TIME_ZONE ran with the unchanged manifest permissions; no permission prompt or failure.
+- Finding (functional, not security): List-only builds lacked the Interactive Safe choice; fixed (`3829d4f`). No BLOCKER or HIGH security finding.

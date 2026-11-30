@@ -33,3 +33,11 @@ Derived from `BACKLOG.md` and actual verified state on `agent/technical-preview-
 - **UX-P0-02** (`a63a0cf`): Section container authoring, child hierarchy, explicit Move In/Out/Up/Down, Unwrap, delete confirmation, deep-copy duplicate, 1-level nesting enforcement, editor-only empty cue — **DONE (LOCAL_ONLY + `T05-05` tenant smoke)**.
 - **BUG-P0-03** (`5a61d01`): Explicit template/missing source replacement & compatible field mapping workflow (`rebind.ts` + `DataSourcesPanel`) — **DONE (LOCAL_ONLY + `T05-05`/`T05-06` tenant smoke)**.
 - **Grouped Export Readiness & Batch Mode Actions** (`c027f81`, `7ee6750`): Repeated preview/mode errors grouped per source with expandable per-component details, `[ Configure data mode ]` jump, consent-gated batch Snapshot, and flagged-only batch Live — **DONE (LOCAL_ONLY + `T05-05`/`T05-06`)**.
+
+### Claude Code review and tenant validation (2026-11-30)
+- Integrated into `feature/data-foundation` (merge `95fcda6`), review fixes `d8ab088`, `008ea27`, `3829d4f`, `5d1c4d7`.
+- **TP-021:** `TENANT_OBSERVED_ONCE` (T05-03 PASS, T05-04 PASS for the types present in the synthetic list).
+- **TP-005, TP-007, TP-010, TP-011, TP-012:** `TENANT_OBSERVED_ONCE` (T05-01, T05-02, T05-07 PASS).
+- **BUG-P0-03 and grouped readiness:** `TENANT_OBSERVED_ONCE` (T05-05, T05-06 PASS).
+- New finding fixed: Export profile choice missing in List LiveData-only builds (T05-06).
+- **TP-022:** unchanged (`PARTIAL`): grouped Number and Yes/No were not present visibly in the synthetic list; Date-only, MultiChoice, UserMulti values, LookupMulti, URL/Image, Location and Taxonomy remain text.
