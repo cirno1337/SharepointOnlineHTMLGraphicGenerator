@@ -70,6 +70,7 @@ function renderInteractiveTable(c: DataTableComponent, r: Resolved, lang: string
   const root = el('div', 'sphs-itable');
   const controls = el('div', 'sphs-itable__controls');
   let search: HTMLInputElement | null = null;
+  let clear: HTMLButtonElement | null = null;
   if (opts.search) {
     const lab = el('label', 'sphs-itable__search');
     lab.appendChild(document.createTextNode(`Search ${c.caption || 'table'}`));
@@ -79,6 +80,10 @@ function renderInteractiveTable(c: DataTableComponent, r: Resolved, lang: string
     search.setAttribute('aria-controls', `${id}-table`);
     lab.appendChild(search);
     controls.appendChild(lab);
+    clear = el('button', 'sphs-itable__clear', 'Clear search');
+    clear.type = 'button';
+    clear.disabled = true;
+    controls.appendChild(clear);
   }
   const sizeLab = el('label', 'sphs-itable__size');
   sizeLab.appendChild(document.createTextNode('Rows per page'));
@@ -108,19 +113,28 @@ function renderInteractiveTable(c: DataTableComponent, r: Resolved, lang: string
   wrap.appendChild(table);
   root.appendChild(wrap);
   const pager = el('div', 'sphs-itable__pager');
+  pager.setAttribute('role', 'group');
+  pager.setAttribute('aria-label', `${c.caption || 'Table'} pages`);
+  const first = el('button', undefined, 'First page');
+  first.type = 'button';
   const prev = el('button', undefined, 'Previous page');
   prev.type = 'button';
   const next = el('button', undefined, 'Next page');
   next.type = 'button';
+  const last = el('button', undefined, 'Last page');
+  last.type = 'button';
   const status = el('p', 'sphs-data-note');
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
+  pager.appendChild(first);
   pager.appendChild(prev);
   pager.appendChild(next);
+  pager.appendChild(last);
   root.appendChild(pager);
   root.appendChild(status);
   const cache = new WeakMap<object, string[]>() as WeakMap<Resolved['records'][number], string[]>;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastPage = 1;
   const draw = () => {
     const st = interactiveTableState(r.records, fields, schema, q, lang, cache);
     q.page = st.page;
@@ -155,9 +169,12 @@ function renderInteractiveTable(c: DataTableComponent, r: Resolved, lang: string
       for (const v of row) tr.appendChild(el('td', undefined, v));
       tb.appendChild(tr);
     }
-    prev.disabled = st.page <= 1;
-    next.disabled = st.page >= st.pageCount;
-    status.textContent = `LiveData: ${st.status}`;
+    prev.disabled = first.disabled = st.page <= 1;
+    next.disabled = last.disabled = st.page >= st.pageCount;
+    lastPage = st.pageCount;
+    if (clear) clear.disabled = q.search === '';
+    const sorted = q.sort ? st.columns.find((x) => x.name === q.sort?.field) : undefined;
+    status.textContent = `LiveData: ${st.status}${sorted && q.sort ? ` Sorted by ${sorted.header}, ${q.sort.direction === 'asc' ? 'ascending' : 'descending'}.` : ''}`;
   };
   search?.addEventListener('input', () => {
     q.search = search?.value ?? '';
@@ -169,6 +186,22 @@ function renderInteractiveTable(c: DataTableComponent, r: Resolved, lang: string
     const n = Number(size.value);
     q.pageSize = (PAGE_SIZES as readonly number[]).includes(n) ? (n as PageSize) : 25;
     q.page = 1;
+    draw();
+  });
+  clear?.addEventListener('click', () => {
+    if (search) search.value = '';
+    q.search = '';
+    q.page = 1;
+    if (timer) clearTimeout(timer);
+    draw();
+    search?.focus();
+  });
+  first.addEventListener('click', () => {
+    q.page = 1;
+    draw();
+  });
+  last.addEventListener('click', () => {
+    q.page = lastPage;
     draw();
   });
   prev.addEventListener('click', () => {

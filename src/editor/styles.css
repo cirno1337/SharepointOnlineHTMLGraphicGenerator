@@ -40,3 +40,9 @@ fieldset{border:1px solid var(--line);border-radius:4px;margin:.75rem 0 0}
 .facts dt{font-weight:600}.facts dd{margin:0;overflow-wrap:anywhere}
 .mono{font-family:ui-monospace,Consolas,monospace;font-size:.8rem}
 .scroll{overflow:auto;max-height:18rem;border:1px solid var(--line)}
+.source-status{list-style:none;margin:0 0 1rem;padding:0;display:grid;gap:.5rem}
+.source-status__item{border:1px solid var(--line);border-left:6px solid var(--line);border-radius:4px;padding:.6rem .8rem}
+.source-status__item--attention{border-left-color:#8a5a00}
+.source-status__item dl{display:grid;grid-template-columns:max-content 1fr;gap:.1rem .75rem;margin:.4rem 0;font-size:.9rem}
+.source-status__item dt{font-weight:600}
+.source-status__item dd{margin:0}

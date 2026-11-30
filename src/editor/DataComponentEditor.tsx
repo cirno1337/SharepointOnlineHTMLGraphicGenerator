@@ -191,7 +191,44 @@ function ChartEditor({ c, source, onChange }: { c: DataChartComponent; source: D
           ))}
         </select>
       </label>
-      <FieldSelect label="Group by column" source={source} value={c.chart.groupBy || undefined} optional={false} only={(f) => !NUMBER_TYPES.has(f.type) || f.type === 'number'} onChange={(v) => set({ ...c.chart, groupBy: v ?? '' })} />
+      <FieldSelect
+        label="Group by column"
+        source={source}
+        value={c.chart.groupBy || undefined}
+        optional={false}
+        only={(f) => !NUMBER_TYPES.has(f.type) || f.type === 'number'}
+        onChange={(v) => {
+          const g = source?.schema.fields.find((f) => f.internalName === v);
+          const isDate = g?.type === 'date' || g?.type === 'datetime';
+          const next = { ...c.chart, groupBy: v ?? '' };
+          if (isDate) next.bucket = next.bucket ?? 'month';
+          else delete next.bucket;
+          set(next);
+        }}
+      />
+      {(() => {
+        const g = source?.schema.fields.find((f) => f.internalName === c.chart.groupBy);
+        return g?.type === 'date' || g?.type === 'datetime' ? (
+          <label className="field">
+            Group dates by
+            <select aria-label="Group dates by" value={c.chart.bucket ?? ''} onChange={(e) => { const next = { ...c.chart }; if (e.target.value === 'day' || e.target.value === 'month' || e.target.value === 'year') next.bucket = e.target.value; else delete next.bucket; set(next); }}>
+              <option value="">Each value</option>
+              <option value="day">Day</option>
+              <option value="month">Month</option>
+              <option value="year">Year</option>
+            </select>
+          </label>
+        ) : null;
+      })()}
+      {c.chart.kind !== 'line' && (
+        <label className="field">
+          Order
+          <select aria-label="Chart order" value={c.chart.order ?? 'value'} onChange={(e) => set({ ...c.chart, order: e.target.value === 'label' ? 'label' : 'value' })}>
+            <option value="value">Largest first</option>
+            <option value="label">Group order (A to Z, oldest first)</option>
+          </select>
+        </label>
+      )}
       <label className="field">
         Value
         <select

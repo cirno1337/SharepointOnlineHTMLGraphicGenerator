@@ -184,6 +184,11 @@ export function App() {
               dispatch({ type: 'insert', component: c });
               setSelectedId(c.id);
             }}
+            onAddComponents={(cs) => {
+              for (const c of cs) dispatch({ type: 'insert', component: c });
+              if (cs[0]) setSelectedId(cs[0].id);
+            }}
+            components={project.page.components}
             previewRequest={previewRequest}
             onPreviewRequestDone={onPreviewRequestDone}
           />

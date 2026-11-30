@@ -190,6 +190,8 @@ test('interactive live table: keyboard search, sort and pages; axe clean', async
   await expect(page.locator(':focus')).toHaveAttribute('type', 'search');
   await page.keyboard.type('Synthetic item 2');
   await expect(s.locator('p.sphs-data-note[role="status"]')).toContainText('matching rows');
+  await page.keyboard.press('Tab'); // clear search
+  await expect(page.locator(':focus')).toHaveText('Clear search');
   await page.keyboard.press('Tab'); // rows per page
   await page.keyboard.press('Tab'); // region
   await page.keyboard.press('Tab'); // first sort button

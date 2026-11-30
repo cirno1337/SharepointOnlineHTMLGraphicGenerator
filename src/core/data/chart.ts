@@ -14,6 +14,25 @@ export type ChartType = (typeof CHART_TYPES)[number];
 export const CHART_AGGS = ['count', 'sum', 'average', 'min', 'max'] as const;
 export type ChartAgg = (typeof CHART_AGGS)[number];
 export const MAX_CATEGORIES = 12;
+export const CHART_BUCKETS = ['day', 'month', 'year'] as const;
+export type ChartBucket = (typeof CHART_BUCKETS)[number];
+
+/**
+ * Date group key: ISO instants by their UTC date, civil (regional, zone-less) values and date-only values by their
+ * written date, so a wall-clock date is never moved by a time zone. Anything else is not a date: null (shown as text).
+ */
+export function dateBucket(v: StudioValue | undefined, bucket: ChartBucket): string | null {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(v)) return null;
+  let day = v.slice(0, 10);
+  if (/[zZ]$|[+-]\d{2}:\d{2}$/.test(v)) {
+    const t = new Date(v);
+    if (Number.isNaN(t.getTime())) return null;
+    day = t.toISOString().slice(0, 10);
+  }
+  return bucket === 'year' ? day.slice(0, 4) : bucket === 'month' ? day.slice(0, 7) : day;
+}
+
+
 
 export interface ChartSpec {
   type: ChartType;
@@ -22,6 +41,10 @@ export interface ChartSpec {
   agg: ChartAgg;
   /** Required for sum, average, min, max: a numeric field. */
   valueField?: string;
+  /** Date and date-time grouping only: one group per day, month or year (civil values keep their wall-clock date). */
+  bucket?: ChartBucket;
+  /** Bar and doughnut: largest first (default) or in group order. Line charts always follow group order. */
+  order?: 'value' | 'label';
 }
 
 export interface ChartPoint {
@@ -53,7 +76,8 @@ export function chartViewModel(records: StudioRecord[], schema: StudioDataSetSch
   let blank = 0;
   for (const r of records) {
     const raw = r.values[g.internalName] ?? null;
-    const key = isBlank(raw) ? '(blank)' : formatValue(g, raw, lang);
+    const bucketed = spec.bucket && (g.type === 'date' || g.type === 'datetime') ? dateBucket(raw, spec.bucket) : null;
+    const key = isBlank(raw) ? '(blank)' : (bucketed ?? formatValue(g, raw, lang));
     if (key === '(blank)') blank++;
     if (!order.has(key)) order.set(key, typeof raw === 'number' || typeof raw === 'string' ? raw : key);
     const list = groups.get(key) ?? [];
@@ -75,7 +99,7 @@ export function chartViewModel(records: StudioRecord[], schema: StudioDataSetSch
   // stable, readable order: largest first for bar/doughnut, label order for line
   const ord = (l: string) => (l === '(blank)' ? '\uffff' : (order.get(l) ?? l));
   const cmp = (a: string | number, b: string | number) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
-  pts = spec.type === 'line' ? pts.sort((a, b) => cmp(ord(a.label), ord(b.label))) : pts.sort((a, b) => b.value - a.value || (a.label < b.label ? -1 : 1));
+  pts = spec.type === 'line' || spec.order === 'label' ? pts.sort((a, b) => cmp(ord(a.label), ord(b.label))) : pts.sort((a, b) => b.value - a.value || (a.label < b.label ? -1 : 1));
   let other = 0;
   if (pts.length > MAX_CATEGORIES && (spec.agg === 'count' || spec.agg === 'sum')) {
     const rest = pts.slice(MAX_CATEGORIES - 1);
@@ -105,7 +129,7 @@ export function chartComponentViewModel(c: DataChartComponent, r: Resolved, lang
   const title = c.caption || 'Chart';
   if (!r.schema || (r.state !== 'ready' && r.state !== 'empty')) return { vm: { ok: false, title, message: r.message || 'This chart could not be drawn.' }, note: '' };
   if (r.records.length === 0) return { vm: { ok: false, title, message: c.emptyText }, note: '' };
-  const vm = chartViewModel(r.records, r.schema, { type: c.chart.kind, title, groupBy: c.chart.groupBy, agg: c.chart.agg, ...(c.chart.valueField ? { valueField: c.chart.valueField } : {}) }, lang);
+  const vm = chartViewModel(r.records, r.schema, { type: c.chart.kind, title, groupBy: c.chart.groupBy, agg: c.chart.agg, ...(c.chart.valueField ? { valueField: c.chart.valueField } : {}), ...(c.chart.bucket ? { bucket: c.chart.bucket } : {}), ...(c.chart.order ? { order: c.chart.order } : {}) }, lang);
   const n = r.records.length;
   const rows = `${n} row${n === 1 ? '' : 's'}`;
   const note =

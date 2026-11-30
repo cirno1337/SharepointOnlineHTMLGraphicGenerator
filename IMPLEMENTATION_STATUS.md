@@ -106,3 +106,6 @@ Temporary tenant-test flag and permission export gate removed. Default build: Li
 
 ## 2026-11-30 Regional LiveData coercion (D-036)
 Regional profile model, parser with confidence (DateTime civil, Number, Boolean labels, single lookup), projection, transforms and KPIs ("2 of 3 values were read as numbers; 1 value … was excluded"; time zone not verified notes), page runtime (same TypeScript), Data Explorer "LiveData interpretation" column and a regional profile editor (paste RegionalSettings JSON or XML). Readiness: REGIONAL_COERCION `LOCALLY_TESTED`, evidence TENANT_OBSERVED_ONCE; Bridge retrieval of regional settings proposed, not implemented.
+
+## 2026-11-30 Dashboard productivity (D-037)
+Chart date buckets and order; type-aware chart recommendations (choice, date, person, number, Yes/No); "Create SharePoint List Dashboard" template; Data source status panel; interactive table Clear search, First/Last page, announced sort. Tests: unit 542, Playwright 45 (axe on the live interactive table, the live chart and the Data sources panel).

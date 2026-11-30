@@ -137,3 +137,9 @@
 ### 2026-11-30 addendum: regional LiveData coercion (experimental)
 - List LiveData sources can carry a SharePoint regional profile; DD/MM/YYYY HH:mm date-times (civil, no time zone), grouped numbers and Yes/No are read for KPIs, filters, sorting and charts; uncertain values stay text and are counted as excluded.
 - Data Explorer shows how each column's LiveData is interpreted.
+
+### 2026-11-30 addendum: dashboard productivity
+- Charts: group dates by day, month or year; order bars by value or group.
+- Suggested charts by column type and a "SharePoint List Dashboard" template (all components start in design preview).
+- Data source status panel (connection, sample, List LiveData, regional profile, components by mode, what blocks export).
+- Interactive live table: Clear search, First and Last page, sort announced.

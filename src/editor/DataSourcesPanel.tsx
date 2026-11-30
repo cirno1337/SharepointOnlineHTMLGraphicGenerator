@@ -13,6 +13,9 @@ import { suggest } from '../core/data/suggest';
 import { DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, type DataSource, type DisplayType } from '../core/data/types';
 import type { DataComponent } from '../core/data/binding';
 import { draftFromSuggestion } from '../core/data/drafts';
+import { chartRecommendations, listDashboardTemplate, sourceStatus } from '../core/data/dashboard';
+import type { Component } from '../core/project';
+import { SourceStatusPanel } from './SourceStatusPanel';
 import { liveInterpretation } from '../core/livedata/list/regional';
 import type { DataContext, PreviewSample } from '../core/data/viewModel';
 import { DataComponentWizard } from './DataComponentWizard';
@@ -32,6 +35,10 @@ interface Props {
   onConnectedChange: (sourceIds: string[]) => void;
   dataCtx: DataContext;
   onAddComponent: (c: DataComponent) => void;
+  /** Adds several components at once (the dashboard template); falls back to nothing when absent. */
+  onAddComponents?: (cs: Component[]) => void;
+  /** Page components, for the status panel (counts only). */
+  components?: readonly Component[];
   /** Set when a page component asks for a preview of this source (opens the confirmation, never reads by itself). */
   previewRequest: string | null;
   onPreviewRequestDone: () => void;
@@ -80,7 +87,7 @@ interface Session {
  * only in this component's memory and are discarded when replaced, cleared or when the page closes. Nothing here is
  * ever exported.
  */
-export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, onExpireAll, onConnectedChange, dataCtx, onAddComponent, previewRequest, onPreviewRequestDone }: Props) {
+export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, onExpireAll, onConnectedChange, dataCtx, onAddComponent, onAddComponents, components = [], previewRequest, onPreviewRequestDone }: Props) {
   const [url, setUrl] = useState('');
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(dataSources[0]?.id ?? null);
@@ -395,6 +402,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
   return (
     <section aria-labelledby="data-h" className="panel" data-testid="data-panel">
       <h2 id="data-h">Data sources</h2>
+      <SourceStatusPanel statuses={sourceStatus(dataSources, components, dataCtx)} />
       <p className="muted">
         Design time only: Studio reads a SharePoint list&rsquo;s columns with <strong>your</strong> existing access, read-only. Exported pages never contact SharePoint. Only the schema and your field choices are saved with the project; sample rows stay in memory.
       </p>
@@ -759,6 +767,40 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
           )}
 
           <DataComponentWizard source={selected} selectedFields={includedFields(selected)} dataSources={dataSources} dataCtx={dataCtx} draft={draft} onDraft={setDraft} onAdd={(c) => { onAddComponent(c); setDraft(null); setMessage({ kind: 'ok', text: 'Added the component to the page. Its settings are in the Inspector.' }); }} />
+
+          <h3>Suggested charts</h3>
+          {(() => {
+            const recs = chartRecommendations(selected);
+            return recs.length === 0 ? (
+              <p className="muted">Select a choice, date, person, Yes/No or number column to get chart suggestions.</p>
+            ) : (
+              <ul data-testid="chart-recommendations">
+                {recs.map((r) => (
+                  <li key={r.id}>
+                    <strong>{r.title}</strong>
+                    <br />
+                    <span className="muted">{r.why}</span>
+                    <br />
+                    <button type="button" onClick={() => setDraft(r.chart)} aria-label={`Preview chart: ${r.title}`}>
+                      Preview
+                    </button>{' '}
+                    <button type="button" onClick={() => { onAddComponent({ ...r.chart }); setMessage({ kind: 'ok', text: 'Added the chart to the page. Its settings are in the Inspector.' }); }} aria-label={`Add chart: ${r.title}`}>
+                      Add
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
+          {onAddComponents && (
+            <>
+              <h3>Templates</h3>
+              <p className="muted">SharePoint List Dashboard: a heading, row and total KPIs, up to two suggested charts and a table of the selected columns. Every component starts in design preview; choose Snapshot or Live SharePoint List for each before exporting.</p>
+              <button type="button" onClick={() => { const cs = listDashboardTemplate(selected); onAddComponents(cs); setMessage({ kind: 'ok', text: `Added the SharePoint List Dashboard (${cs.length} components).` }); }}>
+                Create SharePoint List Dashboard
+              </button>
+            </>
+          )}
 
           <h3>Suggested for this list</h3>
           {suggestions.length === 0 ? (

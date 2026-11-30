@@ -122,6 +122,10 @@ export const DataChartSchema = z.object({
     groupBy: InternalNameSchema,
     agg: z.enum(CHART_AGG_FNS).default('count'),
     valueField: InternalNameSchema.optional(),
+    /** date and date-time grouping only */
+    bucket: z.enum(['day', 'month', 'year']).optional(),
+    /** bar and doughnut: largest first (default) or in group order */
+    order: z.enum(['value', 'label']).optional(),
   }),
   showTable: z.boolean().default(true),
   emptyText: text(200).default('No data to chart.'),

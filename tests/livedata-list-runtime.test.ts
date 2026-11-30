@@ -225,7 +225,7 @@ describe('Interactive table (live, Interactive Safe)', () => {
     const { doc } = await run(renderPage(project([it2]), undefined, undefined, { listLive: true }), ok);
     const s = doc.querySelector('[data-sphs-list-live]')!;
     expect(s.querySelectorAll('tbody tr')).toHaveLength(10);
-    expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toBe('LiveData: Showing 1–10 of 23 rows. Page 1 of 3.');
+    expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toBe('LiveData: Showing 1–10 of 23 rows. Page 1 of 3. Sorted by Title, ascending.');
     const next = [...s.querySelectorAll('button')].find((b) => b.textContent === 'Next page') as HTMLButtonElement;
     next.click();
     expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toContain('Page 2 of 3');
@@ -243,6 +243,28 @@ describe('Interactive table (live, Interactive Safe)', () => {
     await new Promise((r) => setTimeout(r, 260)); // search is debounced
     expect(s.querySelector('img')).toBeNull();
     expect(s.querySelector('tbody td')?.textContent).toBe('No rows match the search.');
+    // clear search restores every row and returns focus to the search box
+    const clear = [...s.querySelectorAll('button')].find((b) => b.textContent === 'Clear search') as HTMLButtonElement;
+    expect(clear.disabled).toBe(false);
+    clear.click();
+    expect(input.value).toBe('');
+    expect(clear.disabled).toBe(true);
+    expect(doc.activeElement).toBe(input);
+    expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toContain('of 23 rows');
+  });
+
+  it('runtime: first and last page buttons in a labelled pager group', async () => {
+    const { doc } = await run(renderPage(project([it2]), undefined, undefined, { listLive: true }), ok);
+    const s = doc.querySelector('[data-sphs-list-live]')!;
+    const btn = (t: string) => [...s.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement;
+    expect(s.querySelector('[role="group"].sphs-itable__pager')?.getAttribute('aria-label')).toBe('Items pages');
+    expect(btn('First page').disabled).toBe(true);
+    btn('Last page').click();
+    expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toContain('Page 3 of 3');
+    expect(btn('Last page').disabled).toBe(true);
+    expect(btn('Next page').disabled).toBe(true);
+    btn('First page').click();
+    expect(s.querySelector('[role="status"].sphs-data-note')?.textContent).toContain('Page 1 of 3');
   });
 
   it('interactive tables are refused outside live mode', () => {

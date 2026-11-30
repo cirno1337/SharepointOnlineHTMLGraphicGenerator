@@ -250,3 +250,31 @@ test('axe: component examples have no accessibility violations (every state)', a
   }
   await context.close();
 });
+
+test('data source status, chart recommendations and the SharePoint List Dashboard template', async ({ page }) => {
+  await connectAndLoad(page);
+  await page.getByRole('button', { name: 'Load schema' }).click();
+  const status = page.getByTestId('source-status');
+  await expect(status).toContainText('Connected');
+  await expect(status).toContainText('No sample');
+  await expect(status).toContainText('0 live, 0 snapshot, 0 design preview');
+  await expect(page.getByTestId('chart-recommendations').locator('li').first()).toBeVisible();
+  await readPreview(page);
+  await expect(status).toContainText('Sample loaded (25 rows, memory only)');
+  await page.getByRole('button', { name: 'Create SharePoint List Dashboard' }).click();
+  await expect(page.getByTestId('data-message')).toContainText('Added the SharePoint List Dashboard');
+  await expect(canvas(page).getByRole('heading', { name: /dashboard$/ })).toBeVisible();
+  await expect(status).toContainText('Needs attention');
+  await expect(canvas(page).locator('figure.sphs-chart').first()).toBeVisible();
+  // nothing from the sample is saved
+  const saved = await saveProjectText(page);
+  expect(saved).toContain('"type": "dataChart"');
+  expect(saved).not.toMatch(/Issue \d|"values"/);
+  // axe: the Data sources panel with the status cards, chart suggestions and template
+  await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+  const v = await page.evaluate(async () => {
+    const w = window as unknown as { axe: { run: (c: Element, o: object) => Promise<{ violations: { id: string }[] }> } };
+    return (await w.axe.run(document.querySelector('[data-testid="data-panel"]') as Element, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((x) => x.id);
+  });
+  expect(v).toEqual([]);
+});
