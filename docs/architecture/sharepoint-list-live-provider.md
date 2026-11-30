@@ -45,3 +45,21 @@ Lookup, multi-value, URL, image, location and taxonomy parsing (string-only with
 
 ## Chart page component (dataChart, 2026-11-30)
 `dataChart` groups the rows by one column and draws a bar, line or doughnut chart of a count, or of a sum, average, minimum or maximum of a number column (at most 12 groups). The chart is built once as a neutral element tree (`chartTree`, `src/core/export/renderChart.ts`): an export serializes it to escaped HTML (snapshot or design preview in Studio), and the List runtime turns the same tree into DOM with `createElement`/`createElementNS`, `setAttribute` and text nodes only. Every chart has a figure caption, an SVG title and description, a text summary with provenance ("Drawn from the LiveData rows SharePoint currently delivered to you …") and, by default, a data table. In live mode the placeholder carries configuration only (ZERO_DATA_AT_REST covers the chart); the runtime states are the same as for the other components (NOT_DELIVERED, NO_ROWS_DELIVERED and so on, never an empty chart). No Chart.js, no CDN, no network.
+
+## Regional interpretation profile (experimental, D-036)
+LiveData strings were observed once in site-formatted form (L2-TYPES). A List LiveData source can carry a `RegionalProfile` (`src/core/data/types.ts`): locale id, date order, date and time separators, 12/24-hour time, decimal and thousands separators, digit grouping, negative sign, observed boolean labels, and time zone metadata, each fact with its evidence. It is built from the SharePoint REST responses of `/_api/web/RegionalSettings` and `/_api/web/RegionalSettings/TimeZone` (property names as SharePoint Online returns them and as listed on Microsoft's `Microsoft.SharePoint.Client.RegionalSettings`, `TimeZone` and `TimeZoneInformation` reference pages). Microsoft does not document what the numeric `DateFormat` values mean: only the observed value 1 (with LocaleId 2057 and DD/MM/YYYY LiveData) is mapped, to day-month-year; any other value leaves the date order unknown.
+
+Parsing (`src/core/livedata/list/regional.ts`) returns `{ rawValue, parsedValue?, confidence: exact | regional-profile | ambiguous | unsupported, warning? }` and never destroys the raw string:
+- DateTime: ISO is exact; with a day-month-year, 24-hour profile, `DD/MM/YYYY HH:mm` (two-digit parts, as observed) becomes a **civil** value `YYYY-MM-DDTHH:mm` (no Z, no offset, never labelled UTC). Real calendar dates only (leap years, no roll-over), hours 00 to 23, minutes 00 to 59. No `Date.parse` on regional strings. Civil values compare, filter, bucket and aggregate as wall-clock values; every component that shows one says the time zone is not verified.
+- Date-only: ISO only (regional date-only values are unobserved).
+- Number: the whole string must match the profile's format (optional "-", groups of three or no grouping, optional decimal part); malformed grouping, spaces, other signs, exponents, more than 15 significant digits, NaN and Infinity are refused. Without a profile, a grouped number is ambiguous text.
+- Boolean: invariant true/false and 1/0; the profile's observed labels ("Yes"/"No" for locale 2057 only); other words stay text.
+- Lookup: experimental single `id;#display` keeps the display text only (the id is dropped); every other lookup shape stays text. No multi-lookup.
+- Person stays display text; multi-person stays unverified text.
+
+The page runtime receives only the parsing facts (no evidence text, no time zone description, no retrieval time) inside the component configuration. Studio does not retrieve the settings itself: the Browser Bridge allow-list has no shape for them (see the proposal below), so the author pastes the responses (JSON or the XML a browser shows) into the List LiveData source settings.
+
+Proposed Browser Bridge read operation (NOT added; needs approval and a new allow-list audit):
+- `SITE_REGIONAL_SETTINGS`: `GET /_api/web/RegionalSettings?$select=LocaleId,DateFormat,DateSeparator,TimeSeparator,Time24,DecimalSeparator,ThousandSeparator,DigitGrouping,NegativeSign`
+- `SITE_TIME_ZONE`: `GET /_api/web/RegionalSettings/TimeZone?$select=Id,Description,Information`
+Both are site-scoped, read-only and return no user identity.

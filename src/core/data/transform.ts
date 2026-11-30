@@ -80,6 +80,11 @@ const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?(
 /** Only ISO dates are compared as instants: a locale-formatted string is never guessed (audit M4). */
 function instant(v: StudioValue): number | null {
   if (typeof v !== 'string' || !ISO_INSTANT.test(v)) return null;
+  // a civil date-time from the regional parser (no zone): compared as a wall-clock value, never as the viewer's local time
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) {
+    const c = Date.parse(`${v}:00Z`);
+    return Number.isNaN(c) ? null : c;
+  }
   const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : v);
   return Number.isNaN(t) ? null : t;
 }

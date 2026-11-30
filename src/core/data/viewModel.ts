@@ -165,6 +165,8 @@ function pad(n: number): string {
 
 export function formatDate(v: string, dateOnly: boolean): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  // civil date-time (regional LiveData, time zone unverified): shown as delivered, never labelled UTC
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return dateOnly ? v.slice(0, 10) : v.replace('T', ' ');
   const t = Date.parse(v);
   if (Number.isNaN(t)) return cap(v);
   const d = new Date(t);
@@ -283,28 +285,35 @@ export function kpiViewModel(c: DataKpiComponent, r: Resolved, lang = 'en'): Kpi
   const field = c.calc.field ? r.schema.fields.find((f) => f.internalName === c.calc.field) : undefined;
   const raw = aggregate(r.records, r.schema, { fn: c.calc.fn, ...(c.calc.field ? { field: c.calc.field } : {}) });
   let value = c.emptyText;
+  const isDate = !!field && (field.type === 'date' || field.type === 'datetime');
+  // regional LiveData date-times are civil (wall-clock, no zone): the result is shown as a civil value, never as UTC
+  const civil = isDate && r.records.some((rec) => { const v = rec.values[(field as StudioField).internalName]; return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v); });
   if (raw !== null && Number.isFinite(raw)) {
-    if (field && (field.type === 'date' || field.type === 'datetime') && (c.calc.fn === 'min' || c.calc.fn === 'max')) value = formatDate(new Date(raw).toISOString(), field.type === 'date');
+    if (field && isDate && (c.calc.fn === 'min' || c.calc.fn === 'max')) value = civil ? formatDate(new Date(raw).toISOString().slice(0, 16), field.type === 'date') : formatDate(new Date(raw).toISOString(), field.type === 'date');
     else if (c.calc.fn === 'count' || c.calc.fn === 'count-non-empty' || c.calc.fn === 'distinct-count') value = formatCount(raw, lang);
     else value = field ? formatNumber(raw, field, lang) : String(raw);
     value = `${c.prefix}${value}${c.suffix}`;
   }
   let excluded = 0;
+  let read = 0;
   if (field && c.calc.fn !== 'count' && c.calc.fn !== 'count-non-empty' && c.calc.fn !== 'distinct-count') {
     for (const rec of r.records) {
       const v = rec.values[field.internalName];
       if (v === null || v === undefined || v === '') continue;
-      const numeric = field.type === 'date' || field.type === 'datetime' ? typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) : typeof v === 'number';
+      const numeric = isDate ? typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) : typeof v === 'number';
       if (!numeric) excluded += 1;
+      else read += 1;
     }
   }
   const fnText = { count: 'Count of rows', 'count-non-empty': 'Count of non-empty', sum: 'Sum of', average: 'Average of', min: 'Minimum of', max: 'Maximum of', 'distinct-count': 'Distinct count of' }[c.calc.fn];
   const what = field ? `${fnText} ${field.displayName}` : fnText;
   const where = c.binding.filters.length > 0 ? ` where ${c.binding.filters.map((f) => describeFilter(f as FilterSpec, r.schema as StudioDataSetSchema)).join(' and ')}` : '';
   if (r.origin === 'live') {
-    const ex = excluded ? ` ${excluded} value${excluded === 1 ? '' : 's'} could not be read as ${field?.type === 'date' || field?.type === 'datetime' ? 'dates' : 'numbers'} and ${excluded === 1 ? 'was' : 'were'} excluded.` : '';
+    const kind = isDate ? 'dates' : 'numbers';
+    const ex = excluded ? ` ${read} of ${read + excluded} value${read + excluded === 1 ? '' : 's'} ${read === 1 ? 'was' : 'were'} read as ${kind}; ${excluded} value${excluded === 1 ? '' : 's'} could not be read as ${kind} and ${excluded === 1 ? 'was' : 'were'} excluded.` : '';
+    const tz = civil && field?.type === 'datetime' ? ' Times are shown as SharePoint delivered them; the time zone is not verified.' : '';
     const scope = r.mock ? `Mock LiveData preview from ${r.rowsRead} sample row${r.rowsRead === 1 ? '' : 's'}; in SharePoint it is calculated from the LiveData rows currently delivered by SharePoint` : `Calculated from the LiveData rows SharePoint currently delivered to you (${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'})`;
-    return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. ${scope}.${ex}` };
+    return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. ${scope}.${ex}${tz}` };
   }
   const basis = `${r.origin === 'snapshot' ? 'snapshot' : 'preview'} of ${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'}${r.sample ? ' (a sample, not the whole list)' : ''}`;
   return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. Based on a ${basis}.` };

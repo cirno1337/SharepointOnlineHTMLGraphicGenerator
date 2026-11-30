@@ -107,6 +107,25 @@ test('flagged build: live mode, source configuration with every notice and the a
   await expect(cfg.getByRole('button', { name: 'Save List LiveData source' })).toBeDisabled();
 });
 
+test('flagged build: regional interpretation profile from pasted RegionalSettings; Data Explorer shows the interpretation', async ({ page }) => {
+  await page.goto(FLAGGED);
+  await page.getByTestId('open-project').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project([table]))) });
+  await page.getByRole('button', { name: /^Data table: Items/ }).first().click();
+  const rp = page.getByTestId('regional-profile');
+  await expect(rp).toContainText('No regional profile');
+  await rp.getByText('Set from SharePoint regional settings').click();
+  await rp.getByLabel('RegionalSettings response').fill(JSON.stringify({ DateFormat: 1, DateSeparator: '/', DecimalSeparator: '.', DigitGrouping: '3;0', LocaleId: 2057, NegativeSign: '-', ThousandSeparator: ',', Time24: true, TimeSeparator: ':' }));
+  await rp.getByRole('button', { name: 'Use these regional settings' }).click();
+  const status = rp.getByRole('status', { name: 'Regional profile' });
+  await expect(status).toContainText('Date-times: regional parsing enabled (DD/MM/YYYY HH:mm)');
+  await expect(status).toContainText('Yes/No: observed mapping');
+  await rp.getByLabel('RegionalSettings response').fill('garbage');
+  await rp.getByRole('button', { name: 'Use these regional settings' }).click();
+  await expect(rp.getByRole('alert')).toContainText('This is not a SharePoint RegionalSettings response');
+  await rp.getByRole('button', { name: 'Remove regional profile' }).click();
+  await expect(rp).toContainText('No regional profile');
+});
+
 test('exported runtime in Chromium: projected Table/KPI/Cards, no network, no storage, fixed refresh message', async ({ page }) => {
   const requests = await openAsHost(page, writePage(), ok());
   await expect(page.locator('[data-sphs-list-live="table"]')).toHaveAttribute('data-sphs-state', 'LIVE');

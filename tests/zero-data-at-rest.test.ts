@@ -44,7 +44,7 @@ const source: DataSource = {
   fieldSettings: { Title: { include: true }, Status: { include: true }, Owner: { include: true }, Project: { include: true }, Secret: { include: false }, ID: { include: false } },
   acceptedSuggestionIds: [],
   rejectedSuggestionIds: [],
-  live: { kind: 'sharepoint-list-livedata', webUrl: WEB, listId: LIST_ID, acknowledgedExperimental: true },
+  live: { kind: 'sharepoint-list-livedata', webUrl: WEB, listId: LIST_ID, acknowledgedExperimental: true, regional: { v: 1, origin: 'author-entered', dateOrder: 'dmy', dateSeparator: '/', timeSeparator: ':', time24: true, decimalSeparator: '.', thousandSeparator: ',', evidence: {} } },
 };
 const b = (fields: string[], extra: Partial<DataTableComponent['binding']> = {}) => ({ dataSourceId: 'zd1', fields, filters: [], sorts: [], mode: 'live' as const, ...extra });
 const table: DataTableComponent = { id: 't', type: 'dataTable', caption: 'Items', showHeader: true, density: 'comfortable', striped: false, maxRows: 25, emptyText: 'No rows to show.', binding: b(['Title', 'Owner', 'Project'], { filters: [{ field: 'Status', op: 'equals', value: CONFIG_VALUE }] }) };

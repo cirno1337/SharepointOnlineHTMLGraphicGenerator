@@ -8,6 +8,7 @@ import { LIST_EXPOSURE_NOTICE, LIST_LIVE_ACKNOWLEDGEMENT, LIST_LIVE_AT_REST, LIS
 import { maskListLive } from '../core/livedata/list/provider';
 import { renderPage } from '../core/export/render';
 import { DataComponentEditor } from './DataComponentEditor';
+import { RegionalProfileEditor } from './RegionalProfileEditor';
 
 const KINDS: { kind: DraftKind; label: string }[] = [
   { kind: 'dataTable', label: 'Table' },
@@ -97,7 +98,9 @@ function ListLiveConfig({ source, onDataSourceChange }: { source: DataSource; on
   const idOk = GUID_RE.test(listId.trim());
   const save = () => {
     if (!webOk || !idOk || !onDataSourceChange) return;
-    onDataSourceChange({ ...source, live: { kind: 'sharepoint-list-livedata', webUrl: webUrl.trim().replace(/\/+$/, ''), listId: listId.trim().toLowerCase(), acknowledgedExperimental: ack } });
+    // the regional interpretation profile belongs to the site: kept while the address and list are edited
+    const regional = source.live?.regional;
+    onDataSourceChange({ ...source, live: { kind: 'sharepoint-list-livedata', webUrl: webUrl.trim().replace(/\/+$/, ''), listId: listId.trim().toLowerCase(), acknowledgedExperimental: ack, ...(regional ? { regional } : {}) } });
   };
   return (
     <fieldset data-testid="list-live-config">
@@ -132,6 +135,17 @@ function ListLiveConfig({ source, onDataSourceChange }: { source: DataSource; on
           Configured: {maskListLive(source.live.webUrl, source.live.listId)}
           {source.live.acknowledgedExperimental ? '' : ' (not yet acknowledged)'}.
         </p>
+      )}
+      {source.live && onDataSourceChange && (
+        <RegionalProfileEditor
+          profile={source.live.regional}
+          onChange={(regional) => {
+            const live = { ...(source.live as NonNullable<DataSource['live']>) };
+            if (regional) live.regional = regional;
+            else delete live.regional;
+            onDataSourceChange({ ...source, live });
+          }}
+        />
       )}
     </fieldset>
   );

@@ -114,6 +114,32 @@ export const FieldSettingSchema = z.object({
 export type FieldSetting = z.infer<typeof FieldSettingSchema>;
 
 /** What a project stores for a data source: the schema and the user's choices, never sample rows. */
+/**
+ * EXPERIMENTAL regional interpretation profile for List LiveData strings (L2-TYPES). Facts come from the SharePoint
+ * site's regional settings (REST RegionalSettings and RegionalSettings/TimeZone) or are entered by the author, and each
+ * fact names its evidence. Configuration only: never example values, rows or user identity.
+ */
+const SEP = z.string().min(1).max(3);
+export const RegionalProfileSchema = z.object({
+  v: z.literal(1),
+  origin: z.enum(['sharepoint-web-regional-settings', 'author-entered']),
+  retrievedAt: z.string().max(40).optional(),
+  localeId: z.number().int().min(0).max(100000).optional(),
+  dateOrder: z.enum(['dmy', 'mdy', 'ymd', 'unknown']),
+  dateSeparator: SEP.optional(),
+  timeSeparator: SEP.optional(),
+  time24: z.boolean().optional(),
+  decimalSeparator: SEP.optional(),
+  thousandSeparator: SEP.optional(),
+  digitGrouping: z.string().max(20).optional(),
+  negativeSign: SEP.optional(),
+  /** Metadata only: LiveData time zone semantics are unverified, so it is never used to convert a time. */
+  timeZone: z.object({ id: z.number().int().optional(), description: z.string().max(120).optional(), bias: z.number().int().optional(), standardBias: z.number().int().optional(), daylightBias: z.number().int().optional() }).optional(),
+  booleanLabels: z.object({ true: z.array(z.string().min(1).max(20)).max(4), false: z.array(z.string().min(1).max(20)).max(4) }).optional(),
+  evidence: z.record(z.string().max(40), z.string().max(300)).default({}),
+});
+export type RegionalProfile = z.infer<typeof RegionalProfileSchema>;
+
 export const DataSourceSchema = z.object({
   id: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/),
   displayName: z.string().max(255),
@@ -142,6 +168,7 @@ export const DataSourceSchema = z.object({
       listId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'The list id is a GUID.'),
       acknowledgedExperimental: z.boolean().default(false),
       lastValidatedAt: z.string().max(40).optional(),
+      regional: RegionalProfileSchema.optional(),
     })
     .optional(),
   acceptedSuggestionIds: z.array(z.string().max(120)).max(100).default([]),

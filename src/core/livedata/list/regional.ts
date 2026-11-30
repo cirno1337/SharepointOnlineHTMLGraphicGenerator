@@ -1,0 +1,292 @@
+import type { RegionalProfile, StudioField, StudioValue } from '../../data/types';
+
+/**
+ * EXPERIMENTAL SharePoint-regional interpretation of List LiveData strings (L2-TYPES, TENANT_OBSERVED_ONCE).
+ *
+ * Observed once, in one tenant (site locale 2057, 24-hour): DateTime `DD/MM/YYYY HH:mm` without seconds or zone;
+ * Number with a "," thousands separator; Boolean "Yes"; User display names; some lookups `id;#display`;
+ * Integer/Counter plain digits. NOT observed: date-only values, UserMulti values, other locales, 12-hour time, and
+ * whether LiveData follows the site's regional settings, the viewer's preferences or another rendering context.
+ *
+ * Rules: the raw string is never destroyed; nothing is guessed; no Date.parse and no parseFloat on a regional string;
+ * a value that does not match the full expected form stays text with a warning.
+ */
+export type ParseConfidence = 'exact' | 'regional-profile' | 'ambiguous' | 'unsupported';
+export type ParseWarning = 'uncoerced-number' | 'uncoerced-boolean' | 'uncoerced-date' | 'unverified-type';
+
+export interface ParsedLiveValue {
+  rawValue: string;
+  parsedValue?: StudioValue;
+  confidence: ParseConfidence;
+  warning?: ParseWarning;
+  /** Single lookup `id;#display`: the id existed. The id itself is never kept. */
+  hasId?: true;
+  /** A civil (wall-clock) date-time without a time zone. */
+  civil?: true;
+}
+
+/** Strict invariant decimal: optional minus, digits, optional . and digits, optional exponent. */
+export const STRICT_NUMBER_RE = /^-?(?:0|[1-9]\d{0,20})(?:\.\d{1,20})?(?:[eE][+-]?\d{1,3})?$/;
+export const STRICT_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const STRICT_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** A civil date-time produced by the regional parser: `YYYY-MM-DDTHH:mm`, never with Z or an offset. */
+export const CIVIL_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const BOOL_TRUE = new Set(['true', '1']);
+const BOOL_FALSE = new Set(['false', '0']);
+const MAX_SIGNIFICANT = 15;
+
+/** Types that are string-only until a shape is observed. `lookup` has an experimental single-value parser below. */
+export const UNVERIFIED_LIVE_TYPES = new Set(['multi-choice', 'multi-person', 'multi-lookup', 'url', 'image', 'location', 'taxonomy', 'attachments', 'json', 'unknown']);
+
+export function isCivilDateTime(v: unknown): v is string {
+  return typeof v === 'string' && CIVIL_DATETIME_RE.test(v);
+}
+
+function leap(y: number): boolean {
+  return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+}
+const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+/** A real calendar date (no roll-over such as 31/02). */
+export function isCalendarDate(y: number, m: number, d: number): boolean {
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d) || y < 1 || y > 9999 || m < 1 || m > 12 || d < 1) return false;
+  return d <= (m === 2 && leap(y) ? 29 : (DAYS[m - 1] as number));
+}
+
+function validIso(s: string): boolean {
+  const y = Number(s.slice(0, 4));
+  const m = Number(s.slice(5, 7));
+  const d = Number(s.slice(8, 10));
+  if (!isCalendarDate(y, m, d)) return false;
+  if (s.length === 10) return true;
+  const hh = Number(s.slice(11, 13));
+  const mm = Number(s.slice(14, 16));
+  return hh < 24 && mm < 60 && !Number.isNaN(new Date(s).getTime());
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+}
+
+/** The regional DateTime forms Studio can read. Only DMY + 24-hour was observed; everything else is unsupported. */
+export function regionalDateTimeSupported(p: RegionalProfile | undefined): boolean {
+  return !!p && p.dateOrder === 'dmy' && p.time24 === true && p.dateSeparator === '/' && p.timeSeparator === ':';
+}
+
+/** `DD/MM/YYYY HH:mm` (two-digit day, month, hour and minute, as observed) to a civil `YYYY-MM-DDTHH:mm`. */
+export function parseRegionalDateTime(s: string, p: RegionalProfile | undefined): string | null {
+  if (!regionalDateTimeSupported(p)) return null;
+  const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/.exec(s);
+  if (!m) return null;
+  const [d, mo, y, h, mi] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])];
+  if (!isCalendarDate(y, mo, d) || h > 23 || mi > 59) return null;
+  return `${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}`;
+}
+
+function significantDigits(intDigits: string, frac: string): number {
+  return `${intDigits}${frac}`.replace(/^0+/, '').length;
+}
+
+/** Number separators Studio can use from a profile: distinct, single, non-digit characters with groups of three. */
+export function regionalNumberSupported(p: RegionalProfile | undefined): boolean {
+  if (!p || !p.decimalSeparator || !p.thousandSeparator) return false;
+  const d = p.decimalSeparator;
+  const g = p.thousandSeparator;
+  if (d.length !== 1 || g.length !== 1 || d === g || /[\d\s+-]/.test(d) || /[\d+-]/.test(g)) return false;
+  if (p.digitGrouping !== undefined && p.digitGrouping !== '3;0' && p.digitGrouping !== '3') return false;
+  return (p.negativeSign ?? '-') === '-';
+}
+
+/**
+ * Validates the WHOLE string against the profile's format (optional "-", digits grouped in threes or not grouped,
+ * optional decimal part) and builds an invariant string before converting. Malformed grouping, spaces, other signs,
+ * more than 15 significant digits, NaN and Infinity are refused.
+ */
+export function parseRegionalNumber(s: string, p: RegionalProfile | undefined): number | null {
+  if (!regionalNumberSupported(p)) return null;
+  const d = escapeRe((p as RegionalProfile).decimalSeparator as string);
+  const g = escapeRe((p as RegionalProfile).thousandSeparator as string);
+  const re = new RegExp(`^(-?)((?:[1-9]\\d{0,2}(?:${g}\\d{3})+)|(?:0|[1-9]\\d*))(?:${d}(\\d{1,20}))?$`);
+  const m = re.exec(s);
+  if (!m) return null;
+  const intDigits = (m[2] as string).split((p as RegionalProfile).thousandSeparator as string).join('');
+  const frac = m[3] ?? '';
+  if (significantDigits(intDigits, frac) > MAX_SIGNIFICANT) return null;
+  const n = Number(`${m[1]}${intDigits}${frac ? `.${frac}` : ''}`);
+  if (!Number.isFinite(n)) return null;
+  return Object.is(n, -0) ? 0 : n;
+}
+
+function parseInvariantNumber(s: string): number | null {
+  if (!STRICT_NUMBER_RE.test(s)) return null;
+  // more than 15 significant digits cannot be represented exactly; tiny exponents would silently become 0 (audit L4)
+  if (s.replace(/^-/, '').replace(/[eE].*$/, '').replace('.', '').replace(/^0+/, '').length > MAX_SIGNIFICANT) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || (n === 0 && /[1-9]/.test(s.replace(/[eE].*$/, '')))) return null;
+  return Object.is(n, -0) ? 0 : n;
+}
+
+const unsupported = (raw: string, warning: ParseWarning): ParsedLiveValue => ({ rawValue: raw, confidence: 'unsupported', warning });
+const ambiguous = (raw: string, warning: ParseWarning): ParsedLiveValue => ({ rawValue: raw, confidence: 'ambiguous', warning });
+
+/** Parses one delivered string for its column type. `profile` is the source's regional interpretation profile, if any. */
+export function parseLiveValue(raw: string, field: Pick<StudioField, 'type'>, profile?: RegionalProfile): ParsedLiveValue {
+  const s = raw;
+  if (s === '') return { rawValue: s, parsedValue: null, confidence: 'exact' };
+  switch (field.type) {
+    case 'text':
+    case 'long-text':
+    case 'choice':
+    case 'person':
+      // person: observed display-name strings only; never treated as e-mail, login, claim or id
+      return { rawValue: s, parsedValue: s, confidence: 'exact' };
+    case 'number':
+    case 'currency':
+    case 'counter': {
+      if (profile && regionalNumberSupported(profile)) {
+        const n = parseRegionalNumber(s, profile);
+        if (n !== null) return { rawValue: s, parsedValue: n, confidence: /^-?\d+$/.test(s) ? 'exact' : 'regional-profile' };
+        return unsupported(s, 'uncoerced-number');
+      }
+      const n = parseInvariantNumber(s);
+      if (n !== null) return { rawValue: s, parsedValue: n, confidence: 'exact' };
+      // "9,999" without a profile: thousands grouping or a decimal comma? Never guessed.
+      return /^-?\d[\d.,\s\u00a0\u202f]*$/.test(s) ? ambiguous(s, 'uncoerced-number') : unsupported(s, 'uncoerced-number');
+    }
+    case 'boolean': {
+      const l = s.toLowerCase();
+      if (BOOL_TRUE.has(l)) return { rawValue: s, parsedValue: true, confidence: 'exact' };
+      if (BOOL_FALSE.has(l)) return { rawValue: s, parsedValue: false, confidence: 'exact' };
+      const labels = profile?.booleanLabels;
+      if (labels?.true.includes(s)) return { rawValue: s, parsedValue: true, confidence: 'regional-profile' };
+      if (labels?.false.includes(s)) return { rawValue: s, parsedValue: false, confidence: 'regional-profile' };
+      return unsupported(s, 'uncoerced-boolean');
+    }
+    case 'date':
+      // date-only parsing stays ISO-only until a date-only LiveData value is observed (never inferred from DateTime)
+      if (STRICT_DATE_RE.test(s) && validIso(s)) return { rawValue: s, parsedValue: s, confidence: 'exact' };
+      return unsupported(s, 'uncoerced-date');
+    case 'datetime': {
+      if (STRICT_DATETIME_RE.test(s) && validIso(s)) return { rawValue: s, parsedValue: new Date(s).toISOString(), confidence: 'exact' };
+      const civil = parseRegionalDateTime(s, profile);
+      if (civil) return { rawValue: s, parsedValue: civil, confidence: 'regional-profile', civil: true };
+      return /^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}/.test(s) ? ambiguous(s, 'uncoerced-date') : unsupported(s, 'uncoerced-date');
+    }
+    case 'lookup': {
+      // experimental single lookup, observed shape `id;#display`: the display text is kept as plain text, the id is not
+      const m = /^(\d{1,12});#([\s\S]*)$/.exec(s);
+      if (m && !(m[2] as string).includes(';#')) return { rawValue: s, parsedValue: m[2] as string, confidence: 'exact', hasId: true };
+      return unsupported(s, 'unverified-type');
+    }
+    default:
+      return unsupported(s, 'unverified-type');
+  }
+}
+
+/**
+ * Builds a profile from the SharePoint REST responses of `/_api/web/RegionalSettings` and
+ * `/_api/web/RegionalSettings/TimeZone` (property names as returned by SharePoint Online and listed on the
+ * Microsoft.SharePoint.Client.RegionalSettings / TimeZone / TimeZoneInformation reference pages). Only the facts Studio
+ * uses are kept; nothing about the user. DateFormat's numeric meaning is not documented: only the observed value 1
+ * (with LocaleId 2057 and DD/MM/YYYY LiveData) is mapped, to DMY; anything else is `unknown`.
+ */
+export function regionalProfileFromSharePoint(rs: unknown, tz: unknown, retrievedAt?: string): RegionalProfile | null {
+  if (!rs || typeof rs !== 'object' || Array.isArray(rs)) return null;
+  const o = rs as Record<string, unknown>;
+  const str = (k: string, max = 3) => (typeof o[k] === 'string' && (o[k] as string).length <= max ? (o[k] as string) : undefined);
+  const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && Math.abs(v) < 100000 ? v : undefined);
+  const evidence: Record<string, string> = {};
+  const p: RegionalProfile = { v: 1, origin: 'sharepoint-web-regional-settings', dateOrder: 'unknown', evidence };
+  if (retrievedAt) p.retrievedAt = retrievedAt.slice(0, 40);
+  const lcid = int(o.LocaleId);
+  if (lcid !== undefined) {
+    p.localeId = lcid;
+    evidence.localeId = 'RegionalSettings.LocaleId';
+  }
+  if (o.DateFormat === 1) {
+    p.dateOrder = 'dmy';
+    evidence.dateOrder = 'RegionalSettings.DateFormat = 1; read as day-month-year from the L2-TYPES observation (not documented)';
+  } else evidence.dateOrder = `RegionalSettings.DateFormat = ${int(o.DateFormat) ?? 'missing'}; meaning not documented or observed`;
+  const set = <K extends 'dateSeparator' | 'timeSeparator' | 'decimalSeparator' | 'thousandSeparator' | 'negativeSign'>(k: K, prop: string) => {
+    const v = str(prop);
+    if (v !== undefined) {
+      p[k] = v;
+      evidence[k] = `RegionalSettings.${prop}`;
+    }
+  };
+  set('dateSeparator', 'DateSeparator');
+  set('timeSeparator', 'TimeSeparator');
+  set('decimalSeparator', 'DecimalSeparator');
+  set('thousandSeparator', 'ThousandSeparator');
+  set('negativeSign', 'NegativeSign');
+  const grouping = str('DigitGrouping', 20);
+  if (grouping !== undefined) {
+    p.digitGrouping = grouping;
+    evidence.digitGrouping = 'RegionalSettings.DigitGrouping';
+  }
+  if (typeof o.Time24 === 'boolean') {
+    p.time24 = o.Time24;
+    evidence.time24 = 'RegionalSettings.Time24';
+  }
+  if (lcid === 2057) {
+    // the only observed boolean label is "Yes" (L2-TYPES); "No" is its documented-as-requested counterpart
+    p.booleanLabels = { true: ['Yes'], false: ['No'] };
+    evidence.booleanLabels = 'L2-TYPES observation ("Yes") for LocaleId 2057';
+  }
+  if (tz && typeof tz === 'object' && !Array.isArray(tz)) {
+    const t = tz as Record<string, unknown>;
+    const info = (t.Information && typeof t.Information === 'object' ? t.Information : {}) as Record<string, unknown>;
+    const zone: NonNullable<RegionalProfile['timeZone']> = {};
+    if (int(t.Id) !== undefined) zone.id = int(t.Id) as number;
+    if (typeof t.Description === 'string') zone.description = t.Description.slice(0, 120);
+    for (const k of ['Bias', 'StandardBias', 'DaylightBias'] as const) if (int(info[k]) !== undefined) zone[(k[0]?.toLowerCase() + k.slice(1)) as 'bias' | 'standardBias' | 'daylightBias'] = int(info[k]) as number;
+    if (Object.keys(zone).length) {
+      p.timeZone = zone;
+      evidence.timeZone = 'RegionalSettings.TimeZone (metadata only; not used to convert times: LiveData time zone semantics are unverified)';
+    }
+  }
+  return p;
+}
+
+export interface LiveInterpretation {
+  status: 'regional' | 'exact' | 'experimental' | 'unverified';
+  summary: string;
+  details: string[];
+}
+
+/** What Studio will do with a column's LiveData strings, for the Data Explorer (plain text, no values). */
+export function liveInterpretation(field: Pick<StudioField, 'type'>, profile: RegionalProfile | undefined): LiveInterpretation {
+  const none = 'LiveData format not verified; values will remain text.';
+  switch (field.type) {
+    case 'datetime':
+      return regionalDateTimeSupported(profile)
+        ? { status: 'regional', summary: 'Regional parsing enabled (DD/MM/YYYY HH:mm).', details: ['Profile: site regional settings.', 'Timezone semantics: unverified. Times are shown as SharePoint delivered them, without conversion.'] }
+        : { status: 'unverified', summary: none, details: ['ISO date-times are read; regional date-times need a day-month-year, 24-hour site profile.'] };
+    case 'date':
+      return { status: 'unverified', summary: none, details: ['Date-only LiveData values have not been observed; only ISO dates are read.'] };
+    case 'number':
+    case 'currency':
+    case 'counter':
+      return regionalNumberSupported(profile) ? { status: 'regional', summary: 'Regional parsing enabled.', details: [`Thousands separator "${profile?.thousandSeparator}", decimal separator "${profile?.decimalSeparator}".`] } : { status: 'exact', summary: 'Plain digits are read; grouped numbers stay text without a regional profile.', details: [] };
+    case 'boolean':
+      return profile?.booleanLabels ? { status: 'regional', summary: 'Observed Yes/No mapping.', details: ['"Yes" is true and "No" is false; true/false and 1/0 are also read. Other words stay text.'] } : { status: 'exact', summary: 'true/false and 1/0 are read; words stay text.', details: [] };
+    case 'lookup':
+      return { status: 'experimental', summary: 'Experimental: "id;#display" shows the display text.', details: ['Other lookup shapes stay text.'] };
+    case 'person':
+      return { status: 'exact', summary: 'Display name text.', details: ['Never read as e-mail, login or id.'] };
+    case 'text':
+    case 'long-text':
+    case 'choice':
+      return { status: 'exact', summary: 'Text.', details: [] };
+    default:
+      return { status: 'unverified', summary: none, details: [] };
+  }
+}
+
+/** The parsing facts the page runtime needs (no evidence text, no time zone description, no retrieval time). */
+export function runtimeRegionalProfile(p: RegionalProfile | undefined): RegionalProfile | undefined {
+  if (!p) return undefined;
+  const keep = ['dateOrder', 'dateSeparator', 'timeSeparator', 'time24', 'decimalSeparator', 'thousandSeparator', 'digitGrouping', 'negativeSign', 'booleanLabels'] as const;
+  const out: RegionalProfile = { v: 1, origin: p.origin, dateOrder: p.dateOrder, evidence: {} };
+  for (const k of keep) if (p[k] !== undefined) (out as Record<string, unknown>)[k] = p[k];
+  return out;
+}

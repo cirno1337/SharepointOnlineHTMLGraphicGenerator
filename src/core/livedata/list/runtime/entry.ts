@@ -11,7 +11,7 @@ import { chartComponentViewModel } from '../../../data/chart';
 import { chartTree, type ChartNode } from '../../../export/renderChart';
 import { neededFields } from '../../../data/bindingCore';
 import { interactiveTableState, PAGE_SIZES, type InteractiveQuery, type PageSize } from '../../../data/interactiveTable';
-import type { DataSource, StudioField } from '../../../data/types';
+import type { DataSource, RegionalProfile, StudioField } from '../../../data/types';
 import { cardsViewModel, kpiViewModel, resolveData, tableViewModel, type DataContext, type Resolved } from '../../../data/viewModel';
 import { LIST_FRESHNESS_HINT } from '../constants';
 import { lookupListResult } from '../parse';
@@ -25,6 +25,8 @@ interface Cfg {
   fields: StudioField[];
   sourceId: string;
   lang: string;
+  /** regional interpretation profile (configuration only) */
+  regional?: RegionalProfile;
 }
 
 const REFRESH_TYPE = 'ka-html-viewer-refresh';
@@ -290,6 +292,7 @@ function renderResolved(c: DataComponent, r: Resolved, lang: string): HTMLElemen
 function warningText(ws: ProjectionWarning[]): string {
   const out: string[] = [];
   if (ws.some((w) => w.code === 'uncoerced-number' || w.code === 'uncoerced-date' || w.code === 'uncoerced-boolean' || w.code === 'unverified-type')) out.push('Some values could not be read in their column type and are shown as text.');
+  if (ws.some((w) => w.code === 'civil-datetime')) out.push('Date-times are shown as SharePoint delivered them; their time zone is not verified.');
   if (ws.some((w) => w.code === 'rows-over-500' || w.code === 'rows-over-2000' || w.code === 'payload-near-limit' || w.code === 'projection-capped')) out.push('This list is large; SharePoint may not deliver every row.');
   return out.join(' ');
 }
@@ -323,7 +326,7 @@ export function renderSection(section: HTMLElement, manifest: unknown[], results
     const found = lookupListResult(results, entry.spItemUrl);
     if (!found.ok) failure = 'NO_PREFETCH';
     else {
-      const p = projectListLiveData(found.raw, neededFields(cfg.comp), schema);
+      const p = projectListLiveData(found.raw, neededFields(cfg.comp), schema, cfg.regional && typeof cfg.regional === 'object' ? cfg.regional : undefined);
       if (!p.ok) {
         failure = p.code === 'host-error' ? (/denied|forbidden|unauthori[sz]ed|401|403|access/i.test(p.hostErrorCode ?? '') ? 'HOST_ACCESS_DENIED' : 'HOST_ERROR') : p.code === 'unsupported-format' ? 'UNSUPPORTED_FORMAT' : p.code === 'payload-too-large' || p.code === 'too-many-rows' || p.code === 'too-many-headers' ? 'PAYLOAD_TOO_LARGE' : p.code === 'missing-content' || p.code === 'no-headers' ? 'NOT_DELIVERED' : 'MALFORMED_DATA';
       } else {

@@ -103,3 +103,6 @@ Temporary tenant-test flag and permission export gate removed. Default build: Li
 
 ## 2026-11-30 Chart page component (D-035)
 `dataChart` (bar, line, doughnut; count, sum, average, minimum, maximum; at most 12 groups) is a page component: wizard kind "Chart", Inspector settings, snapshot export (static SVG plus data table), mock preview and Live SharePoint List rendering through the runtime. Line charts follow the column order (dates and numbers ascending). The sum-by-choice suggestion now creates a chart draft. Readiness: CHARTS `LOCALLY_TESTED` (not tenant-tested).
+
+## 2026-11-30 Regional LiveData coercion (D-036)
+Regional profile model, parser with confidence (DateTime civil, Number, Boolean labels, single lookup), projection, transforms and KPIs ("2 of 3 values were read as numbers; 1 value … was excluded"; time zone not verified notes), page runtime (same TypeScript), Data Explorer "LiveData interpretation" column and a regional profile editor (paste RegionalSettings JSON or XML). Readiness: REGIONAL_COERCION `LOCALLY_TESTED`, evidence TENANT_OBSERVED_ONCE; Bridge retrieval of regional settings proposed, not implemented.

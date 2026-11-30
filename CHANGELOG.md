@@ -133,3 +133,7 @@
 
 ### 2026-11-30 addendum: chart page component
 - New data component `dataChart` (bar, line, doughnut) with summary, value labels and a data table; works as snapshot, design preview and experimental Live SharePoint List; covered by ZERO_DATA_AT_REST, unit, Playwright and axe tests.
+
+### 2026-11-30 addendum: regional LiveData coercion (experimental)
+- List LiveData sources can carry a SharePoint regional profile; DD/MM/YYYY HH:mm date-times (civil, no time zone), grouped numbers and Yes/No are read for KPIs, filters, sorting and charts; uncertain values stay text and are counted as excluded.
+- Data Explorer shows how each column's LiveData is interpreted.

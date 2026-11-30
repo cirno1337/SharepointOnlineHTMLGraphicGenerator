@@ -13,6 +13,7 @@ import { suggest } from '../core/data/suggest';
 import { DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, type DataSource, type DisplayType } from '../core/data/types';
 import type { DataComponent } from '../core/data/binding';
 import { draftFromSuggestion } from '../core/data/drafts';
+import { liveInterpretation } from '../core/livedata/list/regional';
 import type { DataContext, PreviewSample } from '../core/data/viewModel';
 import { DataComponentWizard } from './DataComponentWizard';
 import { normalizeItems, normalizeListSchema } from '../core/sharepoint/native';
@@ -618,6 +619,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
                   <th scope="col">Read-only</th>
                   <th scope="col">Confidence</th>
                   <th scope="col">Warnings</th>
+                  {selected.live && <th scope="col">LiveData interpretation</th>}
                 </tr>
               </thead>
               <tbody>
@@ -649,6 +651,25 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
                       <td>{f.readOnly ? 'Yes' : 'No'}</td>
                       <td>{f.confidence}</td>
                       <td>{f.warnings.map((w) => w.message).join(' ')}</td>
+                      {selected.live &&
+                        (() => {
+                          const li = liveInterpretation(f, selected.live.regional);
+                          return (
+                            <td data-testid={`live-interpretation-${f.internalName}`}>
+                              {li.summary}
+                              {li.details.length > 0 && (
+                                <details>
+                                  <summary>Details</summary>
+                                  <ul>
+                                    {li.details.map((d) => (
+                                      <li key={d}>{d}</li>
+                                    ))}
+                                  </ul>
+                                </details>
+                              )}
+                            </td>
+                          );
+                        })()}
                     </tr>
                   ))}
               </tbody>

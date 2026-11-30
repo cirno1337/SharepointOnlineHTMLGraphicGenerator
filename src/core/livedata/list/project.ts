@@ -1,4 +1,4 @@
-import type { StudioDataSetSchema, StudioField, StudioRecord, StudioValue } from '../../data/types';
+import type { RegionalProfile, StudioDataSetSchema, StudioField, StudioRecord, StudioValue } from '../../data/types';
 import { FORBIDDEN_KEYS } from '../../data/names';
 import { coerceLiveValue, type CoerceWarning } from './coerce';
 import { LIST_LIMITS, LIST_VOLUME_WARNINGS } from './constants';
@@ -14,6 +14,8 @@ export type ProjectionWarning =
   | { code: 'field-missing'; field: string }
   | { code: 'field-not-in-schema'; field: string }
   | { code: CoerceWarning; field: string; count: number }
+  /** date-times read with the regional profile: wall-clock values whose time zone is not verified */
+  | { code: 'civil-datetime'; field: string; count: number }
   | { code: 'rows-over-500' | 'rows-over-2000' | 'many-delivered-fields' | 'payload-near-limit' | 'rows-padded' | 'projection-capped'; count: number };
 
 export interface ProjectedListData {
@@ -28,7 +30,7 @@ export interface ProjectedListData {
 
 export type ProjectionResult = { ok: true; value: ProjectedListData } | { ok: false; code: ListParseCode; hostErrorCode?: string };
 
-export function projectListLiveData(raw: unknown, approvedInternalNames: readonly string[], schema: StudioDataSetSchema): ProjectionResult {
+export function projectListLiveData(raw: unknown, approvedInternalNames: readonly string[], schema: StudioDataSetSchema, regional?: RegionalProfile): ProjectionResult {
   const parsed = parseListResult(raw);
   if (!parsed.ok) return parsed.hostErrorCode === undefined ? { ok: false, code: parsed.code } : { ok: false, code: parsed.code, hostErrorCode: parsed.hostErrorCode };
   const { headers, rows, contentChars, paddedRows } = parsed.value;
@@ -59,10 +61,11 @@ export function projectListLiveData(raw: unknown, approvedInternalNames: readonl
     const row = rows[r] as string[];
     const values = Object.create(null) as Record<string, StudioValue>;
     fields.forEach((f, k) => {
-      const c = coerceLiveValue(row[idx[k] as number] ?? '', f);
+      const c = coerceLiveValue(row[idx[k] as number] ?? '', f, regional);
       values[f.internalName] = c.value;
-      if (c.warning) {
-        const key = `${c.warning}\n${f.internalName}`;
+      const code = c.warning ?? (c.civil ? 'civil-datetime' : undefined);
+      if (code) {
+        const key = `${code}\n${f.internalName}`;
         counts.set(key, (counts.get(key) ?? 0) + 1);
       }
     });
@@ -70,7 +73,7 @@ export function projectListLiveData(raw: unknown, approvedInternalNames: readonl
     records.push({ id: (idRaw && /^[0-9]{1,12}$/.test(idRaw) ? idRaw : String(r + 1)).slice(0, 40), values });
   }
   for (const [key, count] of counts) {
-    const [code, field] = key.split('\n') as [CoerceWarning, string];
+    const [code, field] = key.split('\n') as [CoerceWarning | 'civil-datetime', string];
     warnings.push({ code, field, count });
   }
   if (rows.length >= LIST_VOLUME_WARNINGS.rows[1]) warnings.push({ code: 'rows-over-2000', count: rows.length });
