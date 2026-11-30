@@ -21,3 +21,20 @@ Use only SYNTHETIC_LIST_A, the existing lab site, new pages named `sphs-lab-l2-*
 **L2-TYPES.** Read-only observation of how existing columns of SYNTHETIC_LIST_A serialize (probe page counting patterns, no values). Columns not present in the list (currency, multi-choice, multi-person, lookup, URL, image, location, taxonomy, date-only, localized number/date) need list changes: separate approval.
 
 **L2-FRESHNESS.** Change one synthetic value, Refresh without reload, record the delay, restore. Writes list data: separate approval.
+
+## L2-RB-01 result (2026-11-30, executed with approval): PASS
+A Studio Interactive Safe export (commit 64fb923 code) with three live KPIs, a live table, an interactive live table and live cards over SYNTHETIC_LIST_A was rendered with SYNTHETIC identifiers; the real site address and list id were substituted inside the browser (taken from the existing control page's manifest, so the key equals the observed `spItemUrl`) and uploaded as the NEW page `sphs-lab-l2-rb01.html`. No tenant identifier was written to disk; the local file was deleted.
+
+| Check | Result |
+|---|---|
+| Manifest stored | exactly `kind, listId, spItemUrl, webUrl`; no authoring marker; 2 scripts (manifest, List runtime) |
+| View mode | every component LIVE: total records 23 (list item count 23), distinct statuses 2, live table 23 of 23 rows sorted by title, cards rendered |
+| Studio wording | "Calculated from the LiveData rows SharePoint currently delivered to you (23 rows)", "Loaded from SharePoint at …", "Recent list changes may take time to appear." |
+| Interactive table | 10 rows per page, Next page, sort toggle (descending), search narrowed to the matching rows with an aria-live count; no network request by the page |
+| DateTime column | the "Latest created" KPI showed "No value" and "23 values could not be read as dates and were excluded": the LiveData DateTime strings are NOT strict ISO with a zone (format still unobserved; conservative coercion behaved as designed). Input for L2-TYPES. |
+| Refresh | the host reloaded the frame; components re-rendered LIVE with a new loaded time |
+| Edit mode | SharePoint banner "Live data isn't available while editing"; every component showed the NO_PREFETCH message; Discard edits; stored file unchanged (same size and modification time, not checked out) |
+| **Data at rest in the tenant** | the stored file was compared read-only with the list's item titles and author/editor display names: **0 of 22 distinct values present**; no snapshot in any configuration |
+| Upload rewrite | stored 69,818 bytes vs 69,452 characters uploaded (SharePoint's usual additions) |
+
+Open from this run: L2-PERM (release-blocking), L2-TYPES (DateTime format), L2-FRESHNESS.
