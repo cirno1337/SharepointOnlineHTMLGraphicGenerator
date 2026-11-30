@@ -120,7 +120,10 @@ export function ExportReadinessPanel({ readiness: r, onExport, onConfigureDataMo
                       <summary>Affected components ({g.componentLabels.length})</summary>
                       <ul>
                         {g.componentLabels.map((lbl, idx) => (
-                          <li key={`${g.key}-${idx}`}>{lbl}</li>
+                          <li key={`${g.key}-${idx}`}>
+                            <strong>{lbl}</strong>
+                            {g.messages[idx] ? `: ${g.messages[idx]}` : ''}
+                          </li>
                         ))}
                       </ul>
                     </details>
@@ -137,7 +140,10 @@ export function ExportReadinessPanel({ readiness: r, onExport, onConfigureDataMo
                       <summary>Affected components ({g.componentLabels.length})</summary>
                       <ul>
                         {g.componentLabels.map((lbl, idx) => (
-                          <li key={`${g.key}-${idx}`}>{lbl}</li>
+                          <li key={`${g.key}-${idx}`}>
+                            <strong>{lbl}</strong>
+                            {g.messages[idx] ? `: ${g.messages[idx]}` : ''}
+                          </li>
                         ))}
                       </ul>
                     </details>

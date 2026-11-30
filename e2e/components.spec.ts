@@ -119,9 +119,9 @@ test('data-bound components: create from a connected source, show rows on the ca
   await expect(page.getByTestId('component-wizard').getByLabel('Calculation').locator('option[value="distinct-count"]')).toHaveCount(1);
   await page.getByTestId('component-wizard').getByRole('button', { name: 'Cancel' }).click();
 
-  // export is blocked with the exact reason, and the export holds no rows
+  // export is blocked with the exact grouped reason, and the export holds no rows
   await expect(page.getByRole('button', { name: 'Export HTML' })).toBeDisabled();
-  await expect(page.getByText('This component uses SharePoint List preview data. Choose Snapshot export or configure a supported LiveData source before exporting.').first()).toBeVisible();
+  await expect(page.getByText('4 components use Preview-only data from “Issues”. Choose Snapshot or Live SharePoint List before exporting.')).toBeVisible();
 
   // save: structure only
   const saved = await saveProjectText(page);
