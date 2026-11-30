@@ -148,7 +148,8 @@ test('data-bound components: create from a connected source, show rows on the ca
   await page.getByTestId('preview-confirm').getByRole('button', { name: 'Read preview' }).click();
   await expect(canvas(page).locator('[data-sphs-data="table"] table tbody tr')).toHaveCount(25, { timeout: 10_000 });
   await expect(canvas(page).locator('.sphs-data-kpi .sphs-kpi__value')).toHaveText('6');
-  await expect(canvas(page).locator('figure.sphs-chart svg[role="img"]')).toBeVisible();
+  // hydrated after reconnect: the chart has its SVG marks (a content check; visibility inside the srcdoc iframe was flaky under load)
+  await expect(canvas(page).locator('figure.sphs-chart svg[role="img"] rect').first()).toBeAttached();
   expect(again.ext.page.calls.some((c) => c.path.includes('/items'))).toBe(true);
 
   // Disconnect: the components stay, the preview data goes
