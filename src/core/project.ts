@@ -54,7 +54,15 @@ export function linkKind(href: string): 'external' | 'same-site' {
 
 const base = { id: z.string().min(1).max(64) };
 
-export const ComponentSchema = z.discriminatedUnion('type', [
+export const TimelineStepSchema = z.object({
+  title: text(200),
+  status: z.enum(['pending', 'in-progress', 'complete', 'blocked']).default('pending'),
+  date: text(60).default(''),
+  description: text(1000).default(''),
+});
+export type TimelineStep = z.infer<typeof TimelineStepSchema>;
+
+export const LeafComponentSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('heading'), text: text(300), level: z.union([z.literal(1), z.literal(2), z.literal(3)]) }),
   z.object({ ...base, type: z.literal('text'), text: text() }),
   z.object({ ...base, type: z.literal('callout'), tone: z.enum(['info', 'warning', 'success']), text: text() }),
@@ -100,12 +108,44 @@ export const ComponentSchema = z.discriminatedUnion('type', [
     criticalAt: z.number().finite().optional(),
     fallback: z.object({ value: text(200), importedAt: z.string().max(40).optional() }).optional(),
   }),
+  z.object({
+    ...base,
+    type: z.literal('timeline'),
+    caption: text(200).default('Process steps'),
+    steps: z.array(TimelineStepSchema).min(1).max(20),
+  }),
   /** Data-bound components (M5): schema and field choices only; rows are memory-only unless a snapshot was confirmed. */
   DataTableSchema,
   DataKpiSchema,
   DataCardsSchema,
   DataChartSchema,
 ]);
+export type LeafComponent = z.infer<typeof LeafComponentSchema>;
+
+export const SECTION_LAYOUTS = ['stack', 'container', 'columns-2', 'columns-3', 'grid'] as const;
+export const SECTION_GAPS = ['compact', 'normal', 'spacious'] as const;
+export const SECTION_MAX_WIDTHS = ['narrow', 'medium', 'wide', 'full'] as const;
+export const SECTION_ALIGNS = ['left', 'center'] as const;
+export const SECTION_BACKGROUNDS = ['none', 'surface', 'subtle', 'accent'] as const;
+export const SECTION_BORDERS = ['none', 'subtle', 'accent'] as const;
+export const SECTION_PADDINGS = ['none', 'compact', 'normal', 'spacious'] as const;
+
+export const SectionComponentSchema = z.object({
+  ...base,
+  type: z.literal('section'),
+  title: text(200).default(''),
+  layout: z.enum(SECTION_LAYOUTS).default('stack'),
+  gap: z.enum(SECTION_GAPS).default('normal'),
+  maxWidth: z.enum(SECTION_MAX_WIDTHS).default('medium'),
+  align: z.enum(SECTION_ALIGNS).default('left'),
+  background: z.enum(SECTION_BACKGROUNDS).default('none'),
+  border: z.enum(SECTION_BORDERS).default('none'),
+  padding: z.enum(SECTION_PADDINGS).default('normal'),
+  children: z.array(LeafComponentSchema).max(50).default([]),
+});
+export type SectionComponent = z.infer<typeof SectionComponentSchema>;
+
+export const ComponentSchema = z.discriminatedUnion('type', [...LeafComponentSchema.options, SectionComponentSchema]);
 export type Component = z.infer<typeof ComponentSchema>;
 export type ComponentType = Component['type'];
 /** Component types created with the Outline's Add buttons. Data components are created from a data source instead. */
@@ -184,7 +224,68 @@ export function newComponent(type: SimpleComponentType): Component {
         showLoadedAt: true,
         showRefresh: true,
       };
+    case 'timeline':
+      return {
+        id,
+        type,
+        caption: 'Process steps',
+        steps: [
+          { title: 'Prepare data source', status: 'complete', date: 'Step 1', description: 'Connect a workbook or SharePoint list schema.' },
+          { title: 'Configure layout & components', status: 'in-progress', date: 'Step 2', description: 'Review KPIs, charts, tables, and accessibility.' },
+          { title: 'Validate & export HTML', status: 'pending', date: 'Step 3', description: 'Verify Export Readiness and upload to Site Pages.' },
+        ],
+      };
+    case 'section':
+      return {
+        id,
+        type,
+        title: 'Section',
+        layout: 'columns-2',
+        gap: 'normal',
+        maxWidth: 'medium',
+        align: 'left',
+        background: 'subtle',
+        border: 'subtle',
+        padding: 'normal',
+        children: [],
+      };
   }
+}
+
+/** Flattens top-level components and section children in accessible document order. */
+export function flattenComponents(components: readonly Component[]): Component[] {
+  const out: Component[] = [];
+  for (const c of components) {
+    out.push(c);
+    if (c.type === 'section') {
+      for (const ch of c.children) out.push(ch);
+    }
+  }
+  return out;
+}
+
+/** Finds a component by id at top level or inside a section. */
+export function findComponent(components: readonly Component[], id: string | null): Component | null {
+  if (!id) return null;
+  for (const c of components) {
+    if (c.id === id) return c;
+    if (c.type === 'section') {
+      const hit = c.children.find((ch) => ch.id === id);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/** Maps a leaf transform over top-level components and section children. */
+export function mapComponents(components: readonly Component[], fn: (c: Component) => Component): Component[] {
+  return components.map((c) => {
+    const mapped = fn(c);
+    if (mapped.type === 'section') {
+      return { ...mapped, children: mapped.children.map((ch) => fn(ch) as LeafComponent) };
+    }
+    return mapped;
+  });
 }
 
 /**
@@ -199,14 +300,18 @@ function migrateLegacyLiveKpis(json: unknown): { json: unknown; legacyComponentI
   const ids: string[] = [];
   const page = (json as { page?: { components?: unknown } } | null)?.page;
   if (!page || !Array.isArray(page.components)) return { json, legacyComponentIds: ids };
-  const components = page.components.map((c) => {
+  const migrateOne = (c: unknown): unknown => {
     if (c && typeof c === 'object' && (c as { type?: unknown }).type === 'liveKpi' && !('selector' in c) && typeof (c as { cell?: unknown }).cell === 'string') {
       const { cell, ...rest } = c as Record<string, unknown> & { cell: string };
       if (typeof rest.id === 'string') ids.push(rest.id);
       return { ...rest, selector: { type: 'deprecated-cell', address: cell.slice(0, 40) } };
     }
+    if (c && typeof c === 'object' && (c as { type?: unknown }).type === 'section' && Array.isArray((c as { children?: unknown }).children)) {
+      return { ...(c as object), children: ((c as { children: unknown[] }).children).map(migrateOne) };
+    }
     return c;
-  });
+  };
+  const components = page.components.map(migrateOne);
   return { json: { ...(json as object), page: { ...page, components } }, legacyComponentIds: ids };
 }
 
@@ -216,13 +321,18 @@ function migrateLegacyLiveKpis(json: unknown): { json: unknown; legacyComponentI
  */
 export function projectAtRest(p: Project): Project {
   let changed = false;
-  const components = p.page.components.map((c) => {
+  const stripOne = (c: Component): Component => {
+    if (c.type === 'section') {
+      const children = c.children.map((ch) => stripOne(ch) as LeafComponent);
+      return { ...c, children };
+    }
     if (!('binding' in c) || !c.binding || typeof c.binding !== 'object' || !('mode' in c.binding) || c.binding.mode !== 'live' || !('snapshot' in c.binding) || c.binding.snapshot === undefined) return c;
     changed = true;
     const binding = { ...c.binding };
     delete (binding as { snapshot?: unknown }).snapshot;
     return { ...c, binding } as typeof c;
-  });
+  };
+  const components = p.page.components.map(stripOne);
   return changed ? { ...p, page: { ...p.page, components } } : p;
 }
 

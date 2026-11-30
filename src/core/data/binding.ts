@@ -113,10 +113,13 @@ export const DataCardsSchema = z.object({
  */
 export const CHART_KINDS = ['bar', 'line', 'doughnut'] as const;
 export const CHART_AGG_FNS = ['count', 'sum', 'average', 'min', 'max'] as const;
+export const CHART_PALETTES = ['default', 'ocean', 'earth', 'high-contrast'] as const;
+export type ChartPalette = (typeof CHART_PALETTES)[number];
 export const DataChartSchema = z.object({
   ...baseId,
   type: z.literal('dataChart'),
   caption: text(300),
+  description: text(400).optional(),
   chart: z.object({
     kind: z.enum(CHART_KINDS).default('bar'),
     groupBy: InternalNameSchema,
@@ -126,6 +129,8 @@ export const DataChartSchema = z.object({
     bucket: z.enum(['day', 'month', 'year']).optional(),
     /** bar and doughnut: largest first (default) or in group order */
     order: z.enum(['value', 'label']).optional(),
+    maxCategories: z.number().int().min(2).max(12).optional(),
+    palette: z.enum(CHART_PALETTES).optional(),
   }),
   showTable: z.boolean().default(true),
   emptyText: text(200).default('No data to chart.'),

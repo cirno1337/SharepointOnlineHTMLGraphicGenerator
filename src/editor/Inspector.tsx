@@ -4,13 +4,43 @@ import { makeBinding } from '../core/excel/resolve';
 import type { WorkbookData } from '../core/excel/types';
 import { defaultLabelAdjacent, validateSelector, type LabelAdjacentSelector } from '../core/livedata/selector';
 import type { LiveSource } from '../core/livedata/source';
-import { isSafeHref, LEGACY_CELL_NOTICE, linkKind, type Binding, type Component, type Selection } from '../core/project';
+import {
+  isSafeHref,
+  LEGACY_CELL_NOTICE,
+  linkKind,
+  newComponent,
+  SECTION_ALIGNS,
+  SECTION_BACKGROUNDS,
+  SECTION_BORDERS,
+  SECTION_GAPS,
+  SECTION_LAYOUTS,
+  SECTION_MAX_WIDTHS,
+  SECTION_PADDINGS,
+  type Binding,
+  type Component,
+  type Selection,
+  type SimpleComponentType,
+} from '../core/project';
 import { isDataComponent } from '../core/data/binding';
 import type { DataSource } from '../core/data/types';
 import type { PreviewSample } from '../core/data/viewModel';
 import { DataComponentEditor } from './DataComponentEditor';
 import { ExportModeControls } from './DataComponentWizard';
+import type { Action } from './state';
 import type { Pick } from './WorkbookPanel';
+
+type SectionComp = Extract<Component, { type: 'section' }>;
+
+const SECTION_CHILD_TYPES: { type: Exclude<SimpleComponentType, 'section'>; label: string }[] = [
+  { type: 'heading', label: 'Heading' },
+  { type: 'text', label: 'Text' },
+  { type: 'callout', label: 'Callout' },
+  { type: 'kpi', label: 'KPI' },
+  { type: 'table', label: 'Table' },
+  { type: 'link', label: 'Link' },
+  { type: 'timeline', label: 'Timeline' },
+  { type: 'stamp', label: 'Export info' },
+];
 
 interface Props {
   component: Component | null;
@@ -19,6 +49,11 @@ interface Props {
   liveSources: LiveSource[];
   /** EXPERIMENTAL List LiveData build flag. */
   listLiveEnabled?: boolean;
+  liveEnabled?: boolean;
+  sections?: SectionComp[];
+  parentSection?: SectionComp | null;
+  onSelect?: (id: string) => void;
+  dispatch?: (a: Action) => void;
   onDataSourceChange?: (ds: DataSource) => void;
   dataSources: DataSource[];
   previews: Record<string, PreviewSample | 'expired'>;
@@ -314,19 +349,107 @@ function BindingEditor({ component, workbook, pick, onChange }: { component: Ext
   );
 }
 
-export function Inspector({ component, workbook, pick, liveSources, dataSources, previews, onChange, listLiveEnabled = false, onDataSourceChange }: Props) {
+function componentSummaryLabel(c: Component): string {
+  switch (c.type) {
+    case 'heading':
+      return `H${c.level}: ${c.text || 'untitled'}`;
+    case 'text':
+      return c.text.slice(0, 30) || 'Text';
+    case 'callout':
+      return c.tone;
+    case 'link':
+      return c.text || 'Link';
+    case 'stamp':
+      return 'Export info';
+    case 'kpi':
+      return c.label || 'KPI';
+    case 'table':
+      return c.caption || 'Table';
+    case 'liveKpi':
+      return c.label || 'Live KPI';
+    case 'timeline':
+      return c.caption || 'Timeline';
+    case 'section':
+      return c.title || c.layout;
+    case 'dataTable':
+      return c.caption || 'Data table';
+    case 'dataKpi':
+      return c.label || 'Data KPI';
+    case 'dataCards':
+      return c.caption || 'Data cards';
+    case 'dataChart':
+      return c.caption || 'Data chart';
+  }
+}
+
+export function Inspector({
+  component,
+  workbook,
+  pick,
+  liveSources,
+  dataSources,
+  previews,
+  onChange,
+  listLiveEnabled = false,
+  liveEnabled = false,
+  sections = [],
+  parentSection = null,
+  onSelect,
+  dispatch,
+  onDataSourceChange,
+}: Props) {
+  const [childTypeToAdd, setChildTypeToAdd] = useState<Exclude<SimpleComponentType, 'section'>>('kpi');
+  const [targetSectionId, setTargetSectionId] = useState('');
+  const [confirmDeleteSection, setConfirmDeleteSection] = useState(false);
+
   if (!component) {
     return (
-      <section aria-labelledby="insp-h" className="panel">
+      <section aria-labelledby="insp-h" className="panel" data-testid="inspector-panel">
         <h2 id="insp-h">Inspector</h2>
         <p className="muted">Select a component in the outline to edit it.</p>
       </section>
     );
   }
   const c = component;
+  const resolvedTargetSectionId = sections.some((s) => s.id === targetSectionId) ? targetSectionId : (sections[0]?.id ?? '');
   return (
-    <section aria-labelledby="insp-h" className="panel">
-      <h2 id="insp-h">Inspector: {c.type}</h2>
+    <section aria-labelledby="insp-h" className="panel" data-testid="inspector-panel">
+      <h2 id="insp-h">
+        Inspector: {c.type} <span className="muted">({componentSummaryLabel(c)})</span>
+      </h2>
+      {dispatch && c.type !== 'section' && parentSection && (
+        <div className="container-bar" data-testid="section-container-bar">
+          <span>
+            Inside section: <strong>{parentSection.title || parentSection.layout}</strong>
+          </span>
+          <button type="button" onClick={() => onSelect?.(parentSection.id)}>
+            Select section
+          </button>
+          <button type="button" onClick={() => dispatch({ type: 'move-out-of-section', id: c.id })}>
+            Move out of section
+          </button>
+        </div>
+      )}
+      {dispatch && c.type !== 'section' && !parentSection && sections.length > 0 && (
+        <div className="container-bar" data-testid="section-move-in-bar">
+          {sections.length > 1 && (
+            <select aria-label="Target section" value={resolvedTargetSectionId} onChange={(e) => setTargetSectionId(e.target.value)} style={{ flex: '1 1 9rem' }}>
+              {sections.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title || `Section (${s.layout})`}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            disabled={!resolvedTargetSectionId}
+            onClick={() => resolvedTargetSectionId && dispatch({ type: 'move-into-section', id: c.id, sectionId: resolvedTargetSectionId })}
+          >
+            Move into section
+          </button>
+        </div>
+      )}
       {isDataComponent(c) && (
         <>
           <DataComponentEditor component={c} dataSources={dataSources} onChange={onChange} />
@@ -434,6 +557,248 @@ export function Inspector({ component, workbook, pick, liveSources, dataSources,
             </>
           )}
           <BindingEditor key={c.id} component={c} workbook={workbook} pick={pick} onChange={onChange} />
+        </>
+      )}
+      {c.type === 'timeline' && (
+        <>
+          <label className="field">
+            Title
+            <input value={c.caption} onChange={(e) => onChange({ ...c, caption: e.target.value })} />
+          </label>
+          <fieldset>
+            <legend>Steps ({c.steps.length})</legend>
+            {c.steps.map((s, idx) => (
+              <div key={idx} className="timeline-step-editor" role="group" aria-label={`Step ${idx + 1}`}>
+                <label className="field">
+                  Step {idx + 1} title
+                  <input value={s.title} onChange={(e) => onChange({ ...c, steps: c.steps.map((x, k) => (k === idx ? { ...x, title: e.target.value } : x)) })} />
+                </label>
+                <div className="row wrap">
+                  <label className="field">
+                    Status
+                    <select aria-label={`Step ${idx + 1} status`} value={s.status} onChange={(e) => onChange({ ...c, steps: c.steps.map((x, k) => (k === idx ? { ...x, status: e.target.value as typeof s.status } : x)) })}>
+                      <option value="pending">Pending</option>
+                      <option value="in-progress">In progress</option>
+                      <option value="complete">Complete</option>
+                      <option value="blocked">Blocked</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    Milestone / date (optional)
+                    <input value={s.date} onChange={(e) => onChange({ ...c, steps: c.steps.map((x, k) => (k === idx ? { ...x, date: e.target.value } : x)) })} />
+                  </label>
+                </div>
+                <label className="field">
+                  Description
+                  <textarea rows={2} value={s.description} onChange={(e) => onChange({ ...c, steps: c.steps.map((x, k) => (k === idx ? { ...x, description: e.target.value } : x)) })} />
+                </label>
+                {c.steps.length > 1 && (
+                  <button type="button" onClick={() => onChange({ ...c, steps: c.steps.filter((_, k) => k !== idx) })}>
+                    Remove step {idx + 1}
+                  </button>
+                )}
+              </div>
+            ))}
+            {c.steps.length < 20 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...c,
+                    steps: [...c.steps, { title: `Step ${c.steps.length + 1}`, status: 'pending', date: '', description: '' }],
+                  })
+                }
+              >
+                Add step
+              </button>
+            )}
+          </fieldset>
+        </>
+      )}
+      {c.type === 'section' && (
+        <>
+          <label className="field">
+            Section label (accessible name)
+            <input value={c.title} onChange={(e) => onChange({ ...c, title: e.target.value })} />
+          </label>
+          <label className="field">
+            Layout
+            <select aria-label="Layout" value={c.layout} onChange={(e) => onChange({ ...c, layout: e.target.value as typeof c.layout })}>
+              {SECTION_LAYOUTS.map((v) => (
+                <option key={v} value={v}>
+                  {v === 'columns-2' ? '2 columns (stacks on mobile)' : v === 'columns-3' ? '3 columns (stacks on mobile)' : v === 'grid' ? 'Responsive grid' : v === 'container' ? 'Container' : 'Stack'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Gap / spacing
+            <select aria-label="Gap / spacing" value={c.gap} onChange={(e) => onChange({ ...c, gap: e.target.value as typeof c.gap })}>
+              {SECTION_GAPS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Max content width
+            <select aria-label="Max content width" value={c.maxWidth} onChange={(e) => onChange({ ...c, maxWidth: e.target.value as typeof c.maxWidth })}>
+              {SECTION_MAX_WIDTHS.map((v) => (
+                <option key={v} value={v}>
+                  {v === 'narrow' ? 'Narrow (42 rem)' : v === 'medium' ? 'Medium (64 rem)' : v === 'wide' ? 'Wide (80 rem)' : 'Full width'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Alignment
+            <select aria-label="Alignment" value={c.align} onChange={(e) => onChange({ ...c, align: e.target.value as typeof c.align })}>
+              {SECTION_ALIGNS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Background
+            <select aria-label="Background" value={c.background} onChange={(e) => onChange({ ...c, background: e.target.value as typeof c.background })}>
+              {SECTION_BACKGROUNDS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Border
+            <select aria-label="Border" value={c.border} onChange={(e) => onChange({ ...c, border: e.target.value as typeof c.border })}>
+              {SECTION_BORDERS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Padding
+            <select aria-label="Padding" value={c.padding} onChange={(e) => onChange({ ...c, padding: e.target.value as typeof c.padding })}>
+              {SECTION_PADDINGS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          {dispatch && (
+            <fieldset className="section-contents">
+              <legend>Section contents ({c.children.length})</legend>
+              <div className="row wrap">
+                <label className="field inline" style={{ flex: '1 1 9rem' }}>
+                  <span className="sr-only">Component type to add to section</span>
+                  <select
+                    aria-label="Component type to add"
+                    value={childTypeToAdd}
+                    onChange={(e) => setChildTypeToAdd(e.target.value as Exclude<SimpleComponentType, 'section'>)}
+                  >
+                    {(liveEnabled ? [...SECTION_CHILD_TYPES, { type: 'liveKpi' as const, label: 'Live KPI (experimental)' }] : SECTION_CHILD_TYPES).map((t) => (
+                      <option key={t.type} value={t.type}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const created = newComponent(childTypeToAdd);
+                    dispatch({ type: 'insert', component: created, sectionId: c.id });
+                    onSelect?.(created.id);
+                  }}
+                >
+                  Add component to section
+                </button>
+              </div>
+              {c.children.length === 0 ? (
+                <p className="muted">This section is empty. Add a component above or move an existing component into this section from Page outline.</p>
+              ) : (
+                <ul className="section-children-list" aria-label="Children in section">
+                  {c.children.map((ch, idx) => (
+                    <li key={ch.id}>
+                      <button type="button" className="link" onClick={() => onSelect?.(ch.id)}>
+                        {ch.type}: {componentSummaryLabel(ch)}
+                      </button>
+                      <span className="row">
+                        <button type="button" disabled={idx === 0} aria-label={`Move child up: ${componentSummaryLabel(ch)}`} onClick={() => dispatch({ type: 'move', id: ch.id, dir: -1 })}>
+                          ↑
+                        </button>
+                        <button type="button" disabled={idx === c.children.length - 1} aria-label={`Move child down: ${componentSummaryLabel(ch)}`} onClick={() => dispatch({ type: 'move', id: ch.id, dir: 1 })}>
+                          ↓
+                        </button>
+                        <button type="button" aria-label={`Move child out of section: ${componentSummaryLabel(ch)}`} onClick={() => dispatch({ type: 'move-out-of-section', id: ch.id })}>
+                          Out
+                        </button>
+                        <button type="button" aria-label={`Duplicate child: ${componentSummaryLabel(ch)}`} onClick={() => dispatch({ type: 'duplicate', id: ch.id })}>
+                          ⧉
+                        </button>
+                        <button type="button" aria-label={`Delete child: ${componentSummaryLabel(ch)}`} onClick={() => dispatch({ type: 'remove', id: ch.id })}>
+                          ✕
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="row wrap">
+                {c.children.length > 0 && (
+                  <button type="button" onClick={() => dispatch({ type: 'unwrap-section', id: c.id })}>
+                    Unwrap children to page
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (c.children.length === 0) {
+                      dispatch({ type: 'remove', id: c.id });
+                    } else {
+                      setConfirmDeleteSection((v) => !v);
+                    }
+                  }}
+                >
+                  Delete section
+                </button>
+              </div>
+              {confirmDeleteSection && c.children.length > 0 && (
+                <div role="alertdialog" aria-label="Confirm section delete" className="inline-confirm">
+                  <p>Delete this section and its {c.children.length} child component(s), or unwrap them to the page?</p>
+                  <div className="row wrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dispatch({ type: 'remove', id: c.id });
+                        setConfirmDeleteSection(false);
+                      }}
+                    >
+                      Delete section and children
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dispatch({ type: 'unwrap-section', id: c.id });
+                        setConfirmDeleteSection(false);
+                      }}
+                    >
+                      Unwrap children
+                    </button>
+                    <button type="button" onClick={() => setConfirmDeleteSection(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </fieldset>
+          )}
         </>
       )}
     </section>

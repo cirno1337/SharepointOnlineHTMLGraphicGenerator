@@ -12,7 +12,7 @@ import { unapprovedLiveFields } from './export/renderData';
 import { isValidListManifestEntry, validateListLiveSource } from './livedata/list/provider';
 import { LIST_RUNTIME_SOURCE } from './livedata/list/runtime';
 import { parseSpItemUrl, validateLiveSourceShape } from './livedata/source';
-import { LEGACY_CELL_NOTICE, type ExportProfile, type Project } from './project';
+import { flattenComponents, LEGACY_CELL_NOTICE, type ExportProfile, type Project } from './project';
 
 export type Severity = 'error' | 'warning';
 export interface Issue {
@@ -32,8 +32,8 @@ export interface ValidateProjectOptions {
 /** Validate the authored project (accessibility + data integrity). */
 export function validateProject(project: Project, opts: ValidateProjectOptions = {}): Issue[] {
   const issues: Issue[] = [];
-  const comps = project.page.components;
-  if (comps.length === 0) issues.push({ severity: 'error', code: 'empty-page', message: 'The page has no components.' });
+  const comps = flattenComponents(project.page.components);
+  if (project.page.components.length === 0) issues.push({ severity: 'error', code: 'empty-page', message: 'The page has no components.' });
   if (!project.page.title.trim()) issues.push({ severity: 'error', code: 'no-title', message: 'The page needs a title.' });
 
   const h1s = comps.filter((c) => c.type === 'heading' && c.level === 1);
@@ -64,6 +64,9 @@ export function validateProject(project: Project, opts: ValidateProjectOptions =
         issues.push({ severity: 'error', code: 'table-binding', message: 'Table must bind to an Excel table.', componentId: c.id });
       }
     }
+    if (c.type === 'timeline' && c.steps.some((s) => !s.title.trim())) {
+      issues.push({ severity: 'error', code: 'timeline-step-title', message: 'Every timeline step needs a title.', componentId: c.id });
+    }
   }
   issues.push(...validateData(project, opts));
   issues.push(...validateLive(project, opts));
@@ -77,13 +80,14 @@ export const DATA_LIVE_DISABLED_ERROR = 'Live SharePoint List is experimental an
 function validateData(project: Project, opts: ValidateProjectOptions = {}): Issue[] {
   const issues: Issue[] = [];
   const { page } = project;
-  for (const c of page.components) {
+  const all = flattenComponents(page.components);
+  for (const c of all) {
     if (!isDataComponent(c)) continue;
     const err = (code: string, message: string) => issues.push({ severity: 'error', code, message, componentId: c.id });
     const warn = (code: string, message: string) => issues.push({ severity: 'warning', code, message, componentId: c.id });
     const label = c.type === 'dataKpi' ? c.label : c.caption;
     if (c.type === 'dataKpi' ? !c.label.trim() : !c.caption.trim()) warn('data-label', `${c.type === 'dataKpi' ? 'Data KPI needs a label.' : 'Add a caption so the component has an accessible name.'}`);
-    const sameName = page.components.filter((o) => isDataComponent(o) && o.type === c.type && o.id !== c.id && (o.type === 'dataKpi' ? o.label : o.caption) === label).length;
+    const sameName = all.filter((o) => isDataComponent(o) && o.type === c.type && o.id !== c.id && (o.type === 'dataKpi' ? o.label : o.caption) === label).length;
     if (label.trim() && sameName > 0) warn('data-duplicate-label', 'Another component of this kind has the same title; screen reader users cannot tell them apart. Give each its own title.');
     const configValues = c.binding.filters.filter((f) => f.value !== undefined && f.value !== null && f.value !== '');
     if (configValues.length > 0 && c.binding.mode !== 'design-preview') {
@@ -124,7 +128,7 @@ function validateData(project: Project, opts: ValidateProjectOptions = {}): Issu
 function validateLive(project: Project, opts: ValidateProjectOptions): Issue[] {
   const issues: Issue[] = [];
   const { page } = project;
-  const live = page.components.filter((c): c is Extract<typeof c, { type: 'liveKpi' }> => c.type === 'liveKpi');
+  const live = flattenComponents(page.components).filter((c): c is Extract<typeof c, { type: 'liveKpi' }> => c.type === 'liveKpi');
   const err = (code: string, message: string, componentId?: string) => issues.push({ severity: 'error', code, message, componentId });
   const warn = (code: string, message: string, componentId?: string) => issues.push({ severity: 'warning', code, message, componentId });
 

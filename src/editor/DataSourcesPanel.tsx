@@ -11,10 +11,12 @@ import { createSchemaFile, dataSourceFromSchemaFile, serializeSchemaFile } from 
 import { allowedDisplayTypes, createDataSource, includedFields, updateFieldSetting } from '../core/data/source';
 import { suggest } from '../core/data/suggest';
 import { DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, regionalOf, type DataSource, type DisplayType, type RegionalProfile } from '../core/data/types';
-import type { DataComponent } from '../core/data/binding';
+import { isDataComponent, type DataComponent } from '../core/data/binding';
 import { draftFromSuggestion } from '../core/data/drafts';
 import { chartRecommendations, listDashboardTemplate, sourceStatus } from '../core/data/dashboard';
-import type { Component } from '../core/project';
+import { applyBatchSnapshotPlan, applySourceLiveMode, applySourceRebind, findRebindableSources, planSourceRebind, prepareBatchSnapshotPlan, selectableTargetFields, type BatchSnapshotPlan, type RebindPlan } from '../core/data/rebind';
+import { SNAPSHOT_AT_REST, SNAPSHOT_CONSENT } from '../core/data/snapshot';
+import { flattenComponents, type Component, type Project } from '../core/project';
 import { SourceStatusPanel } from './SourceStatusPanel';
 import { liveInterpretation, regionalProfileFromSharePoint } from '../core/livedata/list/regional';
 import { RegionalProfileEditor } from './RegionalProfileEditor';
@@ -43,6 +45,11 @@ interface Props {
   /** Set when a page component asks for a preview of this source (opens the confirmation, never reads by itself). */
   previewRequest: string | null;
   onPreviewRequestDone: () => void;
+  /** EXPERIMENTAL List LiveData build flag (VITE_EXPERIMENTAL_LIST_LIVE). */
+  listLiveEnabled?: boolean;
+  /** Focus/source selection request triggered from Export Readiness panel. */
+  modeRequest?: { sourceId?: string; tick: number } | null;
+  onModeRequestDone?: () => void;
 }
 
 const DISPLAY_LABEL: Record<DisplayType, string> = { default: 'Default', percentage: 'Percentage', duration: 'Duration', category: 'Category', status: 'Status', date: 'Date', 'image-link': 'Image link', 'status-badge': 'Status badge' };
@@ -83,12 +90,181 @@ interface Session {
   listId: string;
 }
 
+interface SourceModesProps {
+  selected: DataSource;
+  components: readonly Component[];
+  dataSources: DataSource[];
+  sample: PreviewSample | undefined;
+  listLiveEnabled: boolean;
+  onReplaceSource: (ds: DataSource) => void;
+  dispatch: (a: Action) => void;
+  onMessage: (m: { kind: 'ok' | 'error'; text: string }) => void;
+}
+
+function SourceModesSection({ selected, components, dataSources, sample, listLiveEnabled, onReplaceSource, dispatch, onMessage }: SourceModesProps) {
+  const [batchSnapshotPlan, setBatchSnapshotPlan] = useState<BatchSnapshotPlan | null>(null);
+  const [liveUrlInput, setLiveUrlInput] = useState(selected.live?.webUrl ?? '');
+  const [liveGuidInput, setLiveGuidInput] = useState(selected.live?.listId ?? '');
+  const [liveAckInput, setLiveAckInput] = useState(selected.live?.acknowledgedExperimental ?? false);
+
+  const usingSelected = flattenComponents(components).filter(
+    (c): c is DataComponent => isDataComponent(c) && c.binding.dataSourceId === selected.id,
+  );
+  const previewCount = usingSelected.filter((c) => c.binding.mode === 'design-preview').length;
+  const snapshotCount = usingSelected.filter((c) => c.binding.mode === 'snapshot').length;
+  const liveCount = usingSelected.filter((c) => c.binding.mode === 'live').length;
+  const embeddedRows = usingSelected.reduce(
+    (acc, c) => acc + (c.binding.mode === 'snapshot' && c.binding.snapshot ? c.binding.snapshot.rows.length : 0),
+    0,
+  );
+  const liveUrlValid = /^https:\/\/[a-z0-9-]+\.sharepoint\.com\/(?:sites|teams)\/[A-Za-z0-9_.~%-]+(?:\/[A-Za-z0-9_.~%-]+){0,4}$/i.test(
+    liveUrlInput.trim().replace(/\/+$/, ''),
+  );
+  const liveGuidValid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(liveGuidInput.trim());
+  const liveReadyForBatch = Boolean(listLiveEnabled && selected.live?.acknowledgedExperimental);
+
+  return (
+    <section id="source-modes" tabIndex={-1} aria-labelledby="modes-h" className="readiness-group" data-testid="source-modes">
+      <h3 id="modes-h">Data modes for “{selected.displayName}”</h3>
+      <ul className="muted">
+        <li>
+          <strong>Preview</strong> ({previewCount}): studio-only sample rows. Rows embedded at rest: 0. Cannot be exported directly.
+        </li>
+        <li>
+          <strong>Snapshot</strong> ({snapshotCount}): explicitly confirmed copy of rows embedded in exported HTML (Static Safe compatible).
+        </li>
+        <li>
+          <strong>Live SharePoint List</strong> ({liveCount}, {listLiveEnabled ? 'experimental, enabled' : 'experimental, disabled in this build'}): fetches projected columns at view time inside SharePoint Host (Interactive Safe; rows embedded at rest: 0).
+        </li>
+      </ul>
+      <p className="muted">
+        Components using this source: <strong>{usingSelected.length}</strong> · Snapshot rows embedded at rest: <strong>{embeddedRows}</strong>
+      </p>
+      <div className="row wrap">
+        <button
+          type="button"
+          disabled={usingSelected.length === 0 || !sample}
+          onClick={() => sample && setBatchSnapshotPlan(prepareBatchSnapshotPlan(components, selected, sample))}
+        >
+          Prepare Snapshot for compatible components
+        </button>
+        <button
+          type="button"
+          disabled={!listLiveEnabled || usingSelected.length === 0 || !liveReadyForBatch}
+          onClick={() => {
+            const res = applySourceLiveMode(components, selected);
+            if (res.appliedCount === 0) {
+              onMessage({ kind: 'error', text: res.skipped[0]?.reason ?? 'No compatible components could be switched to Live mode.' });
+              return;
+            }
+            dispatch({ type: 'replace-page', patch: { components: res.nextComponents, dataSources } });
+            onMessage({
+              kind: 'ok',
+              text: `Switched ${res.appliedCount} compatible component(s) to Live SharePoint List mode (0 rows embedded at rest).${res.skipped.length > 0 ? ` Skipped ${res.skipped.length} incompatible component(s).` : ''} Choose Interactive Safe in Tenant export when ready to test.`,
+            });
+          }}
+        >
+          Apply Live mode to all compatible components using this source
+        </button>
+      </div>
+      {!sample && usingSelected.length > 0 && (
+        <p className="muted">Load sample rows below to prepare a Snapshot across compatible components.</p>
+      )}
+      {!listLiveEnabled && <p className="muted">Live SharePoint List mode is disabled in this build (requires experimental build flag).</p>}
+      {listLiveEnabled && usingSelected.length > 0 && !selected.live?.acknowledgedExperimental && (
+        <div className="inline-rebind" data-testid="source-live-config">
+          <p className="muted">Configure Live SharePoint List identifiers and acknowledge experimental status before applying Live mode across components:</p>
+          <label className="field inline">
+            SharePoint site address (Live)
+            <input value={liveUrlInput} placeholder="https://tenant.sharepoint.com/sites/name" spellCheck={false} onChange={(e) => setLiveUrlInput(e.target.value)} />
+          </label>
+          <label className="field inline">
+            List GUID (Live)
+            <input value={liveGuidInput} placeholder="11111111-2222-4333-8444-555555555555" spellCheck={false} onChange={(e) => setLiveGuidInput(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>
+              <input type="checkbox" checked={liveAckInput} onChange={(e) => setLiveAckInput(e.target.checked)} /> I acknowledge Live SharePoint List is experimental (observed once; zero rows embedded at rest)
+            </span>
+          </label>
+          <button
+            type="button"
+            disabled={!liveUrlValid || !liveGuidValid || !liveAckInput}
+            onClick={() => {
+              const reg = regionalOf(selected);
+              onReplaceSource({
+                ...selected,
+                ...(reg ? { regional: reg } : {}),
+                live: {
+                  kind: 'sharepoint-list-livedata',
+                  webUrl: liveUrlInput.trim().replace(/\/+$/, ''),
+                  listId: liveGuidInput.trim().toLowerCase(),
+                  acknowledgedExperimental: true,
+                },
+              });
+            }}
+          >
+            Save source Live configuration
+          </button>
+        </div>
+      )}
+      {batchSnapshotPlan && batchSnapshotPlan.sourceId === selected.id && (
+        <div role="alertdialog" aria-label="Confirm batch snapshot" className="banner" data-testid="batch-snapshot-consent">
+          {batchSnapshotPlan.items.length > 0 ? (
+            <>
+              <p>
+                <strong>{SNAPSHOT_CONSENT(batchSnapshotPlan.maxRowsPerComponent)}</strong>
+              </p>
+              <p className="muted">
+                Components to embed ({batchSnapshotPlan.items.length}): {batchSnapshotPlan.items.map((i) => i.label).join(', ')}. Columns:{' '}
+                {batchSnapshotPlan.uniqueFields.join(', ') || '(count only)'}.
+                {batchSnapshotPlan.personFields.length > 0 ? ` Person columns (display names embedded): ${batchSnapshotPlan.personFields.join(', ')}.` : ''}
+                {batchSnapshotPlan.sensitiveFields.length > 0 ? ` Sensitive column names: ${batchSnapshotPlan.sensitiveFields.join(', ')}.` : ''}
+              </p>
+              {batchSnapshotPlan.skipped.length > 0 && (
+                <p className="error">Skipped {batchSnapshotPlan.skipped.length} incompatible component(s): {batchSnapshotPlan.skipped.map((s) => `${s.label} (${s.reason})`).join('; ')}.</p>
+              )}
+              <div className="row wrap">
+                <button type="button" onClick={() => setBatchSnapshotPlan(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    const nextComponents = applyBatchSnapshotPlan(components, batchSnapshotPlan);
+                    dispatch({ type: 'replace-page', patch: { components: nextComponents, dataSources } });
+                    onMessage({
+                      kind: 'ok',
+                      text: `Embedded confirmed Snapshot (${SNAPSHOT_AT_REST}) for ${batchSnapshotPlan.items.length} component(s).`,
+                    });
+                    setBatchSnapshotPlan(null);
+                  }}
+                >
+                  Confirm snapshot for {batchSnapshotPlan.items.length} component{batchSnapshotPlan.items.length === 1 ? '' : 's'}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="error">No compatible components could be prepared for Snapshot: {batchSnapshotPlan.skipped.map((s) => `${s.label} (${s.reason})`).join('; ')}</p>
+              <button type="button" onClick={() => setBatchSnapshotPlan(null)}>
+                Close
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /**
  * Data Sources panel (design time). Schema and the user's field choices are saved with the project; sample rows live
  * only in this component's memory and are discarded when replaced, cleared or when the page closes. Nothing here is
  * ever exported.
  */
-export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, onExpireAll, onConnectedChange, dataCtx, onAddComponent, onAddComponents, components = [], previewRequest, onPreviewRequestDone }: Props) {
+export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, onExpireAll, onConnectedChange, dataCtx, onAddComponent, onAddComponents, components = [], previewRequest, onPreviewRequestDone, listLiveEnabled = false, modeRequest, onModeRequestDone }: Props) {
   const [url, setUrl] = useState('');
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(dataSources[0]?.id ?? null);
@@ -116,12 +292,61 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
   const abort = useRef<AbortController | null>(null);
   const [log] = useState(() => new DiagnosticsLog());
   const [connected, setConnected] = useState(false);
+  const [rebindDraft, setRebindDraft] = useState<{ fromSourceId: string; toSourceId: string; overrides: Record<string, string | null>; removeOld: boolean } | null>(null);
 
   const parsed = useMemo(() => (url.trim() === '' ? null : parseSharePointTarget(url)), [url]);
   const target: SharePointTarget | null = parsed && parsed.ok ? parsed.target : null;
-  const selected = dataSources.find((d) => d.id === (previewRequest ?? selectedId)) ?? dataSources.find((d) => d.id === selectedId) ?? dataSources[0] ?? null;
+  const selected = dataSources.find((d) => d.id === (previewRequest ?? modeRequest?.sourceId ?? selectedId)) ?? dataSources.find((d) => d.id === selectedId) ?? dataSources[0] ?? null;
   void diagTick; // re-render trigger: the log is mutable
   const diagnosticsText = formatDiagnostics(log.events);
+
+  const projView: Project = useMemo(
+    () => ({
+      schemaVersion: 1,
+      name: '',
+      page: { title: '', lang: 'en', accent: '#0f6cbd', exportProfile: 'static-safe', liveSources: [], dataSources, components: [...components] },
+    }),
+    [dataSources, components],
+  );
+  const rebindableRefs = useMemo(() => findRebindableSources(projView), [projView]);
+  const rebindTargetsFor = (fromId: string) => dataSources.filter((d) => d.id !== fromId);
+  const connectedLiveTargets = useMemo(() => dataSources.filter((d) => d.connection.connector !== 'schema-import' && !d.id.startsWith('ds-demo-')), [dataSources]);
+  const placeholderPrompt = useMemo(() => {
+    const preferred = (selected && !selected.id.startsWith('ds-demo-') && selected.connection.connector !== 'schema-import' ? selected : connectedLiveTargets[connectedLiveTargets.length - 1]) ?? null;
+    if (!preferred) return null;
+    const stale = rebindableRefs.filter((r) => r.id !== preferred.id && r.isTemplatePlaceholder);
+    return stale.length > 0 ? { preferred, stale } : null;
+  }, [connectedLiveTargets, rebindableRefs, selected]);
+  const activeRebindPlan: RebindPlan | null = useMemo(() => {
+    if (!rebindDraft) return null;
+    const to = dataSources.find((d) => d.id === rebindDraft.toSourceId);
+    if (!to) return null;
+    return planSourceRebind(projView, rebindDraft.fromSourceId, to, rebindDraft.overrides);
+  }, [dataSources, projView, rebindDraft]);
+
+  const openRebind = (fromSourceId: string, toSourceId?: string) => {
+    const candidates = rebindTargetsFor(fromSourceId);
+    const chosen = (toSourceId ? candidates.find((d) => d.id === toSourceId) : undefined) ?? candidates[0];
+    if (!chosen) return;
+    const fromRef = rebindableRefs.find((r) => r.id === fromSourceId);
+    setRebindDraft({
+      fromSourceId,
+      toSourceId: chosen.id,
+      overrides: {},
+      removeOld: Boolean(fromRef?.isTemplatePlaceholder && fromRef.kind === 'existing'),
+    });
+  };
+
+  const applyRebind = (plan: RebindPlan) => {
+    const toSource = dataSources.find((d) => d.id === plan.toSourceId);
+    if (!toSource) return;
+    const next = applySourceRebind(projView, plan, { removeFromSource: rebindDraft?.removeOld ?? false });
+    dispatch({ type: 'replace-page', patch: { components: next.page.components, dataSources: next.page.dataSources } });
+    if (rebindDraft?.removeOld) onPreview(plan.fromSourceId, null);
+    setSelectedId(toSource.id);
+    setRebindDraft(null);
+    setMessage({ kind: 'ok', text: `Rebound ${plan.affectedComponentIds.length} component(s) to "${toSource.displayName}". Load preview rows or switch export mode before exporting.` });
+  };
 
   const reconnectable = useMemo(() => dataSources.flatMap((d) => { const l = lists.find((x) => (d.connection.listServerRelativeUrl && x.serverRelativeUrl && d.connection.listServerRelativeUrl.toLowerCase() === x.serverRelativeUrl.toLowerCase()) || x.title === d.connection.listTitle); return l ? [{ d, l }] : []; }), [dataSources, lists]);
 
@@ -442,32 +667,183 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
         </p>
       )}
 
+      {placeholderPrompt && !rebindDraft && (
+        <div className="container-bar" role="status" data-testid="rebind-prompt">
+          <span>
+            {placeholderPrompt.stale.map((r) => `${r.componentIds.length} component(s) use “${r.displayName}”`).join('; ')}.{' '}
+            Use <strong>{placeholderPrompt.preferred.displayName}</strong> SharePoint List for the dashboard?
+          </span>
+          <button type="button" className="primary" onClick={() => openRebind(placeholderPrompt.stale[0]!.id, placeholderPrompt.preferred.id)}>
+            Replace / Rebind data source…
+          </button>
+        </div>
+      )}
+
+      {rebindDraft && activeRebindPlan && (() => {
+        const fromRef = rebindableRefs.find((r) => r.id === rebindDraft.fromSourceId);
+        const targetSource = dataSources.find((d) => d.id === rebindDraft.toSourceId);
+        const candidates = rebindTargetsFor(rebindDraft.fromSourceId);
+        const targetFields = targetSource ? selectableTargetFields(targetSource) : [];
+        const hasOverridesToMap = Object.keys(rebindDraft.overrides).length > 0;
+        void hasOverridesToMap;
+        return (
+          <section aria-label="Replace / Rebind data source" className="inline-rebind" data-testid="rebind-dialog">
+            <h3>Replace / Rebind data source</h3>
+            <p className="muted">
+              Current source: <strong>{fromRef?.displayName ?? rebindDraft.fromSourceId}</strong> · Affected components:{' '}
+              <strong>{activeRebindPlan.affectedComponentIds.length}</strong> ({activeRebindPlan.matchedCount} matched,{' '}
+              {activeRebindPlan.missingCount} missing, {activeRebindPlan.incompatibleCount} incompatible).
+            </p>
+            <label className="field">
+              New data source
+              <select
+                aria-label="New target data source"
+                value={rebindDraft.toSourceId}
+                onChange={(e) => setRebindDraft((prev) => (prev ? { ...prev, toSourceId: e.target.value, overrides: {} } : prev))}
+              >
+                {candidates.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.displayName} ({d.connection.listTitle})
+                  </option>
+                ))}
+              </select>
+            </label>
+            {activeRebindPlan.affectedLabels.length > 0 && (
+              <details>
+                <summary>Affected components ({activeRebindPlan.affectedLabels.length})</summary>
+                <ul>
+                  {activeRebindPlan.affectedLabels.map((lbl, idx) => (
+                    <li key={`${lbl}-${idx}`}>{lbl}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <ul className="rebind-map" aria-label="Field mapping">
+              {activeRebindPlan.entries.map((entry) => {
+                const rawOverride = Object.prototype.hasOwnProperty.call(rebindDraft.overrides, entry.sourceField)
+                  ? rebindDraft.overrides[entry.sourceField]
+                  : undefined;
+                const selectVal = rawOverride !== undefined ? (rawOverride ?? '__unmapped__') : (entry.mappedTo ?? '__unmapped__');
+                return (
+                  <li key={entry.sourceField}>
+                    <div className="row wrap" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>
+                        <code>{entry.sourceField}</code>{' '}
+                        <span className={`rebind-status rebind-status--${entry.status}`}>{entry.status}</span>
+                      </span>
+                      <span className="muted">{entry.reason}</span>
+                    </div>
+                    <label className="field inline">
+                      Map column <code>{entry.sourceField}</code> to
+                      <select
+                        aria-label={`Map field ${entry.sourceField}`}
+                        value={selectVal}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setRebindDraft((prev) =>
+                            prev ? { ...prev, overrides: { ...prev.overrides, [entry.sourceField]: v === '__unmapped__' ? null : v } } : prev,
+                          );
+                        }}
+                      >
+                        <option value="__unmapped__">(Leave unmapped / clear optional slot)</option>
+                        {targetFields.map((tf) => (
+                          <option key={tf.internalName} value={tf.internalName}>
+                            {tf.displayName} ({tf.internalName}, {tf.type})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            {activeRebindPlan.incompatibleCount > 0 && (
+              <p className="error" role="alert">
+                Choose a compatible target column or leave the incompatible field unmapped before rebinding. Incompatible columns are never silently remapped.
+              </p>
+            )}
+            {fromRef?.kind === 'existing' && (
+              <label className="field">
+                <span>
+                  <input
+                    type="checkbox"
+                    checked={rebindDraft.removeOld}
+                    onChange={(e) => setRebindDraft((prev) => (prev ? { ...prev, removeOld: e.target.checked } : prev))}
+                  />{' '}
+                  Remove replaced source “{fromRef.displayName}” from project
+                </span>
+              </label>
+            )}
+            <p className="muted">
+              Rebinding resets bound components to Preview mode and discards sample/snapshot rows so stale data is never carried across lists.
+            </p>
+            <div className="row wrap">
+              <button type="button" onClick={() => setRebindDraft(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={activeRebindPlan.affectedComponentIds.length === 0 || activeRebindPlan.incompatibleCount > 0}
+                onClick={() => applyRebind(activeRebindPlan)}
+              >
+                Rebind {activeRebindPlan.affectedComponentIds.length} component{activeRebindPlan.affectedComponentIds.length === 1 ? '' : 's'}
+              </button>
+            </div>
+          </section>
+        );
+      })()}
+
       {dataSources.length === 0 ? (
         <p className="muted">No data sources yet.</p>
       ) : (
         <ul>
-          {dataSources.map((d) => (
-            <li key={d.id}>
-              <button type="button" aria-pressed={selected?.id === d.id} onClick={() => setSelectedId(d.id)}>
-                {d.displayName}
-              </button>{' '}
-              <span className="muted">
-                {d.connection.connector === 'm365-cli' ? 'CLI for Microsoft 365' : d.connection.connector === 'browser-bridge' ? 'Browser Bridge' : 'Schema file'}, {d.connection.siteAlias}, schema refreshed {d.schema.refreshedAt.slice(0, 10)}, {samples[d.id] ? `${samples[d.id]?.rows.length} sample rows (memory only)` : 'no sample rows'}
-              </span>{' '}
-              <button type="button" onClick={() => exportSchema(d)}>
-                Export schema
-              </button>{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  save(dataSources.filter((x) => x.id !== d.id));
-                  onPreview(d.id, null);
-                }}
-              >
-                Remove
-              </button>
-            </li>
-          ))}
+          {dataSources.map((d) => {
+            const usedCount = rebindableRefs.find((r) => r.id === d.id)?.componentIds.length ?? 0;
+            return (
+              <li key={d.id}>
+                <button type="button" aria-pressed={selected?.id === d.id} onClick={() => { setSelectedId(d.id); onModeRequestDone?.(); }}>
+                  {d.displayName}
+                </button>{' '}
+                <span className="muted">
+                  {d.connection.connector === 'm365-cli' ? 'CLI for Microsoft 365' : d.connection.connector === 'browser-bridge' ? 'Browser Bridge' : 'Schema file'}, {d.connection.siteAlias}, schema refreshed {d.schema.refreshedAt.slice(0, 10)}, {samples[d.id] ? `${samples[d.id]?.rows.length} sample rows (memory only)` : 'no sample rows'}
+                </span>{' '}
+                {usedCount > 0 && dataSources.length > 1 && (
+                  <>
+                    <button type="button" data-testid={`rebind-${d.id}`} onClick={() => openRebind(d.id)}>
+                      Replace / Rebind…
+                    </button>{' '}
+                  </>
+                )}
+                <button type="button" onClick={() => exportSchema(d)}>
+                  Export schema
+                </button>{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    save(dataSources.filter((x) => x.id !== d.id));
+                    onPreview(d.id, null);
+                  }}
+                >
+                  Remove
+                </button>
+              </li>
+            );
+          })}
+          {rebindableRefs
+            .filter((r) => r.kind === 'missing')
+            .map((r) => (
+              <li key={r.id}>
+                <span className="error">
+                  {r.displayName} ({r.componentIds.length} component{r.componentIds.length === 1 ? '' : 's'})
+                </span>{' '}
+                {dataSources.length > 0 && (
+                  <button type="button" data-testid={`rebind-${r.id}`} onClick={() => openRebind(r.id)}>
+                    Replace / Rebind…
+                  </button>
+                )}
+              </li>
+            ))}
         </ul>
       )}
 
@@ -475,7 +851,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
         <legend>Add a SharePoint list</legend>
         <label className="field">
           Site or list URL
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://tenant.sharepoint.com/sites/Projects/Lists/Issues" autoComplete="off" spellCheck={false} />
+          <input id="ds-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://tenant.sharepoint.com/sites/Projects/Lists/Issues" autoComplete="off" spellCheck={false} />
         </label>
         {parsed && !parsed.ok && (
           <p className="error" role="alert">
@@ -731,6 +1107,18 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
               }
               replace(next);
             }}
+          />
+
+          <SourceModesSection
+            key={`${selected.id}-${selected.live?.webUrl ?? ''}-${selected.live?.acknowledgedExperimental ? 1 : 0}`}
+            selected={selected}
+            components={components}
+            dataSources={dataSources}
+            sample={samples[selected.id]}
+            listLiveEnabled={listLiveEnabled}
+            onReplaceSource={replace}
+            dispatch={dispatch}
+            onMessage={setMessage}
           />
 
           <h3>Sample rows (optional, memory only)</h3>

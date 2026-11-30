@@ -236,3 +236,64 @@ test('axe: static chart foundation (bar, line, doughnut) with summary and data t
   expect(v).toEqual([]);
   await context.close();
 });
+
+test('grouped export blockers + Configure data mode jump + disabled batch Live mode in default build', async ({ page }) => {
+  const previewProject: Project = {
+    ...project([table, kpi, cards, chart].map((c) => ({ ...c, binding: { ...c.binding, mode: 'design-preview' } }))),
+  };
+  await page.goto(DEFAULT);
+  await page.getByTestId('open-project').setInputFiles({
+    name: 'p.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(previewProject)),
+  });
+
+  const readiness = page.getByTestId('export-readiness-panel');
+  await expect(readiness).toContainText('4 components use Preview-only data from “Synthetic list”');
+  await expect(readiness.getByText('Affected components (4)')).toBeVisible();
+  await readiness.getByRole('button', { name: 'Configure data mode' }).click();
+  await expect(page.getByTestId('source-modes')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Apply Live mode to all compatible components using this source' })).toBeDisabled();
+});
+
+test('flagged build: source-level Apply Live mode switches compatible components, clears readiness blocker, saves with 0 rows, and is axe clean', async ({ page }) => {
+  const previewProject: Project = {
+    ...project([table, kpi, cards, chart].map((c) => ({ ...c, binding: { ...c.binding, mode: 'design-preview' } }))),
+  };
+  await page.goto(FLAGGED);
+  await page.getByTestId('open-project').setInputFiles({
+    name: 'p.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(previewProject)),
+  });
+
+  const readiness = page.getByTestId('export-readiness-panel');
+  await expect(readiness).toContainText('4 components use Preview-only data from “Synthetic list”');
+  await readiness.getByRole('button', { name: 'Configure data mode' }).click();
+
+  await page.getByRole('button', { name: 'Apply Live mode to all compatible components using this source' }).click();
+  await expect(page.getByTestId('data-message')).toContainText('Switched 4 compatible component(s) to Live SharePoint List mode');
+  await expect(readiness).not.toContainText('Preview-only data');
+  await expect(readiness.getByTestId('readiness-export-btn')).toBeEnabled();
+
+  // Save & reopen preserves Live mode and 0 rows (accept tenant-sensitive confirm dialog)
+  page.once('dialog', (d) => void d.accept());
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Save project' }).click(),
+  ]);
+  const dlPath = await download.path();
+  expect(dlPath).toBeTruthy();
+  const saved = readFileSync(dlPath!, 'utf8');
+  expect(saved).not.toContain('"snapshot"');
+  await page.getByTestId('open-project').setInputFiles(dlPath!);
+  await expect(readiness).not.toContainText('Preview-only data');
+  await expect(page.getByTestId('source-modes')).toContainText('Snapshot rows embedded at rest: 0');
+
+  await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+  const v = await page.evaluate(async () => {
+    const w = window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: { id: string }[] }> } };
+    return (await w.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((x) => x.id);
+  });
+  expect(v).toEqual([]);
+});

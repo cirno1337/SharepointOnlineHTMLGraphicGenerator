@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
 const FIXTURE = 'fixtures/project-status.xlsx';
 
@@ -128,5 +129,264 @@ test.describe('tenant test export', () => {
     await expect(frame.locator('a')).toHaveCount(0);
     await page.getByLabel(/^Target/).fill('https://example.com/x');
     await expect(frame.locator('a')).toHaveAttribute('href', 'https://example.com/x');
+  });
+
+  test('Export Readiness panel shows data-at-rest summary, size, links, and is axe-clean', async ({ page }) => {
+    await page.goto('/');
+    const panel = page.getByTestId('export-readiness-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('Static Safe');
+    await expect(panel).toContainText('Rows embedded in HTML: 0');
+    await expect(panel).toContainText('SharePoint LiveData and Browser Bridge preview rows are not embedded');
+    await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+    const v = await page.evaluate(async () => {
+      const w = window as unknown as { axe: { run: (c: Element, o: object) => Promise<{ violations: { id: string }[] }> } };
+      return (await w.axe.run(document.querySelector('[data-testid="export-readiness-panel"]') as Element, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((x) => x.id);
+    });
+    expect(v).toEqual([]);
+  });
+
+  test('responsive layout section & timeline: usable at 320px with no page-level horizontal overflow and axe clean', async ({ page, browser }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto('/');
+    // Editor itself has no horizontal overflow at 320px
+    const editorOverflow = await page.evaluate(() => {
+      const sw = document.documentElement.scrollWidth;
+      const cw = document.documentElement.clientWidth;
+      if (sw <= cw) return null;
+      const wide = [...document.querySelectorAll('*')]
+        .filter((e) => e.getBoundingClientRect().right > cw)
+        .slice(0, 5)
+        .map((e) => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().right)}`);
+      return { sw, cw, wide };
+    });
+    expect(editorOverflow).toBeNull();
+
+    await page.getByRole('button', { name: 'Add Section' }).click();
+    await page.getByRole('button', { name: /^Section \(/ }).click();
+    await page.getByLabel('Layout').selectOption('columns-3');
+    await page.getByRole('button', { name: 'Add KPI' }).click();
+    await page.getByRole('button', { name: 'Add Timeline' }).click();
+    await page.getByRole('button', { name: '320 px' }).click();
+
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export HTML' }).click()]);
+    const html = readFileSync((await download.path()) as string, 'utf8');
+    expect(html).toContain('sphs-section--columns-3');
+    expect(html).toContain('sphs-timeline__list');
+
+    const axeCtx = await browser.newContext({ bypassCSP: true });
+    const p2 = await axeCtx.newPage();
+    await p2.setViewportSize({ width: 320, height: 700 });
+    await p2.setContent(html);
+    const pageOverflow = await p2.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(pageOverflow).toBe(false);
+    await p2.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+    const v = await p2.evaluate(async () => {
+      const w = window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: { id: string }[] }> } };
+      return (await w.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } })).violations.map((x) => x.id);
+    });
+    expect(v).toEqual([]);
+    await axeCtx.close();
+  });
+
+  test('Start Experience & Technical Preview Demo: loads template, exports valid HTML, is axe-clean and responsive at 320px', async ({ page, browser }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto('/');
+    const start = page.getByTestId('start-experience');
+    await expect(start).toBeVisible();
+    await expect(start).toContainText('v0.5 Technical Preview');
+    await expect(start).toContainText('Experimental');
+
+    // Editor with Start Experience visible has zero horizontal overflow at 320px
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(overflow).toBe(false);
+
+    // Load Technical Preview Demo template
+    await page.getByRole('button', { name: 'Use “Technical Preview Demo”' }).click();
+    const frame = page.frameLocator('iframe[title="Exported page preview"]');
+    await expect(frame.locator('h1')).toHaveText('Contoso Digital Workplace — Q4 Delivery Hub');
+    await expect(frame.locator('figure.sphs-chart')).toHaveCount(2);
+    await expect(frame.locator('ol.sphs-timeline__list')).toHaveCount(1);
+
+    // Export HTML from demo and verify axe + 320px
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export HTML' }).click()]);
+    const html = readFileSync((await download.path()) as string, 'utf8');
+    const axeCtx = await browser.newContext({ bypassCSP: true });
+    const p2 = await axeCtx.newPage();
+    await p2.setViewportSize({ width: 320, height: 700 });
+    await p2.setContent(html);
+    expect(await p2.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
+    await p2.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+    const v = await p2.evaluate(async () => {
+      const w = window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: { id: string }[] }> } };
+      return (await w.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } })).violations.map((x) => x.id);
+    });
+    expect(v).toEqual([]);
+    await axeCtx.close();
+
+    // Start Experience panel itself is axe-clean
+    await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+    const startV = await page.evaluate(async () => {
+      const w = window as unknown as { axe: { run: (c: Element, o: object) => Promise<{ violations: { id: string }[] }> } };
+      return (await w.axe.run(document.querySelector('[data-testid="start-experience"]') as Element, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map((x) => x.id);
+    });
+    expect(startV).toEqual([]);
+  });
+
+  test('Project lifecycle: duplicate, undo/redo, save, reopen, and export', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Add Callout' }).click();
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(1);
+    await page.getByRole('button', { name: /^Duplicate: info:/ }).click();
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(2);
+
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Redo' }).click();
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(2);
+
+    const [saveDl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save project' }).click()]);
+    const saved = readFileSync((await saveDl.path()) as string, 'utf8');
+    await page.getByRole('button', { name: 'New blank project' }).click();
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(0);
+
+    await page.getByTestId('open-project').setInputFiles({ name: 'saved.studio.json', mimeType: 'application/json', buffer: Buffer.from(saved) });
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Export HTML' })).toBeEnabled();
+  });
+
+  test('Full-Studio accessibility audit (axe WCAG 2.1 AA + keyboard navigation)', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Use “Technical Preview Demo”' }).click();
+    await page.getByRole('button', { name: /^Section \(container\): Hero/ }).click();
+
+    await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+    const violations = await page.evaluate(async () => {
+      const w = window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: { id: string; impact: string; nodes: { html: string }[] }[] }> } };
+      const r = await w.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } });
+      return r.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.slice(0, 2).map((n) => n.html.slice(0, 120)) }));
+    });
+    expect(violations).toEqual([]);
+
+    // Keyboard Tab reaches topbar inputs/buttons cleanly
+    await page.locator('h1').focus().catch(() => undefined);
+    await page.keyboard.press('Tab');
+    await expect(page.locator(':focus')).toBeVisible();
+  });
+
+  test('UX-P0-01: Inspector sits immediately below Outline in left column, opens on selection/creation, and updates canvas', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Hide start guide' }).click();
+
+    const outlineBox = await page.getByTestId('outline-panel').boundingBox();
+    const inspectorBox = await page.getByTestId('inspector-panel').boundingBox();
+    const dataBox = await page.getByTestId('data-panel').boundingBox();
+    expect(outlineBox).not.toBeNull();
+    expect(inspectorBox).not.toBeNull();
+    expect(dataBox).not.toBeNull();
+    if (!outlineBox || !inspectorBox || !dataBox) return;
+    // Left column order: Outline -> Inspector -> Data Sources
+    expect(Math.abs(inspectorBox.x - outlineBox.x)).toBeLessThan(10);
+    expect(inspectorBox.y).toBeGreaterThan(outlineBox.y);
+    expect(dataBox.y).toBeGreaterThan(inspectorBox.y);
+
+    // Newly created component updates Inspector automatically
+    await page.getByRole('button', { name: 'Add Callout' }).click();
+    await expect(page.getByRole('heading', { name: /Inspector: callout/ })).toBeVisible();
+    await page.getByTestId('inspector-panel').getByRole('textbox', { name: 'Text', exact: true }).fill('Updated callout body');
+    const frame = page.frameLocator('iframe[title="Exported page preview"]');
+    await expect(frame.locator('.sphs-callout')).toContainText('Updated callout body');
+
+    // Selecting another item in Outline updates the same Inspector
+    await page.getByRole('button', { name: /^H1: Project status/ }).click();
+    await expect(page.getByRole('heading', { name: /Inspector: heading/ })).toBeVisible();
+    await page.getByTestId('inspector-panel').getByRole('textbox', { name: 'Text', exact: true }).fill('New Page Heading');
+    await expect(frame.locator('h1')).toHaveText('New Page Heading');
+
+    // 320px responsive check with Inspector open in left column
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect(page.getByTestId('inspector-panel')).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
+  test('UX-P0-02: Section container authoring lifecycle, canvas empty cue excluded from export, save/reopen, and 320px stacking', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Hide start guide' }).click();
+
+    // Create a Section -> editor preview shows Empty section affordance
+    await page.getByRole('button', { name: 'Add Section' }).click();
+    await expect(page.getByRole('heading', { name: /Inspector: section/ })).toBeVisible();
+    const frame = page.frameLocator('iframe[title="Exported page preview"]');
+    await expect(frame.locator('.sphs-section-empty')).toContainText('Empty section');
+    await expect(frame.locator('.sphs-section-empty')).toContainText('Add component');
+
+    // Configure 2 columns and verify export omits the editor-only Empty section affordance
+    await page.getByTestId('inspector-panel').getByLabel('Layout').selectOption('columns-2');
+    const [emptySecDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Export HTML' }).click(),
+    ]);
+    const emptySecPath = await emptySecDownload.path();
+    expect(emptySecPath).toBeTruthy();
+    if (emptySecPath) {
+      const html = readFileSync(emptySecPath, 'utf8');
+      expect(html).not.toContain('Empty section');
+      expect(html).not.toContain('sphs-section-empty');
+    }
+
+    // Add child KPI via Section Inspector "Add component to section"
+    await page.getByTestId('inspector-panel').getByLabel('Component type to add').selectOption('kpi');
+    await page.getByRole('button', { name: 'Add component to section' }).click();
+    await expect(page.getByRole('heading', { name: /Inspector: kpi/ })).toBeVisible();
+    await expect(page.getByTestId('section-container-bar')).toContainText('Inside section');
+    await expect(frame.locator('.sphs-section-empty')).toHaveCount(0);
+
+    // Add second child (Callout) inside section via Outline and verify child hierarchy
+    await page.getByRole('button', { name: 'Add Callout' }).click();
+    const nestedList = page.getByRole('list', { name: /Children of Section/ });
+    await expect(nestedList.getByRole('button', { name: /^KPI:/ })).toBeVisible();
+    await expect(nestedList.getByRole('button', { name: /^info:/ })).toBeVisible();
+
+    // Move Callout up inside section, move out to page root, then move back into section
+    await page.getByRole('button', { name: /^Move up: info:/ }).click();
+    await page.getByRole('button', { name: /^Move out of section: info:/ }).click();
+    await expect(nestedList.getByRole('button', { name: /^info:/ })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Move into section: info:/ }).click();
+    await expect(nestedList.getByRole('button', { name: /^info:/ })).toBeVisible();
+
+    // Duplicate section deep-copies children
+    await page.getByRole('button', { name: /^Duplicate: Section \(columns-2\)/ }).click();
+    await expect(page.getByRole('button', { name: /^Section \(columns-2\)/ })).toHaveCount(2);
+
+    // Save project -> reload -> reopen preserves section hierarchy
+    const [saveDl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Save project' }).click(),
+    ]);
+    const savedPath = await saveDl.path();
+    expect(savedPath).toBeTruthy();
+    await page.reload();
+    await page.getByRole('button', { name: 'Hide start guide' }).click();
+    await page.locator('input[type="file"]').first().setInputFiles(savedPath!);
+    await expect(page.getByRole('button', { name: /^Section \(columns-2\)/ })).toHaveCount(2);
+
+    // Delete populated section via deliberate confirmation dialog, then undo/redo
+    await page.getByRole('button', { name: /^Delete: Section \(columns-2\)/ }).first().click();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    await page.getByRole('button', { name: 'Delete section and children' }).click();
+    await expect(page.getByRole('button', { name: /^Section \(columns-2\)/ })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByRole('button', { name: /^Section \(columns-2\)/ })).toHaveCount(2);
+    await page.getByRole('button', { name: 'Redo' }).click();
+    await expect(page.getByRole('button', { name: /^Section \(columns-2\)/ })).toHaveCount(1);
+
+    // 320px responsive check with multi-column populated Section
+    await page.setViewportSize({ width: 320, height: 640 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
   });
 });

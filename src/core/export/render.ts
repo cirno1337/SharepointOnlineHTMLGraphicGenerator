@@ -1,4 +1,4 @@
-import { isSafeHref, type Component, type Project } from '../project';
+import { flattenComponents, isSafeHref, type Component, type Project } from '../project';
 import { STUDIO_BUILD } from '../version';
 import { snapshotProvider } from '../providers';
 import { FRESHNESS_HINT } from '../livedata/constants';
@@ -83,6 +83,44 @@ const LIVE_CSS = `
 .sphs-live__refresh:focus-visible{outline:3px solid #005a9e;outline-offset:2px}
 .sphs-live [hidden]{display:none}
 .sphs-live__diag,.sphs-live__hint,.sphs-live__meta,.sphs-live__message,.sphs-live__refresh-status{overflow-wrap:anywhere}
+`.trim();
+
+const LAYOUT_CSS = `
+.sphs-section{display:grid;grid-template-columns:minmax(0,1fr);width:100%;max-width:100%;min-width:0;border-radius:6px}
+.sphs-section>*{min-width:0}
+.sphs-section--container,.sphs-section--stack{grid-template-columns:minmax(0,1fr)}
+.sphs-section--columns-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sphs-section--columns-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sphs-section--grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+.sphs-section--gap-compact{gap:.75rem}.sphs-section--gap-normal{gap:1.25rem}.sphs-section--gap-spacious{gap:2rem}
+.sphs-section--pad-none{padding:0}.sphs-section--pad-compact{padding:.75rem}.sphs-section--pad-normal{padding:1.25rem}.sphs-section--pad-spacious{padding:1.75rem}
+.sphs-section--mw-narrow{max-width:42rem;margin-inline:auto}.sphs-section--mw-medium{max-width:64rem;margin-inline:auto}.sphs-section--mw-wide{max-width:80rem;margin-inline:auto}.sphs-section--mw-full{max-width:100%}
+.sphs-section--align-center{text-align:center;justify-items:center}
+.sphs-section--align-center .sphs-kpi{align-self:center}
+.sphs-section--bg-surface{background:var(--surface)}.sphs-section--bg-subtle{background:#faf9f8}.sphs-section--bg-accent{background:#eff6fc}
+.sphs-section--border-subtle{border:1px solid var(--line)}.sphs-section--border-accent{border:1px solid var(--line);border-top:4px solid var(--accent)}
+.sphs-section .sphs-kpi{min-width:min(12rem,100%);width:100%}
+@media (max-width:56rem){.sphs-section--columns-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:44rem){.sphs-section--columns-2,.sphs-section--columns-3{grid-template-columns:minmax(0,1fr)}}
+`.trim();
+
+const EDITOR_SECTION_CSS = `
+.sphs-section-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;padding:1rem;border:2px dashed var(--line);border-radius:4px;background:#faf9f8;color:var(--muted)}
+.sphs-section-empty__btn{display:inline-block;padding:.25rem .65rem;border:1px solid var(--accent);border-radius:4px;color:var(--accent);font-size:.9rem;font-weight:600;background:#fff}
+`.trim();
+
+const TIMELINE_CSS = `
+.sphs-timeline{display:flex;flex-direction:column;gap:.75rem;min-width:0}
+.sphs-timeline__title{font-size:1.1rem;font-weight:600}
+.sphs-timeline__list{list-style:none;margin:0;padding:0 0 0 1.25rem;border-left:3px solid var(--line);display:flex;flex-direction:column;gap:1rem}
+.sphs-timeline__step{position:relative;padding:.75rem 1rem;border:1px solid var(--line);border-radius:4px;background:#fff}
+.sphs-timeline__head{display:flex;flex-wrap:wrap;gap:.4rem .75rem;align-items:baseline;justify-content:space-between}
+.sphs-timeline__badge{display:inline-block;padding:.05rem .5rem;border:1px solid currentColor;border-radius:999px;font-size:.8rem;font-weight:600}
+.sphs-timeline__step--complete{border-left:5px solid #0b6a0b}
+.sphs-timeline__step--in-progress{border-left:5px solid var(--accent)}
+.sphs-timeline__step--blocked{border-left:5px solid #a4262c}
+.sphs-timeline__date{color:var(--muted);font-size:.85rem}
+.sphs-timeline__desc{margin-top:.35rem;color:var(--ink)}
 `.trim();
 
 interface RenderOptions {
@@ -203,6 +241,41 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
         .join('');
       return `<div class="sphs-scroll" role="region" aria-label="${escapeHtml(c.caption || 'Data table')}" tabindex="0"><table><caption>${escapeHtml(c.caption)}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
     }
+    case 'timeline': {
+      const statusLabel = { pending: 'Pending', 'in-progress': 'In progress', complete: 'Complete', blocked: 'Blocked' } as const;
+      const items = c.steps
+        .map((s, i) => {
+          const st = Object.prototype.hasOwnProperty.call(statusLabel, s.status) ? s.status : 'pending';
+          return (
+            `<li class="sphs-timeline__step sphs-timeline__step--${st}">` +
+            `<div class="sphs-timeline__head"><strong>${i + 1}. ${escapeHtml(s.title)}</strong><span class="sphs-timeline__badge">${statusLabel[st]}</span></div>` +
+            (s.date ? `<div class="sphs-timeline__date">${escapeHtml(s.date)}</div>` : '') +
+            (s.description ? `<p class="sphs-timeline__desc">${escapeHtml(s.description)}</p>` : '') +
+            `</li>`
+          );
+        })
+        .join('');
+      const tid = domId(c.id);
+      return `<section class="sphs-timeline" aria-labelledby="${tid}-cap"><div class="sphs-timeline__title" id="${tid}-cap">${escapeHtml(c.caption)}</div><ol class="sphs-timeline__list">${items}</ol></section>`;
+    }
+    case 'section': {
+      const cls = [
+        'sphs-section',
+        `sphs-section--${c.layout}`,
+        `sphs-section--gap-${c.gap}`,
+        `sphs-section--pad-${c.padding}`,
+        `sphs-section--mw-${c.maxWidth}`,
+        `sphs-section--align-${c.align}`,
+        `sphs-section--bg-${c.background}`,
+        `sphs-section--border-${c.border}`,
+      ].join(' ');
+      const aria = c.title.trim() ? ` aria-label="${escapeHtml(c.title.trim())}"` : '';
+      const inner =
+        c.children.length === 0 && opts.data?.target === 'editor'
+          ? '<div class="sphs-section-empty" data-sphs-editor-only="1"><strong>Empty section</strong><span class="sphs-section-empty__btn">Add component</span></div>'
+          : c.children.map((ch) => renderComponent(ch, ctx, opts)).join('\n');
+      return `<section class="${escapeHtml(cls)}"${aria}>\n${inner}\n</section>`;
+    }
   }
 }
 
@@ -221,14 +294,15 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
   const accent = /^#[0-9a-fA-F]{6}$/.test(page.accent) ? page.accent : '#0f6cbd';
   const lang = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(page.lang) ? page.lang : 'en';
   const interactive = page.exportProfile === 'interactive-safe';
-  const liveIds = new Set(page.components.flatMap((c) => (c.type === 'liveKpi' ? [c.sourceId] : [])));
-  const hasLive = liveIds.size > 0 || page.components.some((c) => c.type === 'liveKpi');
+  const all = flattenComponents(page.components);
+  const liveIds = new Set(all.flatMap((c) => (c.type === 'liveKpi' ? [c.sourceId] : [])));
+  const hasLive = liveIds.size > 0 || all.some((c) => c.type === 'liveKpi');
   const manifest = interactive && hasLive ? compileManifest(page.liveSources, liveIds) : null;
   // EXPERIMENTAL List LiveData: one minimum manifest entry per used list source, appended after the Excel entries
   const listEntries: ListManifestEntry[] = [];
   const listIndex = new Map<string, number>();
   if (interactive && renderOpts.listLive === true && !(data && data.target === 'editor')) {
-    for (const c of page.components) {
+    for (const c of all) {
       if (!isDataComponent(c) || c.binding.mode !== 'live' || listIndex.has(c.binding.dataSourceId)) continue;
       const src = page.dataSources.find((d) => d.id === c.binding.dataSourceId);
       const e = src && unapprovedLiveFields(c, src).length === 0 ? compileListManifestEntry(src) : null;
@@ -240,7 +314,15 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
   const hasListLive = listEntries.length > 0;
   const opts: RenderOptions = { interactive, manifest, listIndex, dataSources: page.dataSources, data, lang };
   const body = page.components.map((c) => renderComponent(c, ctx, opts)).join('\n');
-  const css = CSS.replace('__ACCENT__', accent) + (interactive && (hasLive || hasListLive) ? `\n${LIVE_CSS}` : '') + (page.components.some(isDataComponent) ? `\n${DATA_CSS}` : '');
+  const hasSections = all.some((c) => c.type === 'section');
+  const hasTimelines = all.some((c) => c.type === 'timeline');
+  const css =
+    CSS.replace('__ACCENT__', accent) +
+    (interactive && (hasLive || hasListLive) ? `\n${LIVE_CSS}` : '') +
+    (all.some(isDataComponent) ? `\n${DATA_CSS}` : '') +
+    (hasSections ? `\n${LAYOUT_CSS}` : '') +
+    (hasSections && data?.target === 'editor' ? `\n${EDITOR_SECTION_CSS}` : '') +
+    (hasTimelines ? `\n${TIMELINE_CSS}` : '');
   let manifestTag = manifest?.scriptTag ?? '';
   if (hasListLive) {
     const all = [...(manifest?.entries.map((e) => ({ spItemUrl: e.spItemUrl, fileName: e.fileName })) ?? []), ...listEntries.map((e) => ({ kind: e.kind, spItemUrl: e.spItemUrl, webUrl: e.webUrl, listId: e.listId }))];

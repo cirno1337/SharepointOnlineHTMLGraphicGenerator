@@ -1,4 +1,4 @@
-import { AGG_LABEL, CHART_AGG_FNS, CHART_KINDS, FILTER_OP_LABEL, filterValueFor, isCalcValid, MAX_CARDS, MAX_COMPONENT_ROWS, validAggregations, validFilterOps, type DataChartComponent, type DataComponent } from '../core/data/binding';
+import { AGG_LABEL, CHART_AGG_FNS, CHART_KINDS, CHART_PALETTES, FILTER_OP_LABEL, filterValueFor, isCalcValid, MAX_CARDS, MAX_COMPONENT_ROWS, validAggregations, validFilterOps, type ChartPalette, type DataChartComponent, type DataComponent } from '../core/data/binding';
 import { MAX_CATEGORIES } from '../core/data/chart';
 import type { AggFn, FilterSpec, SortSpec } from '../core/data/transform';
 import type { DataSource, StudioField } from '../core/data/types';
@@ -249,8 +249,36 @@ function ChartEditor({ c, source, onChange }: { c: DataChartComponent; source: D
         </select>
       </label>
       {c.chart.agg !== 'count' && <FieldSelect label="Number column" source={source} value={c.chart.valueField} optional={false} only={(f) => NUMBER_TYPES.has(f.type)} onChange={(v) => set({ ...c.chart, ...(v ? { valueField: v } : {}) })} />}
+      <div className="row wrap">
+        <label className="field">
+          Maximum categories (2 to {MAX_CATEGORIES})
+          <input
+            aria-label="Maximum categories"
+            inputMode="numeric"
+            value={c.chart.maxCategories ?? MAX_CATEGORIES}
+            onChange={(e) => {
+              const raw = Number(e.target.value);
+              const clamped = Number.isFinite(raw) ? Math.max(2, Math.min(MAX_CATEGORIES, Math.floor(raw))) : MAX_CATEGORIES;
+              set({ ...c.chart, maxCategories: clamped });
+            }}
+          />
+        </label>
+        <label className="field">
+          Palette
+          <select
+            aria-label="Chart palette"
+            value={c.chart.palette ?? 'default'}
+            onChange={(e) => set({ ...c.chart, palette: (CHART_PALETTES as readonly string[]).includes(e.target.value) ? (e.target.value as ChartPalette) : 'default' })}
+          >
+            <option value="default">Default</option>
+            <option value="ocean">Ocean</option>
+            <option value="earth">Earth</option>
+            <option value="high-contrast">High contrast</option>
+          </select>
+        </label>
+      </div>
       {c.chart.kind === 'line' && <p className="muted">A line chart joins the groups in column order (dates and numbers ascending). Use it for a column with an order, such as a date.</p>}
-      <p className="muted">At most {MAX_CATEGORIES} groups are drawn. For counts and sums the rest are combined as Other; for averages, minimums and maximums they are not shown, and the summary says so.</p>
+      <p className="muted">At most {c.chart.maxCategories ?? MAX_CATEGORIES} groups are drawn. For counts and sums the rest are combined as Other; for averages, minimums and maximums they are not shown, and the summary says so.</p>
     </>
   );
 }
@@ -407,6 +435,10 @@ export function DataComponentEditor({ component: c, dataSources, onChange }: Pro
           <label className="field">
             Title
             <input value={c.caption} onChange={(e) => onChange({ ...c, caption: e.target.value })} />
+          </label>
+          <label className="field">
+            Description / summary note (optional)
+            <textarea aria-label="Chart description" rows={2} value={c.description ?? ''} onChange={(e) => onChange({ ...c, description: e.target.value })} />
           </label>
           <h4>Accessibility</h4>
           <label>
