@@ -232,4 +232,27 @@ test.describe('tenant test export', () => {
     });
     expect(startV).toEqual([]);
   });
+
+  test('Project lifecycle: duplicate, undo/redo, save, reopen, and export', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Add Callout' }).click();
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(1);
+    await page.getByRole('button', { name: /^Duplicate: info:/ }).click();
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(2);
+
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Redo' }).click();
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(2);
+
+    const [saveDl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save project' }).click()]);
+    const saved = readFileSync((await saveDl.path()) as string, 'utf8');
+    await page.getByRole('button', { name: 'New blank project' }).click();
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(0);
+
+    await page.getByTestId('open-project').setInputFiles({ name: 'saved.studio.json', mimeType: 'application/json', buffer: Buffer.from(saved) });
+    await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Export HTML' })).toBeEnabled();
+  });
 });

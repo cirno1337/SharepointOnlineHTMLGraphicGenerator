@@ -11,6 +11,16 @@ export type Action =
   | { type: 'duplicate'; id: string }
   | { type: 'move'; id: string; dir: -1 | 1 };
 
+export type HistoryAction = Action | { type: 'undo' } | { type: 'redo' };
+
+export interface HistoryState {
+  past: Project[];
+  present: Project;
+  future: Project[];
+}
+
+const MAX_HISTORY = 30;
+
 function cloneWithFreshIds(c: Component): Component {
   if (c.type === 'section') {
     return { ...c, id: newId(), children: c.children.map((ch) => ({ ...ch, id: newId() })) };
@@ -97,4 +107,40 @@ export function reducer(state: Project, action: Action): Project {
       );
     }
   }
+}
+
+export function initHistory(initial: Project): HistoryState {
+  return { past: [], present: initial, future: [] };
+}
+
+/** Bounded in-memory undo/redo wrapper. Loading a project resets history so prior projects never linger. */
+export function historyReducer(state: HistoryState, action: HistoryAction): HistoryState {
+  if (action.type === 'undo') {
+    if (state.past.length === 0) return state;
+    const prev = state.past[state.past.length - 1] as Project;
+    return {
+      past: state.past.slice(0, -1),
+      present: prev,
+      future: [state.present, ...state.future].slice(0, MAX_HISTORY),
+    };
+  }
+  if (action.type === 'redo') {
+    if (state.future.length === 0) return state;
+    const next = state.future[0] as Project;
+    return {
+      past: [...state.past, state.present].slice(-MAX_HISTORY),
+      present: next,
+      future: state.future.slice(1),
+    };
+  }
+  if (action.type === 'load') {
+    return { past: [], present: action.project, future: [] };
+  }
+  const next = reducer(state.present, action);
+  if (next === state.present) return state;
+  return {
+    past: [...state.past, state.present].slice(-MAX_HISTORY),
+    present: next,
+    future: [],
+  };
 }

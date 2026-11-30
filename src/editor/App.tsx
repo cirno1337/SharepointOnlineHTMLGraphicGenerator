@@ -21,12 +21,13 @@ import { Outline } from './Outline';
 import { CapabilitiesPanel, RefreshPanel } from './Panels';
 import { Preview } from './Preview';
 import { StartExperience } from './StartExperience';
-import { reducer } from './state';
+import { historyReducer, initHistory } from './state';
 import { TenantExportPanel } from './TenantExportPanel';
 import { WorkbookPanel, type Pick } from './WorkbookPanel';
 
 export function App() {
-  const [project, dispatch] = useReducer(reducer, undefined, emptyProject);
+  const [history, dispatch] = useReducer(historyReducer, undefined, () => initHistory(emptyProject()));
+  const project = history.present;
   const [selectedId, setSelectedId] = useState<string | null>(project.page.components[0]?.id ?? null);
   const [workbook, setWorkbook] = useState<WorkbookData | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
@@ -192,8 +193,22 @@ export function App() {
         </button>
         <label className="field inline">
           Open project
-          <input type="file" accept="application/json,.json" data-testid="open-project" onChange={(e) => void openProject(e.target.files?.[0])} />
+          <input
+            type="file"
+            accept="application/json,.json"
+            data-testid="open-project"
+            onChange={(e) => {
+              void openProject(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
         </label>
+        <button type="button" onClick={() => dispatch({ type: 'undo' })} disabled={history.past.length === 0}>
+          Undo
+        </button>
+        <button type="button" onClick={() => dispatch({ type: 'redo' })} disabled={history.future.length === 0}>
+          Redo
+        </button>
         <button type="button" onClick={() => setShowStart((v) => !v)} aria-expanded={showStart}>
           {showStart ? 'Hide start' : 'Start / Templates'}
         </button>
