@@ -1,4 +1,4 @@
-import { newId, type Component } from '../project';
+import { flattenComponents, newId, type Component } from '../project';
 import type { DataChartComponent, DataComponent, DataKpiComponent } from './binding';
 import { draftChart, draftKpi, draftTable } from './drafts';
 import { regionalOf, type DataSource, type StudioField } from './types';
@@ -85,8 +85,9 @@ export interface SourceStatus {
 
 /** One line of facts per data source for the status panel. Counts only, never values. */
 export function sourceStatus(sources: DataSource[], components: readonly Component[], ctx: DataContext): SourceStatus[] {
+  const all = flattenComponents(components);
   return sources.map((s) => {
-    const used = components.filter((c): c is DataComponent & Component => 'binding' in c && typeof (c as { binding?: { dataSourceId?: unknown } }).binding?.dataSourceId === 'string' && (c as DataComponent).binding.dataSourceId === s.id && ['dataTable', 'dataKpi', 'dataCards', 'dataChart'].includes(c.type));
+    const used = all.filter((c): c is DataComponent & Component => 'binding' in c && typeof (c as { binding?: { dataSourceId?: unknown } }).binding?.dataSourceId === 'string' && (c as DataComponent).binding.dataSourceId === s.id && ['dataTable', 'dataKpi', 'dataCards', 'dataChart'].includes(c.type));
     const p = ctx.previews[s.id];
     const included = s.schema.fields.filter((f) => s.fieldSettings[f.internalName]?.include === true).length;
     const comps = { live: used.filter((c) => c.binding.mode === 'live').length, snapshot: used.filter((c) => c.binding.mode === 'snapshot').length, preview: used.filter((c) => c.binding.mode === 'design-preview').length };

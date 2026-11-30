@@ -4,7 +4,7 @@ import { INTERACTIVE_CSP, STATIC_CSP, exportContext, renderPage, type RenderCont
 import { safeFileName } from '../export/fileName';
 import { LIVEDATA_CONTRACT_REVISION, LIVEDATA_PROVIDER_EVIDENCE, PERMISSION_BLOCKER_NOTICE } from '../livedata/constants';
 import { compileManifest } from '../livedata/manifest';
-import type { Project } from '../project';
+import { flattenComponents, type Project } from '../project';
 import { scanExport, validateHtml, validateProject, type Issue } from '../validate';
 import { sha256Hex, utf8ByteLength } from './hash';
 
@@ -95,7 +95,8 @@ export async function createTenantTestExport(project: Project, ctx: RenderContex
   const htmlFileName = safeFileName(project.page.title, 'html');
   const profile = project.page.exportProfile;
   const issues: Issue[] = [...validateProject(project, { liveEnabled: opts.liveEnabled, listLiveEnabled: opts.listLiveEnabled }), ...validateHtml(html, { profile })];
-  const liveKpis = project.page.components.filter((c) => c.type === 'liveKpi');
+  const allComps = flattenComponents(project.page.components);
+  const liveKpis = allComps.filter((c) => c.type === 'liveKpi');
   const usedIds = new Set(liveKpis.map((c) => (c.type === 'liveKpi' ? c.sourceId : '')));
   const manifest = profile === 'interactive-safe' ? compileManifest(project.page.liveSources, usedIds) : null;
   const liveUsed = profile === 'interactive-safe' && liveKpis.length > 0;
@@ -121,8 +122,8 @@ export async function createTenantTestExport(project: Project, ctx: RenderContex
       issues: issues.map(({ severity, code, message }) => ({ severity, code, message })),
     },
     project: {
-      componentCount: project.page.components.length,
-      boundComponentCount: project.page.components.filter((c) => (c.type === 'kpi' || c.type === 'table') && c.binding).length,
+      componentCount: allComps.length,
+      boundComponentCount: allComps.filter((c) => (c.type === 'kpi' || c.type === 'table') && c.binding).length,
     },
     exportProfile: profile,
     liveData: {

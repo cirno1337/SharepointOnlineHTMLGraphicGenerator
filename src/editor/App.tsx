@@ -7,7 +7,7 @@ import { exportContext, renderPage } from '../core/export/render';
 import { computeExportReadiness } from '../core/exportReadiness';
 import { compileManifest } from '../core/livedata/manifest';
 import { buildMockResults, mockFixtureWorkbook, mockInjectionScript, type MockScenario } from '../core/livedata/mock';
-import { emptyProject, LEGACY_CELL_NOTICE, parseProject, type Component, projectAtRest } from '../core/project';
+import { emptyProject, findComponent, flattenComponents, LEGACY_CELL_NOTICE, parseProject, type Component, projectAtRest } from '../core/project';
 import { BASELINE_TEMPLATE_NAME, buildBaselineProject } from '../core/templates/baseline';
 import { validateHtml, validateProject } from '../core/validate';
 import { downloadText, safeFileName } from './download';
@@ -62,9 +62,10 @@ export function App() {
   // html is what an export would contain (no preview rows): it is what gets validated. The canvas shows ditorHtml.
   const html = useMemo(() => renderPage(project, undefined, undefined, { listLive: LIST_LIVE_ENABLED }), [project]);
   const editorHtml = useMemo(() => renderPage(project, undefined, dataCtx), [project, dataCtx]);
+  const allComponents = useMemo(() => flattenComponents(project.page.components), [project.page.components]);
   const dataNeeds = useMemo(() => {
     const out = new Map<string, { name: string; state: 'needs-sample' | 'needs-reconnect' | 'preview-expired'; count: number }>();
-    for (const c of project.page.components) {
+    for (const c of allComponents) {
       if (!isDataComponent(c) || c.binding.mode !== 'design-preview') continue;
       const r = resolveData(c, project.page.dataSources, dataCtx);
       if (r.state === 'needs-sample' || r.state === 'needs-reconnect' || r.state === 'preview-expired') {
@@ -73,7 +74,7 @@ export function App() {
       }
     }
     return [...out.entries()];
-  }, [project.page.components, project.page.dataSources, dataCtx]);
+  }, [allComponents, project.page.dataSources, dataCtx]);
   const issues = useMemo(
     () => [...validateProject(project, { liveEnabled: LIVE_ENABLED, listLiveEnabled: LIST_LIVE_ENABLED }), ...validateHtml(html, { profile: project.page.exportProfile })],
     [project, html],
@@ -86,13 +87,14 @@ export function App() {
   // Mock LiveData preview only: sanitized fixture or the locally imported workbook, never SharePoint.
   const mockScript = useMemo(() => {
     if (!interactive) return null;
-    const used = new Set(project.page.components.flatMap((c) => (c.type === 'liveKpi' ? [c.sourceId] : [])));
+    const used = new Set(allComponents.flatMap((c) => (c.type === 'liveKpi' ? [c.sourceId] : [])));
     const manifest = compileManifest(project.page.liveSources, used);
     return mockInjectionScript(buildMockResults(manifest.entries, workbook ?? mockFixtureWorkbook(), scenario));
-  }, [interactive, project.page.components, project.page.liveSources, workbook, scenario]);
+  }, [interactive, allComponents, project.page.liveSources, workbook, scenario]);
   const hasErrors = issues.some((i) => i.severity === 'error');
-  const selected = project.page.components.find((c) => c.id === selectedId) ?? null;
-  const hasBindings = project.page.components.some((c) => (c.type === 'kpi' || c.type === 'table') && c.binding);
+  const selected = findComponent(project.page.components, selectedId);
+  const selectedSectionId = project.page.components.find((c) => c.type === 'section' && (c.id === selectedId || c.children.some((ch) => ch.id === selectedId)))?.id;
+  const hasBindings = allComponents.some((c) => (c.type === 'kpi' || c.type === 'table') && c.binding);
 
   function exportHtml() {
     if (hasErrors) return;
@@ -103,7 +105,7 @@ export function App() {
   function saveProject() {
     if (project.page.liveSources.length > 0 && !window.confirm('This project contains SharePoint workbook item URLs (tenant host and workbook identifiers). Do not commit or share the project file. Save it?')) return;
     if (project.page.dataSources.length > 0 && !window.confirm('This project contains SharePoint list schemas (site and list names, column names and choices). They may be tenant-sensitive. No sample rows are saved. Save it?')) return;
-    const snapshots = project.page.components.filter((c) => isDataComponent(c) && c.binding.snapshot).length;
+    const snapshots = allComponents.filter((c) => isDataComponent(c) && c.binding.snapshot).length;
     if (snapshots > 0 && !window.confirm(`This project contains ${snapshots} embedded snapshot(s) of SharePoint records that you confirmed for export. Do not commit or share the project file. Save it?`)) return;
     downloadText(safeFileName(project.name, 'studio.json'), 'application/json', JSON.stringify(projectAtRest(project), null, 2));
   }
@@ -128,7 +130,7 @@ export function App() {
       setMessage(
         r.legacyComponentIds.length > 0
           ? { kind: 'error', text: `Opened ${r.project.name}. ${r.legacyComponentIds.length} Live KPI(s) used a removed cell-address selection. ${LEGACY_CELL_NOTICE}` }
-          : { kind: 'ok', text: `Opened ${r.project.name}.${r.project.page.components.some((c) => isDataComponent(c) && c.binding.snapshot) ? ' This project embeds snapshot(s) of SharePoint records that will be exported with the page: review them in the component settings.' : ''}` },
+          : { kind: 'ok', text: `Opened ${r.project.name}.${flattenComponents(r.project.page.components).some((c) => isDataComponent(c) && c.binding.snapshot) ? ' This project embeds snapshot(s) of SharePoint records that will be exported with the page: review them in the component settings.' : ''}` },
       );
     } catch {
       setMessage({ kind: 'error', text: 'The file is not valid JSON.' });
@@ -187,7 +189,7 @@ export function App() {
             onConnectedChange={setConnectedIds}
             dataCtx={dataCtx}
             onAddComponent={(c: DataComponent) => {
-              dispatch({ type: 'insert', component: c });
+              dispatch({ type: 'insert', component: c, ...(selectedSectionId ? { sectionId: selectedSectionId } : {}) });
               setSelectedId(c.id);
             }}
             onAddComponents={(cs) => {

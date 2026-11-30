@@ -145,4 +145,47 @@ test.describe('tenant test export', () => {
     });
     expect(v).toEqual([]);
   });
+
+  test('responsive layout section & timeline: usable at 320px with no page-level horizontal overflow and axe clean', async ({ page, browser }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto('/');
+    // Editor itself has no horizontal overflow at 320px
+    const editorOverflow = await page.evaluate(() => {
+      const sw = document.documentElement.scrollWidth;
+      const cw = document.documentElement.clientWidth;
+      if (sw <= cw) return null;
+      const wide = [...document.querySelectorAll('*')]
+        .filter((e) => e.getBoundingClientRect().right > cw)
+        .slice(0, 5)
+        .map((e) => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().right)}`);
+      return { sw, cw, wide };
+    });
+    expect(editorOverflow).toBeNull();
+
+    await page.getByRole('button', { name: 'Add Section' }).click();
+    await page.getByRole('button', { name: /^Section \(/ }).click();
+    await page.getByLabel('Layout').selectOption('columns-3');
+    await page.getByRole('button', { name: 'Add KPI' }).click();
+    await page.getByRole('button', { name: 'Add Timeline' }).click();
+    await page.getByRole('button', { name: '320 px' }).click();
+
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export HTML' }).click()]);
+    const html = readFileSync((await download.path()) as string, 'utf8');
+    expect(html).toContain('sphs-section--columns-3');
+    expect(html).toContain('sphs-timeline__list');
+
+    const axeCtx = await browser.newContext({ bypassCSP: true });
+    const p2 = await axeCtx.newPage();
+    await p2.setViewportSize({ width: 320, height: 700 });
+    await p2.setContent(html);
+    const pageOverflow = await p2.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(pageOverflow).toBe(false);
+    await p2.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
+    const v = await p2.evaluate(async () => {
+      const w = window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: { id: string }[] }> } };
+      return (await w.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } })).violations.map((x) => x.id);
+    });
+    expect(v).toEqual([]);
+    await axeCtx.close();
+  });
 });

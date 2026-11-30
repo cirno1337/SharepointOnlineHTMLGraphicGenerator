@@ -5,7 +5,7 @@ import { INTERACTIVE_CSP, STATIC_CSP } from './export/render';
 import { unapprovedLiveFields } from './export/renderData';
 import { compileListManifestEntry } from './livedata/list/provider';
 import { compileManifest } from './livedata/manifest';
-import type { ExportProfile, Project } from './project';
+import { flattenComponents, type ExportProfile, type Project } from './project';
 import { percentOfLimit } from './tenant/report';
 import { scanExport, type Issue } from './validate';
 
@@ -90,8 +90,9 @@ export function computeExportReadiness(
   const profile = page.exportProfile;
   const interactive = profile === 'interactive-safe';
 
-  const hasLiveExcel = page.components.some((c) => c.type === 'liveKpi');
-  const dataComps = page.components.filter(isDataComponent);
+  const allComps = flattenComponents(page.components);
+  const hasLiveExcel = allComps.some((c) => c.type === 'liveKpi');
+  const dataComps = allComps.filter(isDataComponent);
   const hasLiveList = dataComps.some((c) => c.binding.mode === 'live');
   const hasDesignPreview = dataComps.some((c) => c.binding.mode === 'design-preview');
 
@@ -99,7 +100,7 @@ export function computeExportReadiness(
   let hasSnapshot = false;
   let configValues = 0;
 
-  for (const c of page.components) {
+  for (const c of allComps) {
     if (isDataComponent(c)) {
       if (c.binding.mode === 'snapshot' && c.binding.snapshot) {
         hasSnapshot = true;
@@ -137,7 +138,7 @@ export function computeExportReadiness(
     experimentalFeatures.push('Interactive Safe profile (experimental inline script CSP)');
   }
 
-  const excelLiveIds = new Set(page.components.flatMap((c) => (c.type === 'liveKpi' ? [c.sourceId] : [])));
+  const excelLiveIds = new Set(allComps.flatMap((c) => (c.type === 'liveKpi' ? [c.sourceId] : [])));
   const excelManifest = interactive && hasLiveExcel ? compileManifest(page.liveSources, excelLiveIds) : null;
   const listManifestEntries =
     interactive && opts.listLiveEnabled
@@ -176,7 +177,7 @@ export function computeExportReadiness(
     });
   }
   for (const ls of page.liveSources) {
-    const usedCount = page.components.filter((c) => c.type === 'liveKpi' && c.sourceId === ls.id).length;
+    const usedCount = allComps.filter((c) => c.type === 'liveKpi' && c.sourceId === ls.id).length;
     sourceStates.push({
       id: ls.id,
       name: ls.displayName || ls.id,

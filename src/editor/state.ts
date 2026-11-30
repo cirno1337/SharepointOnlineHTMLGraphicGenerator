@@ -1,14 +1,33 @@
-import { newComponent, type Component, type Project, type SimpleComponentType } from '../core/project';
+import { mapComponents, newComponent, newId, type Component, type LeafComponent, type Project, type SimpleComponentType } from '../core/project';
 
 export type Action =
   | { type: 'load'; project: Project }
   | { type: 'rename'; name: string }
   | { type: 'page'; patch: Partial<Pick<Project['page'], 'title' | 'lang' | 'accent' | 'exportProfile' | 'liveSources' | 'dataSources'>> }
-  | { type: 'add'; component: SimpleComponentType }
-  | { type: 'insert'; component: Component }
+  | { type: 'add'; component: SimpleComponentType; sectionId?: string }
+  | { type: 'insert'; component: Component; sectionId?: string }
   | { type: 'update'; component: Component }
   | { type: 'remove'; id: string }
+  | { type: 'duplicate'; id: string }
   | { type: 'move'; id: string; dir: -1 | 1 };
+
+function cloneWithFreshIds(c: Component): Component {
+  if (c.type === 'section') {
+    return { ...c, id: newId(), children: c.children.map((ch) => ({ ...ch, id: newId() })) };
+  }
+  return { ...c, id: newId() };
+}
+
+function moveInArray<T extends { id: string }>(arr: readonly T[], id: string, dir: -1 | 1): T[] | null {
+  const i = arr.findIndex((c) => c.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= arr.length) return null;
+  const next = [...arr];
+  const a = next[i] as T;
+  next[i] = next[j] as T;
+  next[j] = a;
+  return next;
+}
 
 export function reducer(state: Project, action: Action): Project {
   const comps = state.page.components;
@@ -20,23 +39,62 @@ export function reducer(state: Project, action: Action): Project {
       return { ...state, name: action.name };
     case 'page':
       return { ...state, page: { ...state.page, ...action.patch } };
-    case 'add':
-      return withComps([...comps, newComponent(action.component)]);
-    case 'insert':
+    case 'add': {
+      const created = newComponent(action.component);
+      if (action.sectionId && created.type !== 'section') {
+        return withComps(
+          comps.map((c) => (c.id === action.sectionId && c.type === 'section' ? { ...c, children: [...c.children, created] } : c)),
+        );
+      }
+      return withComps([...comps, created]);
+    }
+    case 'insert': {
+      if (action.sectionId && action.component.type !== 'section') {
+        const leaf = action.component;
+        return withComps(
+          comps.map((c) => (c.id === action.sectionId && c.type === 'section' ? { ...c, children: [...c.children, leaf] } : c)),
+        );
+      }
       return withComps([...comps, action.component]);
+    }
     case 'update':
-      return withComps(comps.map((c) => (c.id === action.component.id ? action.component : c)));
+      return withComps(mapComponents(comps, (c) => (c.id === action.component.id ? action.component : c)));
     case 'remove':
-      return withComps(comps.filter((c) => c.id !== action.id));
+      return withComps(
+        comps
+          .filter((c) => c.id !== action.id)
+          .map((c) => (c.type === 'section' ? { ...c, children: c.children.filter((ch) => ch.id !== action.id) } : c)),
+      );
+    case 'duplicate': {
+      const topIdx = comps.findIndex((c) => c.id === action.id);
+      if (topIdx >= 0) {
+        const copy = cloneWithFreshIds(comps[topIdx] as Component);
+        const next = [...comps];
+        next.splice(topIdx + 1, 0, copy);
+        return withComps(next);
+      }
+      return withComps(
+        comps.map((c) => {
+          if (c.type !== 'section') return c;
+          const idx = c.children.findIndex((ch) => ch.id === action.id);
+          if (idx < 0) return c;
+          const copy = cloneWithFreshIds(c.children[idx] as LeafComponent) as LeafComponent;
+          const children = [...c.children];
+          children.splice(idx + 1, 0, copy);
+          return { ...c, children };
+        }),
+      );
+    }
     case 'move': {
-      const i = comps.findIndex((c) => c.id === action.id);
-      const j = i + action.dir;
-      if (i < 0 || j < 0 || j >= comps.length) return state;
-      const next = [...comps];
-      const a = next[i] as Component;
-      next[i] = next[j] as Component;
-      next[j] = a;
-      return withComps(next);
+      const topMoved = moveInArray(comps, action.id, action.dir);
+      if (topMoved) return withComps(topMoved);
+      return withComps(
+        comps.map((c) => {
+          if (c.type !== 'section') return c;
+          const moved = moveInArray(c.children, action.id, action.dir);
+          return moved ? { ...c, children: moved } : c;
+        }),
+      );
     }
   }
 }

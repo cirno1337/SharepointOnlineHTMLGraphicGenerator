@@ -1,4 +1,4 @@
-import type { Binding, Component, Project, SnapshotValue } from '../project';
+import { flattenComponents, mapComponents, type Binding, type Component, type Project, type SnapshotValue } from '../project';
 import { formatCell } from '../export/escape';
 import { makeBinding } from './resolve';
 import type { WorkbookData } from './types';
@@ -32,7 +32,7 @@ function selectionLabel(b: Binding): string {
 /** Re-resolve every bound component against a newer workbook. Pure: does not modify the project. */
 export function planRefresh(project: Project, wb: WorkbookData): RefreshPlan {
   const changes: RefreshChange[] = [];
-  for (const c of project.page.components) {
+  for (const c of flattenComponents(project.page.components)) {
     if (c.type !== 'kpi' && c.type !== 'table') continue;
     if (!c.binding) continue;
     const label = `${selectionLabel(c.binding)} (${c.type})`;
@@ -56,7 +56,7 @@ export function planRefresh(project: Project, wb: WorkbookData): RefreshPlan {
 /** Apply only the changed bindings from a plan. */
 export function applyRefresh(project: Project, plan: RefreshPlan): Project {
   const byId = new Map(plan.changes.filter((c) => c.status === 'changed' && c.newBinding).map((c) => [c.componentId, c.newBinding as Binding]));
-  const components = project.page.components.map((c): Component => {
+  const components = mapComponents(project.page.components, (c): Component => {
     const b = byId.get(c.id);
     if (!b) return c;
     if (c.type === 'kpi' && b.snapshot.kind === 'scalar') return { ...c, binding: b };

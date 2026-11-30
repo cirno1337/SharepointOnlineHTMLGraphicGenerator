@@ -4,7 +4,21 @@ import { makeBinding } from '../core/excel/resolve';
 import type { WorkbookData } from '../core/excel/types';
 import { defaultLabelAdjacent, validateSelector, type LabelAdjacentSelector } from '../core/livedata/selector';
 import type { LiveSource } from '../core/livedata/source';
-import { isSafeHref, LEGACY_CELL_NOTICE, linkKind, type Binding, type Component, type Selection } from '../core/project';
+import {
+  isSafeHref,
+  LEGACY_CELL_NOTICE,
+  linkKind,
+  SECTION_ALIGNS,
+  SECTION_BACKGROUNDS,
+  SECTION_BORDERS,
+  SECTION_GAPS,
+  SECTION_LAYOUTS,
+  SECTION_MAX_WIDTHS,
+  SECTION_PADDINGS,
+  type Binding,
+  type Component,
+  type Selection,
+} from '../core/project';
 import { isDataComponent } from '../core/data/binding';
 import type { DataSource } from '../core/data/types';
 import type { PreviewSample } from '../core/data/viewModel';
@@ -434,6 +448,141 @@ export function Inspector({ component, workbook, pick, liveSources, dataSources,
             </>
           )}
           <BindingEditor key={c.id} component={c} workbook={workbook} pick={pick} onChange={onChange} />
+        </>
+      )}
+      {c.type === 'timeline' && (
+        <>
+          <label className="field">
+            Title
+            <input value={c.caption} onChange={(e) => onChange({ ...c, caption: e.target.value })} />
+          </label>
+          <fieldset>
+            <legend>Steps ({c.steps.length})</legend>
+            {c.steps.map((s, idx) => (
+              <div key={idx} className="timeline-step-editor" role="group" aria-label={`Step ${idx + 1}`}>
+                <label className="field">
+                  Step {idx + 1} title
+                  <input value={s.title} onChange={(e) => onChange({ ...c, steps: c.steps.map((x, k) => (k === idx ? { ...x, title: e.target.value } : x)) })} />
+                </label>
+                <div className="row wrap">
+                  <label className="field">
+                    Status
+                    <select aria-label={`Step ${idx + 1} status`} value={s.status} onChange={(e) => onChange({ ...c, steps: c.steps.map((x, k) => (k === idx ? { ...x, status: e.target.value as typeof s.status } : x)) })}>
+                      <option value="pending">Pending</option>
+                      <option value="in-progress">In progress</option>
+                      <option value="complete">Complete</option>
+                      <option value="blocked">Blocked</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    Milestone / date (optional)
+                    <input value={s.date} onChange={(e) => onChange({ ...c, steps: c.steps.map((x, k) => (k === idx ? { ...x, date: e.target.value } : x)) })} />
+                  </label>
+                </div>
+                <label className="field">
+                  Description
+                  <textarea rows={2} value={s.description} onChange={(e) => onChange({ ...c, steps: c.steps.map((x, k) => (k === idx ? { ...x, description: e.target.value } : x)) })} />
+                </label>
+                {c.steps.length > 1 && (
+                  <button type="button" onClick={() => onChange({ ...c, steps: c.steps.filter((_, k) => k !== idx) })}>
+                    Remove step {idx + 1}
+                  </button>
+                )}
+              </div>
+            ))}
+            {c.steps.length < 20 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...c,
+                    steps: [...c.steps, { title: `Step ${c.steps.length + 1}`, status: 'pending', date: '', description: '' }],
+                  })
+                }
+              >
+                Add step
+              </button>
+            )}
+          </fieldset>
+        </>
+      )}
+      {c.type === 'section' && (
+        <>
+          <label className="field">
+            Section label (accessible name)
+            <input value={c.title} onChange={(e) => onChange({ ...c, title: e.target.value })} />
+          </label>
+          <label className="field">
+            Layout
+            <select aria-label="Layout" value={c.layout} onChange={(e) => onChange({ ...c, layout: e.target.value as typeof c.layout })}>
+              {SECTION_LAYOUTS.map((v) => (
+                <option key={v} value={v}>
+                  {v === 'columns-2' ? '2 columns (stacks on mobile)' : v === 'columns-3' ? '3 columns (stacks on mobile)' : v === 'grid' ? 'Responsive grid' : v === 'container' ? 'Container' : 'Stack'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Gap / spacing
+            <select aria-label="Gap / spacing" value={c.gap} onChange={(e) => onChange({ ...c, gap: e.target.value as typeof c.gap })}>
+              {SECTION_GAPS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Max content width
+            <select aria-label="Max content width" value={c.maxWidth} onChange={(e) => onChange({ ...c, maxWidth: e.target.value as typeof c.maxWidth })}>
+              {SECTION_MAX_WIDTHS.map((v) => (
+                <option key={v} value={v}>
+                  {v === 'narrow' ? 'Narrow (42 rem)' : v === 'medium' ? 'Medium (64 rem)' : v === 'wide' ? 'Wide (80 rem)' : 'Full width'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Alignment
+            <select aria-label="Alignment" value={c.align} onChange={(e) => onChange({ ...c, align: e.target.value as typeof c.align })}>
+              {SECTION_ALIGNS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Background
+            <select aria-label="Background" value={c.background} onChange={(e) => onChange({ ...c, background: e.target.value as typeof c.background })}>
+              {SECTION_BACKGROUNDS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Border
+            <select aria-label="Border" value={c.border} onChange={(e) => onChange({ ...c, border: e.target.value as typeof c.border })}>
+              {SECTION_BORDERS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Padding
+            <select aria-label="Padding" value={c.padding} onChange={(e) => onChange({ ...c, padding: e.target.value as typeof c.padding })}>
+              {SECTION_PADDINGS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted">While this section is selected, use the “Add …” buttons in Page outline or Data sources to place components inside it.</p>
         </>
       )}
     </section>
