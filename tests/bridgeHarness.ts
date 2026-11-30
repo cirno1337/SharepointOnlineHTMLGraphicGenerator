@@ -70,6 +70,9 @@ const J = (body: unknown) => ({ status: 200, body });
 export function defaultSharePoint(path: string): { status: number; body?: unknown } {
   const nat = fixtureNativeSchema();
   const list = { Id: FIXTURE_LIST_ID, Title: 'Issues', ItemCount: 128, BaseTemplate: 100, Hidden: false, RootFolder: { ServerRelativeUrl: '/sites/Projects/Lists/Issues' }, Description: 'secret description', EffectiveBasePermissions: { High: 1, Low: 2 }, SchemaXml: '<List/>' };
+  // RegionalSettings / TimeZone: the full SharePoint shapes, with properties Studio must never receive
+  if (/\/_api\/web\/RegionalSettings\/TimeZone\?/.test(path)) return J({ Description: '(UTC) Dublin, Edinburgh, Lisbon, London', Id: 2, Information: { Bias: 0, DaylightBias: -60, StandardBias: 0, Secret: 'tz-secret' }, CurrentUser: 'pat@example.com' });
+  if (/\/_api\/web\/RegionalSettings\?/.test(path)) return J({ AM: 'AM', AdjustHijriDays: 0, CalendarType: 1, Collation: 25, DateFormat: 1, DateSeparator: '/', DecimalSeparator: '.', DigitGrouping: '3;0', FirstDayOfWeek: 1, InstalledLanguages: { Items: ['secret-language'] }, LocaleId: 2057, NegNumberMode: 1, NegativeSign: '-', PM: 'PM', ThousandSeparator: ',', Time24: true, TimeSeparator: ':', WorkDays: 62, UserPrincipalName: 'pat@example.com', TimeZones: [{ Description: 'all zones' }] });
   if (/\/_api\/web\/lists\?/.test(path)) return J({ value: [list, { ...list, Id: '99999999-2222-4333-8444-555555555555', Title: 'Hidden list', Hidden: true }] });
   if (/\/fields\?/.test(path)) return J({ value: nat.fields.map((f) => ({ ...f, ...(f.Choices && !Array.isArray(f.Choices) ? { Choices: f.Choices.results } : {}), CustomFormatter: '{"elmType":"div","txtContent":"x"}', SchemaXml: `<Field Type="Number" Name="${f.InternalName}" Decimals="2" Format="DateOnly" Description="private note" ResultType="Text"/>`, Description: 'private' })) });
   if (/\/items\?/.test(path)) {

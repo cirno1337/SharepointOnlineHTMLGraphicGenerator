@@ -63,3 +63,6 @@ Proposed Browser Bridge read operation (NOT added; needs approval and a new allo
 - `SITE_REGIONAL_SETTINGS`: `GET /_api/web/RegionalSettings?$select=LocaleId,DateFormat,DateSeparator,TimeSeparator,Time24,DecimalSeparator,ThousandSeparator,DigitGrouping,NegativeSign`
 - `SITE_TIME_ZONE`: `GET /_api/web/RegionalSettings/TimeZone?$select=Id,Description,Information`
 Both are site-scoped, read-only and return no user identity.
+
+## Automatic regional settings (D-038)
+When a list schema is loaded through the Edge session, Studio also reads the site's regional settings and time zone through the two approved Browser Bridge operations and stores a `RegionalProfile` on the data source (`source.regional`; a profile from the morning builds inside `live` is still read and moves on the next save). Pasting the responses remains an Advanced/Offline fallback; a discovered profile replaces a pasted one. The profile keeps the **site time zone** as `siteTimeZoneMetadata` and, separately, `liveDataTimeZoneSemantics: "unknown"`: the site's time zone does not establish in which zone LiveData writes its date-time strings, so no time is converted and no Z is appended. DateFormat 1 maps to DMY (TENANT_OBSERVED_ONCE); every other code leaves the date order unknown.

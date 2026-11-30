@@ -76,7 +76,19 @@ export interface SharePointDiscoveryConnector {
   listLists(site: SharePointSiteIdentity): Promise<SharePointListSummary[]>;
   getListSchema(target: SharePointListIdentity): Promise<NativeSharePointListSchema>;
   previewItems(target: SharePointListIdentity, options: PreviewOptions): Promise<NativeSharePointPreview>;
+  /**
+   * Site regional settings and time zone (Browser Bridge REGIONAL_SETTINGS / TIME_ZONE, fixed read-only GETs, minimized
+   * in the tab). Optional: connectors without an approved shape do not implement it.
+   */
+  getRegionalSettings?(site: SharePointSiteIdentity): Promise<SiteRegionalSettings>;
   disconnect(): Promise<void>;
+}
+
+/** Minimized site regional facts as SharePoint returned them (approved properties only). */
+export interface SiteRegionalSettings {
+  settings: Record<string, unknown>;
+  /** null when the time zone could not be read (the profile then has no time zone metadata) */
+  timeZone: Record<string, unknown> | null;
 }
 
 /** Distinct failure categories. A 403 is never reported as "not found". */

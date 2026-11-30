@@ -13,7 +13,10 @@ export async function readerMain(args: { jobId: string; op: string; path: string
   const MAX_OUT = 1024 * 1024;
   const MAX_CELL = 2000;
   const MAX_ROWS = 25;
-  const OPS = ['LISTS', 'LIST_METADATA', 'LIST_FIELDS', 'LIST_ITEMS_PREVIEW'];
+  const OPS = ['LISTS', 'LIST_METADATA', 'LIST_FIELDS', 'LIST_ITEMS_PREVIEW', 'REGIONAL_SETTINGS', 'TIME_ZONE'];
+  // Regional site facts only (approved 2026-11-30): every other property of the response stays in the tab.
+  const REGIONAL_STR = ['DateSeparator', 'TimeSeparator', 'DecimalSeparator', 'ThousandSeparator', 'NegativeSign'];
+  const REGIONAL_INT = ['LocaleId', 'DateFormat'];
   const BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
   const FIELD_PROPS = ['Id', 'InternalName', 'Title', 'TypeAsString', 'FieldTypeKind', 'Required', 'Hidden', 'ReadOnlyField', 'Sealed', 'Indexed', 'EnforceUniqueValues', 'FromBaseType', 'MaxLength', 'LookupList', 'LookupField', 'AllowMultipleValues', 'CurrencyLocaleId', 'DisplayFormat', 'RichText', 'TermSetId', 'OutputType', 'ShowAsPercentage', 'ResultType', 'SelectionMode'];
   const SCHEMA_ATTRS = ['Decimals', 'Format', 'ResultType', 'Percentage'];
@@ -121,8 +124,42 @@ export async function readerMain(args: { jobId: string; op: string; path: string
     return v === undefined || v === null ? null : one(v);
   };
 
+  const regional = (v: unknown): Record<string, unknown> => {
+    const r = rec(v) ?? {};
+    const out: Record<string, unknown> = {};
+    for (const k of REGIONAL_INT) {
+      const x = r[k];
+      if (typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= 100000) out[k] = x;
+    }
+    for (const k of REGIONAL_STR) {
+      const x = r[k];
+      if (typeof x === 'string' && x.length >= 1 && x.length <= 3) out[k] = x;
+    }
+    if (typeof r.Time24 === 'boolean') out.Time24 = r.Time24;
+    if (typeof r.DigitGrouping === 'string' && r.DigitGrouping.length <= 20) out.DigitGrouping = r.DigitGrouping;
+    return out;
+  };
+  const timeZone = (v: unknown): Record<string, unknown> => {
+    const r = rec(v) ?? {};
+    const out: Record<string, unknown> = {};
+    if (typeof r.Id === 'number' && Number.isInteger(r.Id) && r.Id >= -1 && r.Id <= 100000) out.Id = r.Id;
+    if (typeof r.Description === 'string') out.Description = r.Description.slice(0, 120);
+    const info = rec(r.Information);
+    if (info) {
+      const i: Record<string, unknown> = {};
+      for (const k of ['Bias', 'StandardBias', 'DaylightBias']) {
+        const x = info[k];
+        if (typeof x === 'number' && Number.isInteger(x) && x >= -1440 && x <= 1440) i[k] = x;
+      }
+      out.Information = i;
+    }
+    return out;
+  };
+
   let data: unknown;
-  if (args.op === 'LISTS') data = { value: valueOf().slice(0, 500).map(listRow).filter((x) => x !== null) };
+  if (args.op === 'REGIONAL_SETTINGS') data = regional(json);
+  else if (args.op === 'TIME_ZONE') data = timeZone(json);
+  else if (args.op === 'LISTS') data = { value: valueOf().slice(0, 500).map(listRow).filter((x) => x !== null) };
   else if (args.op === 'LIST_METADATA') {
     data = listRow(json);
     if (data === null) return fail('malformed-json');

@@ -122,7 +122,11 @@ export type FieldSetting = z.infer<typeof FieldSettingSchema>;
 const SEP = z.string().min(1).max(3);
 export const RegionalProfileSchema = z.object({
   v: z.literal(1),
-  origin: z.enum(['sharepoint-web-regional-settings', 'author-entered']),
+  /**
+   * Where the facts came from: discovered through the Browser Bridge (REGIONAL_SETTINGS / TIME_ZONE), pasted SharePoint
+   * responses (Advanced/Offline), or entered by hand. A discovered profile replaces a pasted or entered one.
+   */
+  origin: z.enum(['sharepoint-web-regional-settings', 'sharepoint-pasted-response', 'author-entered']),
   retrievedAt: z.string().max(40).optional(),
   localeId: z.number().int().min(0).max(100000).optional(),
   dateOrder: z.enum(['dmy', 'mdy', 'ymd', 'unknown']),
@@ -133,8 +137,13 @@ export const RegionalProfileSchema = z.object({
   thousandSeparator: SEP.optional(),
   digitGrouping: z.string().max(20).optional(),
   negativeSign: SEP.optional(),
-  /** Metadata only: LiveData time zone semantics are unverified, so it is never used to convert a time. */
-  timeZone: z.object({ id: z.number().int().optional(), description: z.string().max(120).optional(), bias: z.number().int().optional(), standardBias: z.number().int().optional(), daylightBias: z.number().int().optional() }).optional(),
+  /**
+   * The SITE's time zone as SharePoint describes it. Metadata only: it does NOT say in which zone LiveData renders
+   * date-times, so it is never used to convert a time (see liveDataTimeZoneSemantics).
+   */
+  siteTimeZoneMetadata: z.object({ id: z.number().int().optional(), description: z.string().max(120).optional(), bias: z.number().int().optional(), standardBias: z.number().int().optional(), daylightBias: z.number().int().optional() }).optional(),
+  /** In which zone LiveData date-time strings are expressed: UNKNOWN until specifically tested. */
+  liveDataTimeZoneSemantics: z.literal('unknown').default('unknown'),
   booleanLabels: z.object({ true: z.array(z.string().min(1).max(20)).max(4), false: z.array(z.string().min(1).max(20)).max(4) }).optional(),
   evidence: z.record(z.string().max(40), z.string().max(300)).default({}),
 });
@@ -168,9 +177,12 @@ export const DataSourceSchema = z.object({
       listId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'The list id is a GUID.'),
       acknowledgedExperimental: z.boolean().default(false),
       lastValidatedAt: z.string().max(40).optional(),
+      /** Legacy location (2026-11-30 morning builds): read through regionalOf(), never written any more. */
       regional: RegionalProfileSchema.optional(),
     })
     .optional(),
+  /** Site regional interpretation profile (configuration; discovered with the schema through the Browser Bridge). */
+  regional: RegionalProfileSchema.optional(),
   acceptedSuggestionIds: z.array(z.string().max(120)).max(100).default([]),
   rejectedSuggestionIds: z.array(z.string().max(120)).max(100).default([]),
 });
@@ -179,3 +191,8 @@ export type DataSource = z.infer<typeof DataSourceSchema>;
 export const MAX_DATA_SOURCES = 10;
 export const MAX_PREVIEW_ROWS = 50;
 export const DEFAULT_PREVIEW_ROWS = 25;
+
+/** The data source's regional profile: the current location first, then the legacy one inside `live`. */
+export function regionalOf(s: Pick<DataSource, 'regional' | 'live'> | undefined): RegionalProfile | undefined {
+  return s?.regional ?? s?.live?.regional;
+}

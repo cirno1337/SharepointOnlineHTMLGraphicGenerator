@@ -58,11 +58,22 @@ export const ItemsData = z.object({
 
 const FieldRow = NativeFieldSchema.extend({ SchemaXml: z.string().max(MAX_SCHEMA_XML_CHARS).optional() });
 
+const Sep = z.string().min(1).max(3);
+/** Only the approved regional properties; strict: anything else in a result is refused, not dropped. */
+export const RegionalSettingsData = z
+  .object({ LocaleId: z.number().int().min(0).max(100000).optional(), DateFormat: z.number().int().min(0).max(100).optional(), DateSeparator: Sep.optional(), TimeSeparator: Sep.optional(), Time24: z.boolean().optional(), DecimalSeparator: Sep.optional(), ThousandSeparator: Sep.optional(), DigitGrouping: z.string().max(20).optional(), NegativeSign: Sep.optional() })
+  .strict();
+export const TimeZoneData = z
+  .object({ Id: z.number().int().min(-1).max(100000).optional(), Description: z.string().max(120).optional(), Information: z.object({ Bias: z.number().int().min(-1440).max(1440).optional(), StandardBias: z.number().int().min(-1440).max(1440).optional(), DaylightBias: z.number().int().min(-1440).max(1440).optional() }).strict().optional() })
+  .strict();
+
 export const MinimizedSchemas = {
   LISTS: z.object({ value: z.array(ListRow).max(MAX_LISTS) }),
   LIST_METADATA: ListRow,
   LIST_FIELDS: z.object({ value: z.array(FieldRow).max(MAX_FIELDS) }),
   LIST_ITEMS_PREVIEW: ItemsData,
+  REGIONAL_SETTINGS: RegionalSettingsData,
+  TIME_ZONE: TimeZoneData,
 } as const satisfies Record<BridgeReadOp, z.ZodTypeAny>;
 
 export type ResultFailureCode = 'http-error' | 'response-too-large' | 'malformed-json' | 'network' | 'session-expired' | 'tab-mismatch' | 'timeout';

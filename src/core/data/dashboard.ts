@@ -1,7 +1,7 @@
 import { newId, type Component } from '../project';
 import type { DataChartComponent, DataComponent, DataKpiComponent } from './binding';
 import { draftChart, draftKpi, draftTable } from './drafts';
-import type { DataSource, StudioField } from './types';
+import { regionalOf, type DataSource, type StudioField } from './types';
 import type { DataContext } from './viewModel';
 
 /**
@@ -104,7 +104,7 @@ export function sourceStatus(sources: DataSource[], components: readonly Compone
       preview: p === 'expired' ? 'expired' : p ? 'loaded' : 'none',
       previewRows: typeof p === 'object' ? p.rows.length : 0,
       live: !s.live ? 'not-configured' : s.live.acknowledgedExperimental ? 'configured' : 'acknowledgement-needed',
-      regional: s.live?.regional ? 'set' : 'none',
+      regional: regionalOf(s) ? 'set' : 'none',
       components: comps,
       problems,
     };

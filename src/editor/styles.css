@@ -46,3 +46,8 @@ fieldset{border:1px solid var(--line);border-radius:4px;margin:.75rem 0 0}
 .source-status__item dl{display:grid;grid-template-columns:max-content 1fr;gap:.1rem .75rem;margin:.4rem 0;font-size:.9rem}
 .source-status__item dt{font-weight:600}
 .source-status__item dd{margin:0}
+
+.regional-facts{display:grid;grid-template-columns:max-content 1fr;gap:.15rem .75rem;margin:.4rem 0}
+.regional-facts div{display:contents}
+.regional-facts dt{font-weight:600}
+.regional-facts dd{margin:0}

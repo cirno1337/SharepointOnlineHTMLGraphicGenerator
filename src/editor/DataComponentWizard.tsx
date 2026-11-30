@@ -2,13 +2,12 @@ import { useState } from 'react';
 import { isDataComponent, type DataComponent } from '../core/data/binding';
 import { draftFor, previewProject, type DraftKind } from '../core/data/drafts';
 import { buildSnapshot, SNAPSHOT_AT_REST, SNAPSHOT_CONSENT, snapshotSummary, type SnapshotSummary } from '../core/data/snapshot';
-import type { DataSource } from '../core/data/types';
+import { regionalOf, type DataSource } from '../core/data/types';
 import type { DataContext, PreviewSample } from '../core/data/viewModel';
 import { LIST_EXPOSURE_NOTICE, LIST_LIVE_ACKNOWLEDGEMENT, LIST_LIVE_AT_REST, LIST_LIVE_WARNING, LIST_PERMISSION_NOTICE, LIST_PROJECTION_NOTICE, LIST_VOLUME_NOTICE } from '../core/livedata/list/constants';
 import { maskListLive } from '../core/livedata/list/provider';
 import { renderPage } from '../core/export/render';
 import { DataComponentEditor } from './DataComponentEditor';
-import { RegionalProfileEditor } from './RegionalProfileEditor';
 
 const KINDS: { kind: DraftKind; label: string }[] = [
   { kind: 'dataTable', label: 'Table' },
@@ -98,9 +97,9 @@ function ListLiveConfig({ source, onDataSourceChange }: { source: DataSource; on
   const idOk = GUID_RE.test(listId.trim());
   const save = () => {
     if (!webOk || !idOk || !onDataSourceChange) return;
-    // the regional interpretation profile belongs to the site: kept while the address and list are edited
-    const regional = source.live?.regional;
-    onDataSourceChange({ ...source, live: { kind: 'sharepoint-list-livedata', webUrl: webUrl.trim().replace(/\/+$/, ''), listId: listId.trim().toLowerCase(), acknowledgedExperimental: ack, ...(regional ? { regional } : {}) } });
+    // a legacy profile inside `live` moves to the data source (the regional profile belongs to the site)
+    const regional = regionalOf(source);
+    onDataSourceChange({ ...source, ...(regional ? { regional } : {}), live: { kind: 'sharepoint-list-livedata', webUrl: webUrl.trim().replace(/\/+$/, ''), listId: listId.trim().toLowerCase(), acknowledgedExperimental: ack } });
   };
   return (
     <fieldset data-testid="list-live-config">
@@ -136,17 +135,9 @@ function ListLiveConfig({ source, onDataSourceChange }: { source: DataSource; on
           {source.live.acknowledgedExperimental ? '' : ' (not yet acknowledged)'}.
         </p>
       )}
-      {source.live && onDataSourceChange && (
-        <RegionalProfileEditor
-          profile={source.live.regional}
-          onChange={(regional) => {
-            const live = { ...(source.live as NonNullable<DataSource['live']>) };
-            if (regional) live.regional = regional;
-            else delete live.regional;
-            onDataSourceChange({ ...source, live });
-          }}
-        />
-      )}
+      <p className="muted" data-testid="live-regional-note">
+        {regionalOf(source) ? 'Regional settings for reading LiveData values are set on the data source (Data sources panel).' : 'No regional settings yet: load the schema through the Edge session, or set them in the Data sources panel. Without them, site-formatted dates and numbers stay text.'}
+      </p>
     </fieldset>
   );
 }

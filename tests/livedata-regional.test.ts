@@ -27,8 +27,8 @@ const lookup = { type: 'lookup' } as const;
 
 describe('regional profile from SharePoint RegionalSettings', () => {
   it('keeps only the regional facts, each with its evidence, and validates against the project schema', () => {
-    expect(GB).toMatchObject({ v: 1, origin: 'sharepoint-web-regional-settings', localeId: 2057, dateOrder: 'dmy', dateSeparator: '/', timeSeparator: ':', time24: true, decimalSeparator: '.', thousandSeparator: ',', digitGrouping: '3;0', negativeSign: '-', booleanLabels: { true: ['Yes'], false: ['No'] }, timeZone: { id: 2, bias: 0, daylightBias: -60, standardBias: 0 } });
-    expect(Object.keys(GB.evidence).sort()).toEqual(['booleanLabels', 'dateOrder', 'dateSeparator', 'decimalSeparator', 'digitGrouping', 'localeId', 'negativeSign', 'thousandSeparator', 'time24', 'timeSeparator', 'timeZone']);
+    expect(GB).toMatchObject({ v: 1, origin: 'sharepoint-web-regional-settings', localeId: 2057, dateOrder: 'dmy', dateSeparator: '/', timeSeparator: ':', time24: true, decimalSeparator: '.', thousandSeparator: ',', digitGrouping: '3;0', negativeSign: '-', booleanLabels: { true: ['Yes'], false: ['No'] }, siteTimeZoneMetadata: { id: 2, bias: 0, daylightBias: -60, standardBias: 0 }, liveDataTimeZoneSemantics: 'unknown' });
+    expect(Object.keys(GB.evidence).sort()).toEqual(['booleanLabels', 'dateOrder', 'dateSeparator', 'decimalSeparator', 'digitGrouping', 'localeId', 'negativeSign', 'siteTimeZoneMetadata', 'thousandSeparator', 'time24', 'timeSeparator']);
     expect(GB.evidence.dateOrder).toContain('not documented');
     expect(RegionalProfileSchema.safeParse(GB).success).toBe(true);
   });
@@ -39,6 +39,28 @@ describe('regional profile from SharePoint RegionalSettings', () => {
     expect(us?.booleanLabels).toBeUndefined();
     expect(regionalProfileFromSharePoint(null, null)).toBeNull();
     expect(regionalProfileFromSharePoint({ ...RS, DecimalSeparator: '<script>' }, undefined)?.decimalSeparator).toBeUndefined();
+  });
+
+  it('adversarial: hostile separators, malformed LCID, unknown DateFormat codes and control characters are dropped, never guessed', () => {
+    for (const bad of ['1', 'a', 'é', '\u0000', '\n', '', '....', 7, null]) {
+      const p = regionalProfileFromSharePoint({ ...RS, DecimalSeparator: bad, ThousandSeparator: bad, DateSeparator: bad }, undefined) as RegionalProfile;
+      expect(p.decimalSeparator, String(bad)).toBeUndefined();
+      expect(p.dateSeparator, String(bad)).toBeUndefined();
+      expect(RegionalProfileSchema.safeParse(p).success).toBe(true); // a hostile response can never break project loading
+    }
+    expect(regionalProfileFromSharePoint({ ...RS, DecimalSeparator: '.', ThousandSeparator: '\u00a0' }, undefined)?.thousandSeparator).toBe('\u00a0');
+    for (const lcid of [-1, 1.5, '2057', 1e9, Number.NaN]) expect(regionalProfileFromSharePoint({ ...RS, LocaleId: lcid }, undefined)?.localeId, String(lcid)).toBeUndefined();
+    for (const code of [0, 2, 3, 99, -1, '1', null]) expect(regionalProfileFromSharePoint({ ...RS, DateFormat: code }, undefined)?.dateOrder, String(code)).toBe('unknown');
+    expect(regionalProfileFromSharePoint({ ...RS, DigitGrouping: '3;<b>' }, undefined)?.digitGrouping).toBeUndefined();
+    const tz = regionalProfileFromSharePoint(RS, { Description: 'UTC\u202e\u0007 London', Id: 2, Information: { Bias: 'x' } }) as RegionalProfile;
+    expect(tz.siteTimeZoneMetadata?.description).toBe('UTC London');
+    expect(tz.siteTimeZoneMetadata?.bias).toBeUndefined();
+  });
+
+  it('time zone metadata never changes how a LiveData date-time is read (no conversion, no Z)', () => {
+    const shifted = regionalProfileFromSharePoint(RS, { ...TZ, Information: { Bias: -120, DaylightBias: -60, StandardBias: 0 } }) as RegionalProfile;
+    expect(parseLiveValue('30/11/2026 07:05', dt, shifted).parsedValue).toBe('2026-11-30T07:05');
+    expect(parseLiveValue('30/11/2026 07:05', dt, GB).parsedValue).toBe('2026-11-30T07:05');
   });
 
   it('accepts the JSON (nometadata or verbose) and the Atom XML a browser shows for the _api address', () => {
@@ -54,7 +76,8 @@ describe('regional profile from SharePoint RegionalSettings', () => {
   it('the runtime profile keeps parsing facts only (no evidence text, time zone or retrieval time)', () => {
     const r = runtimeRegionalProfile(GB) as RegionalProfile;
     expect(r.evidence).toEqual({});
-    expect(r).not.toHaveProperty('timeZone');
+    expect(r).not.toHaveProperty('siteTimeZoneMetadata');
+    expect(r.liveDataTimeZoneSemantics).toBe('unknown');
     expect(r).not.toHaveProperty('retrievedAt');
     expect(r).not.toHaveProperty('localeId');
   });
@@ -270,5 +293,68 @@ describe('KPIs, transforms and runtime parity with a regional profile', () => {
       for (const v of [SENT.amount, '73821.55', SENT.due, '2031-03-17', SENT.title]) expect(text.includes(v), v).toBe(false);
     }
     expect(html).not.toContain('Dublin'); // time zone metadata stays in the project, not in the page
+  });
+});
+
+describe('observed LiveData shapes with an auto-discovered profile: KPIs, filters and date charts (synthetic, shape-faithful)', () => {
+  // the L2-TYPES shapes: DD/MM/YYYY HH:mm (24-hour, no seconds or zone), grouped numbers, plain digits
+  const shapes = [
+    ['1', 'A', '9,999', '15/01/2026 09:05', 'Yes'],
+    ['2', 'B', '250', '02/02/2026 17:40', 'No'],
+    ['3', 'C', '1,250', '28/02/2026 23:59', 'Yes'],
+    ['4', 'D', '12', '01/03/2026 00:00', 'No'],
+  ];
+  const auto = regionalProfileFromSharePoint(RS, TZ, '2026-11-30T08:10:00.000Z', 'sharepoint-web-regional-settings') as RegionalProfile;
+  const recs = () => {
+    const pr = projectListLiveData({ spItemUrl: KEY, format: 'rows', content: JSON.stringify({ headers: ['ID', 'Title', 'Amount', 'Due', 'Done'], rows: shapes }) }, ['Amount', 'Due', 'Done'], schema, auto);
+    if (!pr.ok) throw new Error('projection');
+    return pr.value;
+  };
+  const kpi = (fn: DataKpiComponent['calc']['fn'], f: string, filters: DataKpiComponent['binding']['filters'] = []) => {
+    const v = recs();
+    const c: DataKpiComponent = { id: 'k', type: 'dataKpi', label: 'k', calc: { fn, field: f }, prefix: '', suffix: '', emptyText: 'No value', binding: { ...b([f]), filters } };
+    const r = resolveData(c, [source(auto)], { target: 'export', previews: {}, connected: [], live: { rg: { records: v.records, deliveredRows: v.deliveredRows, loadedAt: '' } } });
+    return kpiViewModel(c, r, 'en');
+  };
+
+  it('Latest and Earliest Created become usable (civil values, no UTC label), with the time zone note', () => {
+    expect(kpi('max', 'Due').value).toBe('2026-03-01 00:00');
+    expect(kpi('min', 'Due').value).toBe('2026-01-15 09:05');
+    expect(kpi('max', 'Due').description).toContain('the time zone is not verified');
+    expect(kpi('max', 'Due').description).not.toContain('excluded');
+    expect(recs().warnings.find((w) => w.code === 'civil-datetime')).toMatchObject({ field: 'Due', count: 4 });
+  });
+
+  it('numeric Sum, Average, Min and Max over grouped and plain values', () => {
+    expect(kpi('sum', 'Amount').value).toBe('11,511');
+    expect(kpi('average', 'Amount').value).toBe('2,877.75');
+    expect(kpi('min', 'Amount').value).toBe('12');
+    expect(kpi('max', 'Amount').value).toBe('9,999');
+  });
+
+  it('date filters and Yes/No filters work on the parsed values', () => {
+    expect(kpi('count', 'Due', [{ field: 'Due', op: 'after', value: '2026-02-01' }]).value).toBe('3');
+    expect(kpi('count', 'Due', [{ field: 'Due', op: 'before', value: '2026-02-01' }]).value).toBe('1');
+    expect(kpi('count', 'Done', [{ field: 'Done', op: 'equals', value: true }]).value).toBe('2');
+  });
+
+  it('a chart groups the civil date-times by month in date order', async () => {
+    const { chartViewModel } = await import('../src/core/data/chart');
+    const vm = chartViewModel(recs().records, schema, { type: 'line', title: 't', groupBy: 'Due', agg: 'count', bucket: 'month' });
+    expect(vm.ok && vm.points.map((p) => [p.label, p.value])).toEqual([['2026-01', 1], ['2026-02', 2], ['2026-03', 1]]);
+    const sum = chartViewModel(recs().records, schema, { type: 'bar', title: 't', groupBy: 'Due', agg: 'sum', valueField: 'Amount', bucket: 'month', order: 'label' });
+    expect(sum.ok && sum.points.map((p) => [p.label, p.value])).toEqual([['2026-01', 9999], ['2026-02', 1500], ['2026-03', 12]]);
+  });
+
+  it('ZERO_DATA_AT_REST: an auto-discovered profile is saved; the values used to check it are not', () => {
+    const p = { ...project(), page: { ...project().page, dataSources: [{ ...source(), regional: auto }] } };
+    const saved = JSON.stringify(projectAtRest(p));
+    expect(saved).toContain('"origin":"sharepoint-web-regional-settings"');
+    expect(saved).toContain('"liveDataTimeZoneSemantics":"unknown"');
+    for (const v of ['9,999', '15/01/2026 09:05', '2026-01-15T09:05', '11511', '1,250']) expect(saved.includes(v), v).toBe(false);
+    const html = renderPage(p, undefined, undefined, { listLive: true });
+    expect(html).toContain('&quot;dateOrder&quot;:&quot;dmy&quot;');
+    expect(html).not.toContain('Dublin');
+    expect(html).not.toContain('retrievedAt');
   });
 });

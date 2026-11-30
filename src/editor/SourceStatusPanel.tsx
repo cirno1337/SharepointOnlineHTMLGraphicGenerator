@@ -30,7 +30,7 @@ export function SourceStatusPanel({ statuses }: { statuses: SourceStatus[] }) {
               <dt>List LiveData</dt>
               <dd>
                 {LIVE[s.live]}
-                {s.live !== 'not-configured' ? `; regional profile ${s.regional === 'set' ? 'set' : 'not set'}` : ''}
+                {`; regional settings ${s.regional === 'set' ? 'set' : 'not set'}`}
               </dd>
               <dt>Components</dt>
               <dd>

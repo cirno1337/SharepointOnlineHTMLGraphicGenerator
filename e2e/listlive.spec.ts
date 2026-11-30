@@ -107,23 +107,26 @@ test('flagged build: live mode, source configuration with every notice and the a
   await expect(cfg.getByRole('button', { name: 'Save List LiveData source' })).toBeDisabled();
 });
 
-test('flagged build: regional interpretation profile from pasted RegionalSettings; Data Explorer shows the interpretation', async ({ page }) => {
+test('flagged build: Advanced/Offline regional settings from a pasted response; the live config points to the data source', async ({ page }) => {
   await page.goto(FLAGGED);
   await page.getByTestId('open-project').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project([table]))) });
   await page.getByRole('button', { name: /^Data table: Items/ }).first().click();
+  await expect(page.getByTestId('live-regional-note')).toContainText('No regional settings yet');
+  await page.getByTestId('data-panel').getByRole('button', { name: 'Synthetic list', exact: true }).click();
   const rp = page.getByTestId('regional-profile');
-  await expect(rp).toContainText('No regional profile');
-  await rp.getByText('Set from SharePoint regional settings').click();
+  await expect(rp).toContainText('No regional settings');
+  await rp.getByText('Advanced / offline: set from SharePoint responses').click();
   await rp.getByLabel('RegionalSettings response').fill(JSON.stringify({ DateFormat: 1, DateSeparator: '/', DecimalSeparator: '.', DigitGrouping: '3;0', LocaleId: 2057, NegativeSign: '-', ThousandSeparator: ',', Time24: true, TimeSeparator: ':' }));
   await rp.getByRole('button', { name: 'Use these regional settings' }).click();
   const status = rp.getByRole('status', { name: 'Regional profile' });
-  await expect(status).toContainText('Date-times: regional parsing enabled (DD/MM/YYYY HH:mm)');
-  await expect(status).toContainText('Yes/No: observed mapping');
+  for (const x of ['From pasted SharePoint responses (Advanced/Offline)', 'en-GB (LCID 2057)', '24-hour', '9,999.99', 'Not verified']) await expect(status).toContainText(x);
+  await expect(page.getByTestId('live-interpretation-SyntheticCol13')).toContainText('Regional parsing enabled.');
+  await expect(page.getByTestId('live-regional-note')).toContainText('Regional settings for reading LiveData values are set on the data source');
   await rp.getByLabel('RegionalSettings response').fill('garbage');
   await rp.getByRole('button', { name: 'Use these regional settings' }).click();
   await expect(rp.getByRole('alert')).toContainText('This is not a SharePoint RegionalSettings response');
   await rp.getByRole('button', { name: 'Remove regional profile' }).click();
-  await expect(rp).toContainText('No regional profile');
+  await expect(rp).toContainText('No regional settings');
 });
 
 test('exported runtime in Chromium: projected Table/KPI/Cards, no network, no storage, fixed refresh message', async ({ page }) => {

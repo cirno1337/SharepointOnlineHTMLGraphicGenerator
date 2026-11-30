@@ -189,15 +189,17 @@ export function parseLiveValue(raw: string, field: Pick<StudioField, 'type'>, pr
  * uses are kept; nothing about the user. DateFormat's numeric meaning is not documented: only the observed value 1
  * (with LocaleId 2057 and DD/MM/YYYY LiveData) is mapped, to DMY; anything else is `unknown`.
  */
-export function regionalProfileFromSharePoint(rs: unknown, tz: unknown, retrievedAt?: string): RegionalProfile | null {
+export function regionalProfileFromSharePoint(rs: unknown, tz: unknown, retrievedAt?: string, origin: RegionalProfile['origin'] = 'sharepoint-web-regional-settings'): RegionalProfile | null {
   if (!rs || typeof rs !== 'object' || Array.isArray(rs)) return null;
   const o = rs as Record<string, unknown>;
-  const str = (k: string, max = 3) => (typeof o[k] === 'string' && (o[k] as string).length <= max ? (o[k] as string) : undefined);
-  const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && Math.abs(v) < 100000 ? v : undefined);
+  // a separator is 1 to 3 characters that are not letters, digits or control characters (hostile values are dropped)
+  const sep = (k: string) => (typeof o[k] === 'string' && /^[^\p{L}\p{N}\p{C}]{1,3}$/u.test(o[k] as string) ? (o[k] as string) : undefined);
+  const nat = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100000 ? v : undefined);
+  const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && Math.abs(v) <= 100000 ? v : undefined);
   const evidence: Record<string, string> = {};
-  const p: RegionalProfile = { v: 1, origin: 'sharepoint-web-regional-settings', dateOrder: 'unknown', evidence };
+  const p: RegionalProfile = { v: 1, origin, dateOrder: 'unknown', liveDataTimeZoneSemantics: 'unknown', evidence };
   if (retrievedAt) p.retrievedAt = retrievedAt.slice(0, 40);
-  const lcid = int(o.LocaleId);
+  const lcid = nat(o.LocaleId);
   if (lcid !== undefined) {
     p.localeId = lcid;
     evidence.localeId = 'RegionalSettings.LocaleId';
@@ -205,9 +207,9 @@ export function regionalProfileFromSharePoint(rs: unknown, tz: unknown, retrieve
   if (o.DateFormat === 1) {
     p.dateOrder = 'dmy';
     evidence.dateOrder = 'RegionalSettings.DateFormat = 1; read as day-month-year from the L2-TYPES observation (not documented)';
-  } else evidence.dateOrder = `RegionalSettings.DateFormat = ${int(o.DateFormat) ?? 'missing'}; meaning not documented or observed`;
+  } else evidence.dateOrder = `RegionalSettings.DateFormat = ${nat(o.DateFormat) ?? 'missing or invalid'}; meaning not documented or observed, so the date order stays unknown`;
   const set = <K extends 'dateSeparator' | 'timeSeparator' | 'decimalSeparator' | 'thousandSeparator' | 'negativeSign'>(k: K, prop: string) => {
-    const v = str(prop);
+    const v = sep(prop);
     if (v !== undefined) {
       p[k] = v;
       evidence[k] = `RegionalSettings.${prop}`;
@@ -218,7 +220,7 @@ export function regionalProfileFromSharePoint(rs: unknown, tz: unknown, retrieve
   set('decimalSeparator', 'DecimalSeparator');
   set('thousandSeparator', 'ThousandSeparator');
   set('negativeSign', 'NegativeSign');
-  const grouping = str('DigitGrouping', 20);
+  const grouping = typeof o.DigitGrouping === 'string' && /^[0-9;]{1,20}$/.test(o.DigitGrouping) ? o.DigitGrouping : undefined;
   if (grouping !== undefined) {
     p.digitGrouping = grouping;
     evidence.digitGrouping = 'RegionalSettings.DigitGrouping';
@@ -235,13 +237,13 @@ export function regionalProfileFromSharePoint(rs: unknown, tz: unknown, retrieve
   if (tz && typeof tz === 'object' && !Array.isArray(tz)) {
     const t = tz as Record<string, unknown>;
     const info = (t.Information && typeof t.Information === 'object' ? t.Information : {}) as Record<string, unknown>;
-    const zone: NonNullable<RegionalProfile['timeZone']> = {};
+    const zone: NonNullable<RegionalProfile['siteTimeZoneMetadata']> = {};
     if (int(t.Id) !== undefined) zone.id = int(t.Id) as number;
-    if (typeof t.Description === 'string') zone.description = t.Description.slice(0, 120);
+    if (typeof t.Description === 'string') zone.description = t.Description.replace(/\p{C}/gu, '').slice(0, 120);
     for (const k of ['Bias', 'StandardBias', 'DaylightBias'] as const) if (int(info[k]) !== undefined) zone[(k[0]?.toLowerCase() + k.slice(1)) as 'bias' | 'standardBias' | 'daylightBias'] = int(info[k]) as number;
     if (Object.keys(zone).length) {
-      p.timeZone = zone;
-      evidence.timeZone = 'RegionalSettings.TimeZone (metadata only; not used to convert times: LiveData time zone semantics are unverified)';
+      p.siteTimeZoneMetadata = zone;
+      evidence.siteTimeZoneMetadata = 'RegionalSettings.TimeZone: the site time zone (metadata only; it does not establish the zone of LiveData date-time strings, which stays unknown)';
     }
   }
   return p;
@@ -286,7 +288,30 @@ export function liveInterpretation(field: Pick<StudioField, 'type'>, profile: Re
 export function runtimeRegionalProfile(p: RegionalProfile | undefined): RegionalProfile | undefined {
   if (!p) return undefined;
   const keep = ['dateOrder', 'dateSeparator', 'timeSeparator', 'time24', 'decimalSeparator', 'thousandSeparator', 'digitGrouping', 'negativeSign', 'booleanLabels'] as const;
-  const out: RegionalProfile = { v: 1, origin: p.origin, dateOrder: p.dateOrder, evidence: {} };
+  const out: RegionalProfile = { v: 1, origin: p.origin, dateOrder: p.dateOrder, liveDataTimeZoneSemantics: 'unknown', evidence: {} };
   for (const k of keep) if (p[k] !== undefined) (out as Record<string, unknown>)[k] = p[k];
   return out;
+}
+
+/**
+ * Display names for a few Windows locale ids ([MS-LCID]); display only, never used for parsing. Unknown ids are shown
+ * as numbers.
+ */
+const LCID_TAGS: Record<number, string> = { 1031: 'de-DE', 1033: 'en-US', 1036: 'fr-FR', 1040: 'it-IT', 1043: 'nl-NL', 1045: 'pl-PL', 1046: 'pt-BR', 2057: 'en-GB', 2070: 'pt-PT', 3082: 'es-ES' };
+
+/** Plain-language facts of a profile for the editor (no raw REST, no values). */
+export function describeRegionalProfile(p: RegionalProfile): { label: string; value: string }[] {
+  const d = p.decimalSeparator;
+  const g = p.thousandSeparator;
+  const sample = d && g && d !== g ? `9${g}999${d}99` : 'not usable';
+  const via = p.origin === 'sharepoint-web-regional-settings' ? 'Automatically discovered through the Edge session' : p.origin === 'sharepoint-pasted-response' ? 'From pasted SharePoint responses (Advanced/Offline)' : 'Entered by hand (Advanced/Offline)';
+  return [
+    { label: 'Regional settings', value: via },
+    { label: 'Locale', value: p.localeId === undefined ? 'unknown' : `${LCID_TAGS[p.localeId] ?? 'unknown tag'} (LCID ${p.localeId})` },
+    { label: 'Date format', value: p.dateOrder === 'unknown' ? 'unknown (not documented or observed; date-times stay text)' : `${p.dateOrder.toUpperCase()}${p.dateSeparator ? `, separator "${p.dateSeparator}"` : ''}` },
+    { label: 'Time', value: p.time24 === true ? '24-hour' : p.time24 === false ? '12-hour (not supported for LiveData parsing yet)' : 'unknown' },
+    { label: 'Number', value: sample },
+    { label: 'Time zone', value: p.siteTimeZoneMetadata?.description ?? 'not available' },
+    { label: 'LiveData timezone semantics', value: 'Not verified' },
+  ];
 }

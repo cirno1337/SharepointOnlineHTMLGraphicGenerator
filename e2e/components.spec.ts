@@ -254,7 +254,13 @@ test('axe: component examples have no accessibility violations (every state)', a
 test('data source status, chart recommendations and the SharePoint List Dashboard template', async ({ page }) => {
   await connectAndLoad(page);
   await page.getByRole('button', { name: 'Load schema' }).click();
+  // regional settings discovered automatically through the Edge session (two fixed read-only GETs)
+  await expect(page.getByTestId('data-message')).toContainText('Regional settings were read from the site.');
+  const rp = page.getByRole('status', { name: 'Regional profile' });
+  for (const t of ['Automatically discovered through the Edge session', 'en-GB (LCID 2057)', 'DMY, separator "/"', '24-hour', '9,999.99', '(UTC) Dublin, Edinburgh, Lisbon, London', 'LiveData timezone semantics', 'Not verified']) await expect(rp).toContainText(t);
+  await expect(rp).not.toContainText('LocaleId'); // no raw REST in the normal UI (the GET shapes are only under Advanced)
   const status = page.getByTestId('source-status');
+  await expect(status).toContainText('regional settings set');
   await expect(status).toContainText('Connected');
   await expect(status).toContainText('No sample');
   await expect(status).toContainText('0 live, 0 snapshot, 0 design preview');

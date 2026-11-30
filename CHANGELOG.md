@@ -143,3 +143,7 @@
 - Suggested charts by column type and a "SharePoint List Dashboard" template (all components start in design preview).
 - Data source status panel (connection, sample, List LiveData, regional profile, components by mode, what blocks export).
 - Interactive live table: Clear search, First and Last page, sort announced.
+
+### 2026-11-30 addendum: automatic regional settings
+- Browser Bridge reads the site's regional settings and time zone (two fixed read-only GETs, minimized in the tab) when a list schema is loaded; the Data sources panel shows them in plain language. Pasting responses is now an Advanced/Offline fallback.
+- The site time zone is kept as metadata only; LiveData date-times are never converted.

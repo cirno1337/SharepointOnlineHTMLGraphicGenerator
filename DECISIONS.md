@@ -116,3 +116,6 @@ LiveData strings are site-formatted in the one observed tenant (L2-TYPES, TENANT
 
 ## D-037 Dashboard productivity features (2026-11-30)
 Charts can group dates by day, month or year (ISO instants by UTC date, civil and date-only values by their written date) and order bars by value or by group. Chart recommendations and the "SharePoint List Dashboard" template are derived from the schema and the column selection only, and every component they create starts in design preview, so nothing exports until the author chooses Snapshot (with confirmation) or Live SharePoint List. The data source status panel shows counts and states only, with text labels. Interactive live tables gain Clear search, First and Last page buttons in a labelled group, and the sort is announced in the status line.
+
+## D-038 Browser Bridge REGIONAL_SETTINGS and TIME_ZONE (2026-11-30)
+Approved by the user: two fixed, read-only GETs added to the single allow-list, minimized in the tab and re-validated strictly; no generic REST operation, no manifest change. Regional settings are discovered with the schema. The site time zone is stored as metadata only, separate from the LiveData time zone semantics, which stay unknown until tested. The manual/pasted profile is an Advanced/Offline fallback and is replaced by a discovered one.

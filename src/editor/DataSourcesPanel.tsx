@@ -5,18 +5,19 @@ import { RelayTransport, type ReconnectCode, type RelaySessionStatus } from '../
 import { CompanionCliRunner, parsePairingCode } from '../core/connectors/cli/companionClient';
 import { M365CliConnector } from '../core/connectors/cli/connector';
 import { SchemaImportConnector } from '../core/connectors/schemaImport';
-import { ConnectorError, ERROR_MESSAGES, type ConnectionIdentity, type ConnectorKind, type SharePointDiscoveryConnector, type SharePointListSummary } from '../core/connectors/types';
+import { ConnectorError, ERROR_MESSAGES, type ConnectionIdentity, type ConnectorKind, type SharePointDiscoveryConnector, type SharePointListSummary, type SharePointSiteIdentity } from '../core/connectors/types';
 import { DiagnosticsLog, formatDiagnostics, newCorrelationId, type DiagnosticOperation } from '../core/data/diagnostics';
 import { createSchemaFile, dataSourceFromSchemaFile, serializeSchemaFile } from '../core/data/schemaFile';
 import { allowedDisplayTypes, createDataSource, includedFields, updateFieldSetting } from '../core/data/source';
 import { suggest } from '../core/data/suggest';
-import { DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, type DataSource, type DisplayType } from '../core/data/types';
+import { DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, regionalOf, type DataSource, type DisplayType, type RegionalProfile } from '../core/data/types';
 import type { DataComponent } from '../core/data/binding';
 import { draftFromSuggestion } from '../core/data/drafts';
 import { chartRecommendations, listDashboardTemplate, sourceStatus } from '../core/data/dashboard';
 import type { Component } from '../core/project';
 import { SourceStatusPanel } from './SourceStatusPanel';
-import { liveInterpretation } from '../core/livedata/list/regional';
+import { liveInterpretation, regionalProfileFromSharePoint } from '../core/livedata/list/regional';
+import { RegionalProfileEditor } from './RegionalProfileEditor';
 import type { DataContext, PreviewSample } from '../core/data/viewModel';
 import { DataComponentWizard } from './DataComponentWizard';
 import { normalizeItems, normalizeListSchema } from '../core/sharepoint/native';
@@ -291,13 +292,41 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
       const alias = activeKind.current === 'browser-bridge' ? 'edge session' : 'm365 cli';
       const schema = normalizeListSchema(native, { connectionAlias: alias });
       const ds = createDataSource({ id: newId(), schema, connector: activeKind.current, profileAlias: alias, siteAlias: maskHost(target.tenantHost) + target.siteServerRelativeUrl, listTitle: summary?.title ?? native.list.Title, ...(summary?.serverRelativeUrl ? { listServerRelativeUrl: summary.serverRelativeUrl } : {}), listId });
-      save([...dataSources, ds]);
+      // regional settings of the site, through the two fixed read-only Bridge GETs (never blocks the schema)
+      const regional = await discoverRegional(c, site);
+      const withRegional = regional.profile ? { ...ds, regional: regional.profile } : ds;
+      save([...dataSources, withRegional]);
       setSelectedId(ds.id);
       setSession({ sourceId: ds.id, site, listId });
       const hiddenOrSystem = schema.fields.filter((f) => f.system || f.hidden).length;
-      setMessage({ kind: 'ok', text: `Loaded the schema of "${ds.displayName}": ${schema.fields.length} fields discovered, ${schema.fields.length - hiddenOrSystem} visible, ${hiddenOrSystem} hidden/system. Schema only: no rows were read.` });
+      setMessage({ kind: 'ok', text: `Loaded the schema of "${ds.displayName}": ${schema.fields.length} fields discovered, ${schema.fields.length - hiddenOrSystem} visible, ${hiddenOrSystem} hidden/system. Schema only: no rows were read. ${regional.note}` });
     } catch (e) {
       setMessage({ kind: 'error', text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Reads the site regional settings when the connector has the approved shapes. Never throws. */
+  async function discoverRegional(c: SharePointDiscoveryConnector, site: SharePointSiteIdentity): Promise<{ profile?: RegionalProfile; note: string }> {
+    if (!c.getRegionalSettings) return { note: 'Regional settings are read only through the Edge session.' };
+    try {
+      const r = await timed('get-regional-settings', activeKind.current, { host: site.tenantHost }, () => (c.getRegionalSettings as NonNullable<typeof c.getRegionalSettings>)(site), () => ({}));
+      const profile = regionalProfileFromSharePoint(r.settings, r.timeZone, new Date().toISOString(), 'sharepoint-web-regional-settings');
+      return profile ? { profile, note: 'Regional settings were read from the site.' } : { note: 'The site regional settings could not be read.' };
+    } catch {
+      return { note: 'The site regional settings could not be read; LiveData dates and grouped numbers will stay text.' };
+    }
+  }
+
+  async function rediscoverRegional(d: DataSource) {
+    const c = connector.current;
+    if (!c || !session || session.sourceId !== d.id) return;
+    setBusy(true);
+    try {
+      const r = await discoverRegional(c, session.site);
+      if (r.profile) replace({ ...d, regional: r.profile });
+      setMessage({ kind: r.profile ? 'ok' : 'error', text: r.note });
     } finally {
       setBusy(false);
     }
@@ -661,7 +690,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
                       <td>{f.warnings.map((w) => w.message).join(' ')}</td>
                       {selected.live &&
                         (() => {
-                          const li = liveInterpretation(f, selected.live.regional);
+                          const li = liveInterpretation(f, regionalOf(selected));
                           return (
                             <td data-testid={`live-interpretation-${f.internalName}`}>
                               {li.summary}
@@ -684,6 +713,25 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
             </table>
           </div>
           <p className="muted">Display types change how Studio shows a column. They are never written back to SharePoint.</p>
+
+          <RegionalProfileEditor
+            profile={regionalOf(selected)}
+            canDiscover={!!session && session.sourceId === selected.id && !!connector.current?.getRegionalSettings}
+            busy={busy}
+            onDiscover={() => void rediscoverRegional(selected)}
+            onChange={(p) => {
+              // Advanced/Offline: a pasted profile is used until the next discovery through the Edge session, which replaces it
+              const next: DataSource = { ...selected };
+              if (p) next.regional = p;
+              else delete next.regional;
+              if (next.live?.regional) {
+                const live = { ...next.live };
+                delete live.regional;
+                next.live = live;
+              }
+              replace(next);
+            }}
+          />
 
           <h3>Sample rows (optional, memory only)</h3>
           {canRead ? (

@@ -1,6 +1,6 @@
 import type { DataComponent } from '../data/binding';
 import { LIST_FRESHNESS_HINT } from '../livedata/list/constants';
-import type { DataSource } from '../data/types';
+import { regionalOf, type DataSource } from '../data/types';
 import { neededFields as neededFieldsOf } from '../data/bindingCore';
 import { chartComponentViewModel } from '../data/chart';
 import { cardsViewModel, kpiViewModel, resolveData, tableViewModel, type DataContext } from '../data/viewModel';
@@ -51,7 +51,7 @@ function liveConfigComponent(c: DataComponent): DataComponent {
 function renderListLivePlaceholder(c: DataComponent, source: DataSource, index: number, lang: string): string {
   const needed = new Set(neededFieldsOf(c));
   const fields = source.schema.fields.filter((f) => needed.has(f.internalName)).map(minimalField);
-  const regional = runtimeRegionalProfile(source.live?.regional);
+  const regional = runtimeRegionalProfile(regionalOf(source));
   const cfg = { v: 1, src: index, comp: liveConfigComponent(c), fields, sourceId: source.id, lang, ...(regional ? { regional } : {}) };
   const id = domId(c.id);
   const title = c.type === 'dataKpi' ? c.label : c.caption || 'Data';

@@ -1,22 +1,7 @@
 import { useState } from 'react';
+import { REGIONAL_SETTINGS_PATH, TIME_ZONE_PATH } from '../core/bridge/allowlist';
 import type { RegionalProfile } from '../core/data/types';
-import { regionalProfileFromSharePoint, regionalDateTimeSupported, regionalNumberSupported } from '../core/livedata/list/regional';
-
-/** The read-only GET shapes the author can open in their own signed-in browser (Studio does not call them). */
-export const REGIONAL_SETTINGS_GET = '/_api/web/RegionalSettings?$select=LocaleId,DateFormat,DateSeparator,TimeSeparator,Time24,DecimalSeparator,ThousandSeparator,DigitGrouping,NegativeSign';
-export const REGIONAL_TIMEZONE_GET = '/_api/web/RegionalSettings/TimeZone?$select=Id,Description,Information';
-
-/** A short, value-free description of a profile. */
-export function describeProfile(p: RegionalProfile): string[] {
-  const out: string[] = [];
-  out.push(`Locale ${p.localeId ?? 'unknown'}; date order ${p.dateOrder === 'unknown' ? 'unknown' : p.dateOrder.toUpperCase()}${p.dateSeparator ? `, separator "${p.dateSeparator}"` : ''}; ${p.time24 === true ? '24-hour' : p.time24 === false ? '12-hour' : 'clock unknown'} time.`);
-  out.push(`Numbers: decimal "${p.decimalSeparator ?? '?'}", thousands "${p.thousandSeparator ?? '?'}".`);
-  out.push(`Date-times: ${regionalDateTimeSupported(p) ? 'regional parsing enabled (DD/MM/YYYY HH:mm)' : 'regional form not supported (only day-month-year, 24-hour was observed); values stay text'}.`);
-  out.push(`Numbers: ${regionalNumberSupported(p) ? 'regional parsing enabled' : 'separators not usable; values stay text unless plain digits'}.`);
-  out.push(p.booleanLabels ? 'Yes/No: observed mapping ("Yes" true, "No" false).' : 'Yes/No: no observed mapping; words stay text.');
-  if (p.timeZone) out.push(`Time zone (metadata only, not used for conversion): ${p.timeZone.description ?? `id ${p.timeZone.id ?? '?'}`}.`);
-  return out;
-}
+import { describeRegionalProfile, regionalDateTimeSupported, regionalNumberSupported, regionalProfileFromSharePoint } from '../core/livedata/list/regional';
 
 /**
  * A SharePoint REST response as a plain object: JSON (nometadata, minimal or verbose `{"d": …}`) or the Atom XML a
@@ -47,11 +32,20 @@ export function responseToObject(text: string, parser: Pick<DOMParser, 'parseFro
   return Object.fromEntries(Array.from(props.children).map((k) => [k.localName, read(k)]));
 }
 
+interface Props {
+  profile: RegionalProfile | undefined;
+  /** Whether the current connection can discover the settings (Browser Bridge, connected to this source). */
+  canDiscover: boolean;
+  busy?: boolean;
+  onDiscover?: () => void;
+  onChange: (p: RegionalProfile | undefined) => void;
+}
+
 /**
- * EXPERIMENTAL regional interpretation profile of a List LiveData source. The author pastes the JSON of the two GETs
- * above (opened in their own browser); only known regional properties are kept, never user identity or values.
+ * The data source's regional settings. Primary: discovered automatically through the Edge session when the schema is
+ * loaded (Browser Bridge REGIONAL_SETTINGS / TIME_ZONE). Advanced/Offline fallback: paste the two SharePoint responses.
  */
-export function RegionalProfileEditor({ profile, onChange }: { profile: RegionalProfile | undefined; onChange: (p: RegionalProfile | undefined) => void }) {
+export function RegionalProfileEditor({ profile, canDiscover, busy = false, onDiscover, onChange }: Props) {
   const [rs, setRs] = useState('');
   const [tz, setTz] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +55,7 @@ export function RegionalProfileEditor({ profile, onChange }: { profile: Regional
       const a = responseToObject(rs);
       const b = tz.trim() ? responseToObject(tz) : undefined;
       if (!a) throw new Error('not a response');
-      const p = regionalProfileFromSharePoint(a, b, new Date().toISOString());
+      const p = regionalProfileFromSharePoint(a, b, new Date().toISOString(), 'sharepoint-pasted-response');
       if (!p) throw new Error('not an object');
       onChange(p);
       setRs('');
@@ -71,33 +65,41 @@ export function RegionalProfileEditor({ profile, onChange }: { profile: Regional
     }
   };
   return (
-    <fieldset data-testid="regional-profile">
-      <legend>LiveData interpretation (experimental)</legend>
-      <p className="muted">SharePoint delivered dates, numbers and Yes/No as site-formatted text in the one test tenant observed (DD/MM/YYYY HH:mm, "9,999", "Yes"). With the site's regional settings, Studio reads those forms; without them, such values stay text. Whether LiveData follows the site settings or the viewer's preferences is not verified.</p>
+    <section aria-labelledby="regional-h" data-testid="regional-profile">
+      <h4 id="regional-h">Regional settings (LiveData interpretation, experimental)</h4>
       {profile ? (
         <>
-          <ul role="status" aria-label="Regional profile">
-            {describeProfile(profile).map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ul>
-          <button type="button" onClick={() => onChange(undefined)}>
-            Remove regional profile
-          </button>
+          <div role="status" aria-label="Regional profile">
+            <dl className="regional-facts">
+              {describeRegionalProfile(profile).map((f) => (
+                <div key={f.label}>
+                  <dt>{f.label}</dt>
+                  <dd>{f.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <p className="muted">
+            {regionalDateTimeSupported(profile) ? 'LiveData date-times in DD/MM/YYYY HH:mm are read as wall-clock times (no time zone conversion).' : 'LiveData date-times stay text with this profile (only day-month-year, 24-hour was observed).'}{' '}
+            {regionalNumberSupported(profile) ? 'Grouped numbers are read with these separators.' : 'Grouped numbers stay text.'} The site time zone is metadata only: whether LiveData shows times in it has not been verified.
+          </p>
         </>
       ) : (
-        <p className="muted">No regional profile: only invariant values (ISO dates, plain numbers, true/false) are read.</p>
+        <p className="muted">{canDiscover ? 'Regional settings are read automatically when the schema is loaded through the Edge session.' : 'No regional settings: only invariant values (ISO dates, plain numbers, true/false) are read from LiveData.'}</p>
+      )}
+      {canDiscover && onDiscover && (
+        <button type="button" onClick={onDiscover} disabled={busy}>
+          {profile ? 'Read regional settings again' : 'Read regional settings'}
+        </button>
       )}
       <details>
-        <summary>Set from SharePoint regional settings</summary>
-        <p className="muted">
-          Open these read-only addresses on the site in your own browser and paste the responses (Studio does not call them; the Browser Bridge allow-list does not include them):
+        <summary>Advanced / offline: set from SharePoint responses</summary>
+        <p className="muted">Without an Edge session, open these read-only addresses on the site in your own browser and paste the responses. A profile discovered through the Edge session replaces a pasted one.</p>
+        <p>
+          <code>{REGIONAL_SETTINGS_PATH}</code>
         </p>
         <p>
-          <code>{REGIONAL_SETTINGS_GET}</code>
-        </p>
-        <p>
-          <code>{REGIONAL_TIMEZONE_GET}</code>
+          <code>{TIME_ZONE_PATH}</code>
         </p>
         <label className="field">
           RegionalSettings response (JSON or XML)
@@ -111,7 +113,12 @@ export function RegionalProfileEditor({ profile, onChange }: { profile: Regional
           Use these regional settings
         </button>
         {error && <p role="alert">{error}</p>}
+        {profile && (
+          <button type="button" onClick={() => onChange(undefined)}>
+            Remove regional profile
+          </button>
+        )}
       </details>
-    </fieldset>
+    </section>
   );
 }

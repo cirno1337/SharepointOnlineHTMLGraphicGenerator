@@ -109,3 +109,6 @@ Regional profile model, parser with confidence (DateTime civil, Number, Boolean 
 
 ## 2026-11-30 Dashboard productivity (D-037)
 Chart date buckets and order; type-aware chart recommendations (choice, date, person, number, Yes/No); "Create SharePoint List Dashboard" template; Data source status panel; interactive table Clear search, First/Last page, announced sort. Tests: unit 542, Playwright 45 (axe on the live interactive table, the live chart and the Data sources panel).
+
+## 2026-11-30 Automatic regional settings (D-038)
+Browser Bridge REGIONAL_SETTINGS and TIME_ZONE (fixed GETs, minimized, strict schemas, 8 security tests; manifest byte-identical). Regional profile discovered on schema load and shown in plain language (locale, date format, time, number sample, site time zone, "LiveData timezone semantics: Not verified"). Local validation with the observed shapes: Latest/Earliest, Sum/Average/Min/Max, date and Yes/No filters, monthly chart grouping. Tenant validation: see the L2-TYPES section of the provider test plan.

@@ -15,9 +15,11 @@ import {
   type SharePointListIdentity,
   type SharePointListSummary,
   type SharePointSiteIdentity,
+  type SiteRegionalSettings,
 } from '../types';
 
 import { assertReadOnlyRelativeGet, MAX_PREVIEW_ROWS, restPlan, toSameOriginPath, MAX_URL_LENGTH } from '../../bridge/allowlist';
+import { RegionalSettingsData, TimeZoneData } from '../../bridge/minimized';
 export { assertReadOnlyRelativeGet, restPlan, toSameOriginPath, MAX_URL_LENGTH };
 export type { RestPlan } from '../../bridge/allowlist';
 
@@ -140,6 +142,21 @@ export class BridgeConnector implements SharePointDiscoveryConnector {
     const items = rows.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x));
     const truncatedByTab = !!raw && typeof raw === 'object' && (raw as { truncated?: unknown }).truncated === true;
     return { items: items.slice(0, top), partial: truncatedByTab || items.length > top };
+  }
+
+  /** The two approved, fixed regional GETs. The tab already minimized both; the wire schemas re-validate them. */
+  async getRegionalSettings(site: SharePointSiteIdentity): Promise<SiteRegionalSettings> {
+    this.requireSite(site);
+    const rs = RegionalSettingsData.safeParse(await this.get(restPlan.regionalSettings(), undefined, ctxOf(site)));
+    if (!rs.success) throw new ConnectorError('malformed-output', ERROR_MESSAGES['malformed-output']);
+    let timeZone: Record<string, unknown> | null = null;
+    try {
+      const tz = TimeZoneData.safeParse(await this.get(restPlan.timeZone(), undefined, ctxOf(site)));
+      if (tz.success) timeZone = tz.data;
+    } catch {
+      timeZone = null; // the time zone is metadata only: its absence never blocks the profile
+    }
+    return { settings: rs.data, timeZone };
   }
 
   disconnect(): Promise<void> {

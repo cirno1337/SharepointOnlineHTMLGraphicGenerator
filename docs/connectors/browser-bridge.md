@@ -14,7 +14,7 @@ Studio (http://localhost:<port>)  --- signed request, exact Origin, 16 KB contro
 Studio never receives raw SharePoint responses, headers, cookies or tokens: only the minimized, schema-validated result.
 
 ## Components
-- **Studio** (`src/core/connectors/bridge/relayClient.ts`, `connector.ts`, Data Sources panel): `RelayTransport` sends one typed job at a time (`LISTS`, `LIST_METADATA`, `LIST_FIELDS`, `LIST_ITEMS_PREVIEW`). The plan path comes from the existing `restPlan`; `BridgeConnector` still runs `assertReadOnlyRelativeGet`.
+- **Studio** (`src/core/connectors/bridge/relayClient.ts`, `connector.ts`, Data Sources panel): `RelayTransport` sends one typed job at a time (`LISTS`, `LIST_METADATA`, `LIST_FIELDS`, `LIST_ITEMS_PREVIEW`, and since 2026-11-30 `REGIONAL_SETTINGS` and `TIME_ZONE`). The plan path comes from the existing `restPlan`; `BridgeConnector` still runs `assertReadOnlyRelativeGet`.
 - **Companion** (`companion/server.ts`, `src/core/bridge/broker.ts`): loopback only; `/v1/bridge/status|job|disconnect` for Studio, `/v1/bridge/connect|poll|deliver|disconnect` for the extension. Re-validates the job and the result, enforces session lifetime.
 - **Extension** (`browser-bridge-extension/`): see its README. Popup (masked host, what will happen, Cancel / Connect current tab), service worker, one injected function.
 - **One policy**: `src/core/bridge/allowlist.ts` (four anchored GET shapes, op-to-shape binding, `toSameOriginPath`) is imported by Studio, companion and extension; a test fails if a second definition appears.
@@ -41,3 +41,10 @@ Page components consume the same minimized, validated preview rows the bridge al
 
 ## Longer windows for manual testing
 Defaults are unchanged (pairing 2 minutes, session 2 hours, idle 30 minutes). The companion accepts `--pairing-minutes <1..10>` and `--session-hours <1..8>` as an explicit opt-in; the extension's own hard ceiling is 8 hours and the companion enforces the chosen length. Idle stays 30 minutes (an open Studio page counts as activity).
+
+## REGIONAL_SETTINGS and TIME_ZONE (approved 2026-11-30, D-038)
+Two read-only operations with FIXED plan paths (nothing in them is user-controlled), in the same central allow-list (`src/core/bridge/allowlist.ts`), with the same same-origin path construction, GET-only reader, SharePoint tab host check, companion authentication (signed as `schema`), size limits and diagnostics sanitization:
+- `REGIONAL_SETTINGS`: `GET /_api/web/RegionalSettings?$select=LocaleId,DateFormat,DateSeparator,TimeSeparator,Time24,DecimalSeparator,ThousandSeparator,DigitGrouping,NegativeSign`
+- `TIME_ZONE`: `GET /_api/web/RegionalSettings/TimeZone?$select=Id,Description,Information`
+
+The injected reader keeps only those properties (integers in range, separators of 1 to 3 characters, the time zone description capped at 120 characters and Bias/StandardBias/DaylightBias); the companion and Studio re-validate with strict schemas that refuse any other property. No current user, UPN, installed languages, time zone list or raw response leaves the tab. The extension manifest is unchanged (`activeTab`, `scripting`, `http://127.0.0.1/*`). Studio calls both when it loads a list schema through the Edge session; a failure never blocks the schema.
