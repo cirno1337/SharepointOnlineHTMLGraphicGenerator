@@ -14,7 +14,8 @@ import { DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, regionalOf, type DataSource, ty
 import type { DataComponent } from '../core/data/binding';
 import { draftFromSuggestion } from '../core/data/drafts';
 import { chartRecommendations, listDashboardTemplate, sourceStatus } from '../core/data/dashboard';
-import type { Component } from '../core/project';
+import { applySourceRebind, findRebindableSources, planSourceRebind, selectableTargetFields, type RebindPlan } from '../core/data/rebind';
+import type { Component, Project } from '../core/project';
 import { SourceStatusPanel } from './SourceStatusPanel';
 import { liveInterpretation, regionalProfileFromSharePoint } from '../core/livedata/list/regional';
 import { RegionalProfileEditor } from './RegionalProfileEditor';
@@ -116,12 +117,61 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
   const abort = useRef<AbortController | null>(null);
   const [log] = useState(() => new DiagnosticsLog());
   const [connected, setConnected] = useState(false);
+  const [rebindDraft, setRebindDraft] = useState<{ fromSourceId: string; toSourceId: string; overrides: Record<string, string | null>; removeOld: boolean } | null>(null);
 
   const parsed = useMemo(() => (url.trim() === '' ? null : parseSharePointTarget(url)), [url]);
   const target: SharePointTarget | null = parsed && parsed.ok ? parsed.target : null;
   const selected = dataSources.find((d) => d.id === (previewRequest ?? selectedId)) ?? dataSources.find((d) => d.id === selectedId) ?? dataSources[0] ?? null;
   void diagTick; // re-render trigger: the log is mutable
   const diagnosticsText = formatDiagnostics(log.events);
+
+  const projView: Project = useMemo(
+    () => ({
+      schemaVersion: 1,
+      name: '',
+      page: { title: '', lang: 'en', accent: '#0f6cbd', exportProfile: 'static-safe', liveSources: [], dataSources, components: [...components] },
+    }),
+    [dataSources, components],
+  );
+  const rebindableRefs = useMemo(() => findRebindableSources(projView), [projView]);
+  const rebindTargetsFor = (fromId: string) => dataSources.filter((d) => d.id !== fromId);
+  const connectedLiveTargets = useMemo(() => dataSources.filter((d) => d.connection.connector !== 'schema-import' && !d.id.startsWith('ds-demo-')), [dataSources]);
+  const placeholderPrompt = useMemo(() => {
+    const preferred = (selected && !selected.id.startsWith('ds-demo-') && selected.connection.connector !== 'schema-import' ? selected : connectedLiveTargets[connectedLiveTargets.length - 1]) ?? null;
+    if (!preferred) return null;
+    const stale = rebindableRefs.filter((r) => r.id !== preferred.id && r.isTemplatePlaceholder);
+    return stale.length > 0 ? { preferred, stale } : null;
+  }, [connectedLiveTargets, rebindableRefs, selected]);
+  const activeRebindPlan: RebindPlan | null = useMemo(() => {
+    if (!rebindDraft) return null;
+    const to = dataSources.find((d) => d.id === rebindDraft.toSourceId);
+    if (!to) return null;
+    return planSourceRebind(projView, rebindDraft.fromSourceId, to, rebindDraft.overrides);
+  }, [dataSources, projView, rebindDraft]);
+
+  const openRebind = (fromSourceId: string, toSourceId?: string) => {
+    const candidates = rebindTargetsFor(fromSourceId);
+    const chosen = (toSourceId ? candidates.find((d) => d.id === toSourceId) : undefined) ?? candidates[0];
+    if (!chosen) return;
+    const fromRef = rebindableRefs.find((r) => r.id === fromSourceId);
+    setRebindDraft({
+      fromSourceId,
+      toSourceId: chosen.id,
+      overrides: {},
+      removeOld: Boolean(fromRef?.isTemplatePlaceholder && fromRef.kind === 'existing'),
+    });
+  };
+
+  const applyRebind = (plan: RebindPlan) => {
+    const toSource = dataSources.find((d) => d.id === plan.toSourceId);
+    if (!toSource) return;
+    const next = applySourceRebind(projView, plan, { removeFromSource: rebindDraft?.removeOld ?? false });
+    dispatch({ type: 'replace-page', patch: { components: next.page.components, dataSources: next.page.dataSources } });
+    if (rebindDraft?.removeOld) onPreview(plan.fromSourceId, null);
+    setSelectedId(toSource.id);
+    setRebindDraft(null);
+    setMessage({ kind: 'ok', text: `Rebound ${plan.affectedComponentIds.length} component(s) to "${toSource.displayName}". Load preview rows or switch export mode before exporting.` });
+  };
 
   const reconnectable = useMemo(() => dataSources.flatMap((d) => { const l = lists.find((x) => (d.connection.listServerRelativeUrl && x.serverRelativeUrl && d.connection.listServerRelativeUrl.toLowerCase() === x.serverRelativeUrl.toLowerCase()) || x.title === d.connection.listTitle); return l ? [{ d, l }] : []; }), [dataSources, lists]);
 
@@ -442,32 +492,183 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
         </p>
       )}
 
+      {placeholderPrompt && !rebindDraft && (
+        <div className="container-bar" role="status" data-testid="rebind-prompt">
+          <span>
+            {placeholderPrompt.stale.map((r) => `${r.componentIds.length} component(s) use “${r.displayName}”`).join('; ')}.{' '}
+            Use <strong>{placeholderPrompt.preferred.displayName}</strong> SharePoint List for the dashboard?
+          </span>
+          <button type="button" className="primary" onClick={() => openRebind(placeholderPrompt.stale[0]!.id, placeholderPrompt.preferred.id)}>
+            Replace / Rebind data source…
+          </button>
+        </div>
+      )}
+
+      {rebindDraft && activeRebindPlan && (() => {
+        const fromRef = rebindableRefs.find((r) => r.id === rebindDraft.fromSourceId);
+        const targetSource = dataSources.find((d) => d.id === rebindDraft.toSourceId);
+        const candidates = rebindTargetsFor(rebindDraft.fromSourceId);
+        const targetFields = targetSource ? selectableTargetFields(targetSource) : [];
+        const hasOverridesToMap = Object.keys(rebindDraft.overrides).length > 0;
+        void hasOverridesToMap;
+        return (
+          <section aria-label="Replace / Rebind data source" className="inline-rebind" data-testid="rebind-dialog">
+            <h3>Replace / Rebind data source</h3>
+            <p className="muted">
+              Current source: <strong>{fromRef?.displayName ?? rebindDraft.fromSourceId}</strong> · Affected components:{' '}
+              <strong>{activeRebindPlan.affectedComponentIds.length}</strong> ({activeRebindPlan.matchedCount} matched,{' '}
+              {activeRebindPlan.missingCount} missing, {activeRebindPlan.incompatibleCount} incompatible).
+            </p>
+            <label className="field">
+              New data source
+              <select
+                aria-label="New target data source"
+                value={rebindDraft.toSourceId}
+                onChange={(e) => setRebindDraft((prev) => (prev ? { ...prev, toSourceId: e.target.value, overrides: {} } : prev))}
+              >
+                {candidates.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.displayName} ({d.connection.listTitle})
+                  </option>
+                ))}
+              </select>
+            </label>
+            {activeRebindPlan.affectedLabels.length > 0 && (
+              <details>
+                <summary>Affected components ({activeRebindPlan.affectedLabels.length})</summary>
+                <ul>
+                  {activeRebindPlan.affectedLabels.map((lbl, idx) => (
+                    <li key={`${lbl}-${idx}`}>{lbl}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <ul className="rebind-map" aria-label="Field mapping">
+              {activeRebindPlan.entries.map((entry) => {
+                const rawOverride = Object.prototype.hasOwnProperty.call(rebindDraft.overrides, entry.sourceField)
+                  ? rebindDraft.overrides[entry.sourceField]
+                  : undefined;
+                const selectVal = rawOverride !== undefined ? (rawOverride ?? '__unmapped__') : (entry.mappedTo ?? '__unmapped__');
+                return (
+                  <li key={entry.sourceField}>
+                    <div className="row wrap" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>
+                        <code>{entry.sourceField}</code>{' '}
+                        <span className={`rebind-status rebind-status--${entry.status}`}>{entry.status}</span>
+                      </span>
+                      <span className="muted">{entry.reason}</span>
+                    </div>
+                    <label className="field inline">
+                      Map column <code>{entry.sourceField}</code> to
+                      <select
+                        aria-label={`Map field ${entry.sourceField}`}
+                        value={selectVal}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setRebindDraft((prev) =>
+                            prev ? { ...prev, overrides: { ...prev.overrides, [entry.sourceField]: v === '__unmapped__' ? null : v } } : prev,
+                          );
+                        }}
+                      >
+                        <option value="__unmapped__">(Leave unmapped / clear optional slot)</option>
+                        {targetFields.map((tf) => (
+                          <option key={tf.internalName} value={tf.internalName}>
+                            {tf.displayName} ({tf.internalName}, {tf.type})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            {activeRebindPlan.incompatibleCount > 0 && (
+              <p className="error" role="alert">
+                Choose a compatible target column or leave the incompatible field unmapped before rebinding. Incompatible columns are never silently remapped.
+              </p>
+            )}
+            {fromRef?.kind === 'existing' && (
+              <label className="field">
+                <span>
+                  <input
+                    type="checkbox"
+                    checked={rebindDraft.removeOld}
+                    onChange={(e) => setRebindDraft((prev) => (prev ? { ...prev, removeOld: e.target.checked } : prev))}
+                  />{' '}
+                  Remove replaced source “{fromRef.displayName}” from project
+                </span>
+              </label>
+            )}
+            <p className="muted">
+              Rebinding resets bound components to Preview mode and discards sample/snapshot rows so stale data is never carried across lists.
+            </p>
+            <div className="row wrap">
+              <button type="button" onClick={() => setRebindDraft(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={activeRebindPlan.affectedComponentIds.length === 0 || activeRebindPlan.incompatibleCount > 0}
+                onClick={() => applyRebind(activeRebindPlan)}
+              >
+                Rebind {activeRebindPlan.affectedComponentIds.length} component{activeRebindPlan.affectedComponentIds.length === 1 ? '' : 's'}
+              </button>
+            </div>
+          </section>
+        );
+      })()}
+
       {dataSources.length === 0 ? (
         <p className="muted">No data sources yet.</p>
       ) : (
         <ul>
-          {dataSources.map((d) => (
-            <li key={d.id}>
-              <button type="button" aria-pressed={selected?.id === d.id} onClick={() => setSelectedId(d.id)}>
-                {d.displayName}
-              </button>{' '}
-              <span className="muted">
-                {d.connection.connector === 'm365-cli' ? 'CLI for Microsoft 365' : d.connection.connector === 'browser-bridge' ? 'Browser Bridge' : 'Schema file'}, {d.connection.siteAlias}, schema refreshed {d.schema.refreshedAt.slice(0, 10)}, {samples[d.id] ? `${samples[d.id]?.rows.length} sample rows (memory only)` : 'no sample rows'}
-              </span>{' '}
-              <button type="button" onClick={() => exportSchema(d)}>
-                Export schema
-              </button>{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  save(dataSources.filter((x) => x.id !== d.id));
-                  onPreview(d.id, null);
-                }}
-              >
-                Remove
-              </button>
-            </li>
-          ))}
+          {dataSources.map((d) => {
+            const usedCount = rebindableRefs.find((r) => r.id === d.id)?.componentIds.length ?? 0;
+            return (
+              <li key={d.id}>
+                <button type="button" aria-pressed={selected?.id === d.id} onClick={() => setSelectedId(d.id)}>
+                  {d.displayName}
+                </button>{' '}
+                <span className="muted">
+                  {d.connection.connector === 'm365-cli' ? 'CLI for Microsoft 365' : d.connection.connector === 'browser-bridge' ? 'Browser Bridge' : 'Schema file'}, {d.connection.siteAlias}, schema refreshed {d.schema.refreshedAt.slice(0, 10)}, {samples[d.id] ? `${samples[d.id]?.rows.length} sample rows (memory only)` : 'no sample rows'}
+                </span>{' '}
+                {usedCount > 0 && dataSources.length > 1 && (
+                  <>
+                    <button type="button" data-testid={`rebind-${d.id}`} onClick={() => openRebind(d.id)}>
+                      Replace / Rebind…
+                    </button>{' '}
+                  </>
+                )}
+                <button type="button" onClick={() => exportSchema(d)}>
+                  Export schema
+                </button>{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    save(dataSources.filter((x) => x.id !== d.id));
+                    onPreview(d.id, null);
+                  }}
+                >
+                  Remove
+                </button>
+              </li>
+            );
+          })}
+          {rebindableRefs
+            .filter((r) => r.kind === 'missing')
+            .map((r) => (
+              <li key={r.id}>
+                <span className="error">
+                  {r.displayName} ({r.componentIds.length} component{r.componentIds.length === 1 ? '' : 's'})
+                </span>{' '}
+                {dataSources.length > 0 && (
+                  <button type="button" data-testid={`rebind-${r.id}`} onClick={() => openRebind(r.id)}>
+                    Replace / Rebind…
+                  </button>
+                )}
+              </li>
+            ))}
         </ul>
       )}
 

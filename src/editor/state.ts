@@ -12,7 +12,8 @@ export type Action =
   | { type: 'move'; id: string; dir: -1 | 1 }
   | { type: 'move-into-section'; id: string; sectionId: string }
   | { type: 'move-out-of-section'; id: string }
-  | { type: 'unwrap-section'; id: string };
+  | { type: 'unwrap-section'; id: string }
+  | { type: 'replace-page'; patch: Pick<Project['page'], 'components' | 'dataSources'> };
 
 export type HistoryAction = Action | { type: 'undo' } | { type: 'redo' };
 
@@ -52,6 +53,8 @@ export function reducer(state: Project, action: Action): Project {
       return { ...state, name: action.name };
     case 'page':
       return { ...state, page: { ...state.page, ...action.patch } };
+    case 'replace-page':
+      return { ...state, page: { ...state.page, components: action.patch.components, dataSources: action.patch.dataSources } };
     case 'add': {
       const created = newComponent(action.component);
       if (action.sectionId && created.type !== 'section') {

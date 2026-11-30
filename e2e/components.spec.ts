@@ -284,3 +284,57 @@ test('data source status, chart recommendations and the SharePoint List Dashboar
   });
   expect(v).toEqual([]);
 });
+
+test('BUG-P0-03: Rebinds template components to newly connected SharePoint list and populates canvas from preview', async ({ page }) => {
+  // 1. Load Technical Preview Demo template (synthetic ds-demo-delivery source with KPI, Chart, Table, Cards in Sections)
+  await page.getByRole('button', { name: 'Use “Technical Preview Demo”' }).click();
+  await expect(canvas(page).locator('table.sphs-data-table').last()).toContainText('Intranet Navigation Refresh');
+
+  // 2. Connect synthetic SharePoint list via Browser Bridge and load schema
+  await connectAndLoad(page);
+  await page.getByRole('button', { name: 'Load schema' }).click();
+  await expect(page.getByTestId('data-message')).toContainText('fields discovered');
+
+  // 3. Explicit rebind prompt appears for the synthetic template source
+  await expect(page.getByTestId('rebind-prompt')).toBeVisible();
+  await expect(page.getByTestId('rebind-prompt')).toContainText('Issues');
+  await page.getByRole('button', { name: 'Replace / Rebind data source…' }).click();
+
+  // 4. Inspect mapping breakdown, verify incompatible calc mapping blocks submit, then map missing fields
+  const dialog = page.getByTestId('rebind-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('matched');
+  await expect(dialog).toContainText('missing');
+
+  // Selecting incompatible text column for Budget (sum KPI) disables Rebind
+  await dialog.getByLabel('Map field Budget').selectOption('Title');
+  await expect(dialog).toContainText('incompatible');
+  await expect(dialog.getByRole('button', { name: /Rebind \d+ component/ })).toBeDisabled();
+  await dialog.getByLabel('Map field Budget').selectOption('Budget');
+
+  // Map missing template columns to real list columns
+  await dialog.getByLabel('Map field Phase').selectOption('Tags');
+  await dialog.getByLabel('Map field Owner').selectOption('Author');
+  await dialog.getByRole('button', { name: /Rebind \d+ component/ }).click();
+
+  // 5. Rebound components enter preview mode without sample rows (synthetic rows cleared)
+  await expect(page.getByTestId('data-message')).toContainText('Rebound');
+  await expect(canvas(page).locator('table.sphs-data-table')).toHaveCount(0);
+  await expect(page.getByTestId('data-needs')).toContainText('Issues');
+
+  // 6. Read preview rows -> KPI, Chart, Cards, and Table all render live mock Issues rows
+  await page.getByTestId('data-needs').getByRole('button', { name: 'Read preview' }).click();
+  await page.getByTestId('preview-confirm').getByRole('button', { name: 'Read preview' }).click();
+  const mainTable = canvas(page).locator('table.sphs-data-table').last();
+  await expect(mainTable).toBeVisible();
+  await expect(mainTable).toContainText('Issue 1');
+  await expect(mainTable).not.toContainText('Intranet Navigation Refresh');
+  await expect(canvas(page).locator('figure.sphs-chart').first()).toBeVisible();
+  await expect(canvas(page).locator('.sphs-data-kpi').first()).toBeVisible();
+  await expect(canvas(page).locator('.sphs-cards').first()).toBeVisible();
+
+  // 7. Save project strips sample rows (ZERO_DATA_AT_REST) and removes synthetic ds-demo-delivery
+  const saved = await saveProjectText(page);
+  expect(saved).not.toContain('ds-demo-delivery');
+  expect(saved).not.toMatch(/Issue \d|"values"/);
+});
