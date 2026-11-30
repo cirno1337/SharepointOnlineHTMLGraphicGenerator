@@ -89,17 +89,17 @@ test('the default build keeps Live SharePoint List disabled', async ({ page }) =
   await expect(page.getByTestId('list-live-config')).toHaveCount(0);
 });
 
-test('flagged build: live mode, source configuration with every notice, and the export gate', async ({ page }) => {
+test('flagged build: live mode, source configuration with every notice and the acknowledgement; no permission gate', async ({ page }) => {
   await page.goto(FLAGGED);
   await page.getByTestId('open-project').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project([table]))) });
   await page.getByRole('button', { name: /^Data table: Items/ }).first().click();
   await expect(page.getByLabel('Export mode')).toHaveValue('live');
   const cfg = page.getByTestId('list-live-config');
   await expect(cfg).toBeVisible();
-  for (const t of ["SharePoint's HTML Page host may deliver additional readable list fields to the page runtime. Studio uses only the fields selected for this component.", 'Use Live SharePoint List only when everyone who can view this page is permitted to read the source list.', 'Studio has observed List LiveData only on a small test list.', 'List LiveData permission isolation has not yet been validated.', 'tenant-sensitive']) await expect(cfg).toContainText(t);
+  for (const t of ["SharePoint's HTML Page host may deliver additional readable list fields to the page runtime. Studio uses only the fields selected for this component.", 'Use Live SharePoint List only when everyone who can view this page is permitted to read the source list.', 'Studio has observed List LiveData only on a small test list.', 'Permission isolation was observed once in one test tenant', 'Everyone who can view this page should also be permitted to read the source SharePoint list.', 'The acknowledgement is configuration, not proof of permission', 'tenant-sensitive']) await expect(cfg).toContainText(t);
   await expect(cfg.getByRole('status')).toContainText('con***.sharepoint.com');
   await expect(cfg.getByRole('status')).not.toContainText(LIST_ID);
-  await expect(page.getByText('Export of live list components stays blocked until the controlled permission test (L2-PERM) passes.', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('stays blocked until', { exact: false })).toHaveCount(0);
   // invalid identifiers cannot be saved
   await cfg.getByLabel('List LiveData list id').fill('not-a-guid');
   await expect(cfg.getByRole('button', { name: 'Save List LiveData source' })).toBeDisabled();

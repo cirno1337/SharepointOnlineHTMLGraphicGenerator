@@ -115,10 +115,10 @@ describe('ZERO_DATA_AT_REST: Live SharePoint List mode', () => {
   it('validation report, tenant-test report and diagnostics contain no row value', async () => {
     const p = dirtyProject();
     const html = renderPage(p, undefined, undefined, { listLive: true });
-    const issues = [...validateProject(p, { listLiveEnabled: true, listLivePermissionTest: true }), ...validateHtml(html, { profile: 'interactive-safe' })];
+    const issues = [...validateProject(p, { listLiveEnabled: true }), ...validateHtml(html, { profile: 'interactive-safe' })];
     assertNoSentinel('validation issues', JSON.stringify(issues));
     expect(issues.some((i) => i.code === 'data-config-values' && i.message.includes(`"${CONFIG_VALUE}"`))).toBe(true); // config values are visibly identified
-    const t = await createTenantTestExport(p, exportContext(new Date('2026-11-30T06:00:00Z')), { listLiveEnabled: true, listLivePermissionTest: true });
+    const t = await createTenantTestExport(p, exportContext(new Date('2026-11-30T06:00:00Z')), { listLiveEnabled: true });
     assertNoSentinel('tenant-test HTML', t.html);
     assertNoSentinel('tenant-test report', t.reportJson);
     const log = new DiagnosticsLog();

@@ -127,3 +127,6 @@
 ### 2026-11-30 addendum: L2-RB-01 and L2-PERM
 - Controlled tenant tests: Studio-generated List LiveData page PASS; permission isolation PASS once (page yes / list no gives no rows; list Read gives rows; restored).
 - New runtime states `NOT_DELIVERED` and `NO_ROWS_DELIVERED` so a denial or zero rows never reads as an empty list (audit M6 closed).
+
+### 2026-11-30 addendum: gate removal
+- Removed the temporary `VITE_EXPERIMENTAL_LIST_LIVE_TENANT_TEST` flag and the L2-PERM export gate. Experimental builds export List LiveData after the explicit acknowledgement; default builds cannot. New acknowledgement text and permission notice (observed once; Studio does not control authorization).

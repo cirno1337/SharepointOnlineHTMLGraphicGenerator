@@ -91,15 +91,14 @@ describe('List LiveData manifest and export', () => {
     for (const leak of ['Author', 'Editor', '_ComplianceTag', 'GUID', 'Alex Example', 'Synthetic item', 'SyntheticCol13']) expect(html, leak).not.toContain(leak);
   });
 
-  it('is blocked unless the flag, acknowledgement, Interactive Safe and the permission-test build allow it', async () => {
+  it('is blocked unless the experimental build flag, the acknowledgement and Interactive Safe allow it (no tenant-test flag)', async () => {
     const codes = (o: Parameters<typeof validateProject>[1], p = project([table])) => validateProject(p, o).filter((i) => i.severity === 'error').map((i) => i.code);
     expect(codes({})).toContain('data-live-disabled');
-    expect(codes({ listLiveEnabled: true })).toContain('list-live-permission-gate');
-    expect(codes({ listLiveEnabled: true, listLivePermissionTest: true })).toEqual([]);
-    expect(codes({ listLiveEnabled: true, listLivePermissionTest: true }, project([table], [{ ...source, live: { ...source.live!, acknowledgedExperimental: false } }]))).toContain('list-live-unacknowledged');
+    expect(codes({ listLiveEnabled: true })).toEqual([]);
+    expect(codes({ listLiveEnabled: true }, project([table], [{ ...source, live: { ...source.live!, acknowledgedExperimental: false } }]))).toContain('list-live-unacknowledged');
     const staticP = project([table]);
-    expect(codes({ listLiveEnabled: true, listLivePermissionTest: true }, { ...staticP, page: { ...staticP.page, exportProfile: 'static-safe' } })).toContain('list-live-needs-interactive');
-    const warnings = validateProject(project([table]), { listLiveEnabled: true, listLivePermissionTest: true }).map((i) => i.message).join('\n');
+    expect(codes({ listLiveEnabled: true }, { ...staticP, page: { ...staticP.page, exportProfile: 'static-safe' } })).toContain('list-live-needs-interactive');
+    const warnings = validateProject(project([table]), { listLiveEnabled: true }).map((i) => i.message).join('\n');
     expect(warnings).toContain("SharePoint's HTML Page host may deliver additional readable list fields to the page runtime. Studio uses only the fields selected for this component.");
     expect(warnings).toContain('List records are loaded by SharePoint when the page opens. Studio does not embed list rows in the HTML file.');
     expect(warnings).toContain('Studio has observed List LiveData only on a small test list.');
@@ -248,13 +247,13 @@ describe('Interactive table (live, Interactive Safe)', () => {
 
   it('interactive tables are refused outside live mode', () => {
     const snapT: DataTableComponent = { ...it2, binding: { ...it2.binding, mode: 'snapshot' } };
-    expect(validateProject(project([snapT]), { listLiveEnabled: true, listLivePermissionTest: true }).some((i) => i.code === 'table-interactive-needs-live')).toBe(true);
+    expect(validateProject(project([snapT]), { listLiveEnabled: true }).some((i) => i.code === 'table-interactive-needs-live')).toBe(true);
   });
 });
 
 describe('audit regressions (List LiveData provider audit)', () => {
   it('H1: the exposure notice is shown: projection limits display, not delivery', () => {
-    const msgs = validateProject(project([table]), { listLiveEnabled: true, listLivePermissionTest: true }).map((i) => i.message).join('\n');
+    const msgs = validateProject(project([table]), { listLiveEnabled: true }).map((i) => i.message).join('\n');
     expect(msgs).toContain('Use Live SharePoint List only when everyone who can view this page is permitted to read the source list. SharePoint may deliver additional readable list fields to the page runtime even when components display only selected columns.');
   });
 
@@ -273,13 +272,13 @@ describe('audit regressions (List LiveData provider audit)', () => {
 
   it('H3: a live component may only use columns selected for reading in the data source', () => {
     const t: DataTableComponent = { ...table, binding: { ...table.binding, fields: ['Title', 'Author'] } };
-    const issues = validateProject(project([t]), { listLiveEnabled: true, listLivePermissionTest: true });
+    const issues = validateProject(project([t]), { listLiveEnabled: true });
     expect(issues.some((i) => i.code === 'list-live-field-not-approved' && i.severity === 'error')).toBe(true);
     const html = renderPage(project([t]), undefined, undefined, { listLive: true });
     expect(html).not.toContain('data-sphs-list-live="table"');
     expect(html).not.toContain('ka-livedata-manifest');
     const approved = { ...source, fieldSettings: { ...source.fieldSettings, Author: { include: true } } };
-    const w = validateProject(project([t], [approved]), { listLiveEnabled: true, listLivePermissionTest: true });
+    const w = validateProject(project([t], [approved]), { listLiveEnabled: true });
     expect(w.some((i) => i.code === 'list-live-sensitive-field' && i.severity === 'warning')).toBe(true);
   });
 
@@ -342,5 +341,28 @@ describe('audit M6: denial never looks like an empty list', () => {
       expect(state).toBe('NO_ROWS_DELIVERED');
       expect(text).toBe('SharePoint delivered no list rows. The list may be empty, or you may not have access to it.');
     }
+  });
+});
+
+describe('feature gating after L2-PERM (temporary tenant-test gate removed)', () => {
+  it('default build: no List LiveData export (no manifest, no runtime, validation error)', () => {
+    const html = renderPage(project([table]));
+    expect(html).not.toContain('ka-livedata-manifest');
+    expect(html).not.toContain('data-sphs-list-live=');
+    expect(validateProject(project([table]), {}).some((i) => i.code === 'data-live-disabled' && i.severity === 'error')).toBe(true);
+  });
+  it('experimental build: export available after acknowledgement and validation, with no extra flag', () => {
+    const html = renderPage(project([table]), undefined, undefined, { listLive: true });
+    expect(html).toContain('ka-livedata-manifest');
+    expect(validateHtml(html, { profile: 'interactive-safe' }).filter((i) => i.severity === 'error')).toEqual([]);
+    expect(validateProject(project([table]), { listLiveEnabled: true }).filter((i) => i.severity === 'error')).toEqual([]);
+    const unack = validateProject(project([table], [{ ...source, live: { ...source.live!, acknowledgedExperimental: false } }]), { listLiveEnabled: true }).find((i) => i.code === 'list-live-unacknowledged');
+    expect(unack?.message).toContain('Everyone who can view this page should also be permitted to read the source SharePoint list.');
+  });
+  it('no source, test, script or e2e file still depends on the removed tenant-test flag', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const files = execFileSync('git', ['ls-files', 'src', 'scripts', 'e2e', 'tests', 'package.json', 'playwright.config.ts', 'vite.config.ts'], { encoding: 'utf8' }).split('\n').filter(Boolean).filter((f) => f !== 'tests/livedata-list-runtime.test.ts');
+    const bad = files.filter((f) => /LIST_LIVE_TENANT_TEST|listLivePermissionTest|LIST_LIVE_PERMISSION_TEST|list-live-permission-gate/.test(readFileSync(f, 'utf8')));
+    expect(bad).toEqual([]);
   });
 });

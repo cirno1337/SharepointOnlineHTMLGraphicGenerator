@@ -5,7 +5,7 @@ import { INTERACTIVE_CSP, STATIC_CSP } from './export/render';
 import { LIVEDATA_WARNING, MAX_LIVE_SOURCES, PERMISSION_BLOCKER_NOTICE, SELECTOR_SEMANTICS_NOTICE } from './livedata/constants';
 import { validateSelector } from './livedata/selector';
 import { RUNTIME_SOURCE } from './livedata/runtime';
-import { LIST_LIVE_AT_REST, LIST_PERMISSION_NOTICE } from './livedata/list/constants';
+import { LIST_LIVE_AT_REST } from './livedata/list/constants';
 import { SNAPSHOT_AT_REST } from './data/snapshot';
 import { neededFields } from './data/bindingCore';
 import { unapprovedLiveFields } from './export/renderData';
@@ -27,11 +27,6 @@ export interface ValidateProjectOptions {
   liveEnabled?: boolean;
   /** VITE_EXPERIMENTAL_LIST_LIVE. When false, any live list binding is an error. */
   listLiveEnabled?: boolean;
-  /**
-   * Only for an approved controlled tenant test build (VITE_EXPERIMENTAL_LIST_LIVE_TENANT_TEST=true). Until
-   * permission isolation is validated (L2-PERM), a live list export is blocked otherwise.
-   */
-  listLivePermissionTest?: boolean;
 }
 
 /** Validate the authored project (accessibility + data integrity). */
@@ -109,7 +104,6 @@ function validateData(project: Project, opts: ValidateProjectOptions = {}): Issu
       else {
         for (const i of validateListLiveSource(src)) (i.severity === 'error' ? err : warn)(i.code, i.message);
         if (page.exportProfile !== 'interactive-safe') err('list-live-needs-interactive', 'Live list components need the Interactive Safe export profile.');
-        if (!opts.listLivePermissionTest) err('list-live-permission-gate', `${LIST_PERMISSION_NOTICE} Export of live list components stays blocked until the controlled permission test (L2-PERM) passes.`);
         const unapproved = unapprovedLiveFields(c, src);
         if (unapproved.length > 0) err('list-live-field-not-approved', `"${label || c.type}": the column "${unapproved[0]}" is not selected for reading in the data source. Live components may only use selected columns.`);
         const sensitive = neededFields(c).map((n) => src.schema.fields.find((f) => f.internalName === n)).filter((f) => f && (f.system || f.hidden || f.type === 'person' || f.type === 'multi-person' || SENSITIVE_FIELD_NAME.test(f.displayName) || SENSITIVE_FIELD_NAME.test(f.internalName)));

@@ -7,9 +7,10 @@ interface Props {
   project: Project;
   hasErrors: boolean;
   liveEnabled?: boolean;
+  listLiveEnabled?: boolean;
 }
 
-export function TenantExportPanel({ project, hasErrors, liveEnabled = false }: Props) {
+export function TenantExportPanel({ project, hasErrors, liveEnabled = false, listLiveEnabled = false }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TenantExport | null>(null);
@@ -18,7 +19,7 @@ export function TenantExportPanel({ project, hasErrors, liveEnabled = false }: P
     setBusy(true);
     setError(null);
     try {
-      setResult(await createTenantTestExport(project, undefined, { liveEnabled }));
+      setResult(await createTenantTestExport(project, undefined, { liveEnabled, listLiveEnabled }));
     } catch (e) {
       setResult(null);
       setError(e instanceof Error ? e.message : 'Tenant test export failed.');

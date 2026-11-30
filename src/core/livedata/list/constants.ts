@@ -21,7 +21,10 @@ export const LIST_LIMITS = {
 export const LIST_VOLUME_WARNINGS = { rows: [500, 2_000], deliveredFields: 150, payloadShare: 0.8 } as const;
 
 export const LIST_LIVE_WARNING =
-  'Experimental: SharePoint List LiveData was observed in one test tenant and is not a documented API. Microsoft may change or remove it without notice.';
+  'Experimental: SharePoint List LiveData uses an undocumented HTML Pages runtime contract observed and validated once in one test tenant. It is not a documented API. Microsoft may change or remove it without notice.';
+/** The explicit acknowledgement a project needs before it can use Live SharePoint List. Configuration, not proof of permission. */
+export const LIST_LIVE_ACKNOWLEDGEMENT =
+  'SharePoint List LiveData uses an undocumented HTML Pages runtime contract observed and validated in this tenant. Microsoft may change this behavior without notice. List records are loaded by SharePoint when the page opens. Studio does not embed list rows in the HTML file. Everyone who can view this page should also be permitted to read the source SharePoint list.';
 /** Projection: component isolation and correctness, NOT a confidentiality boundary (the host delivers the readable list). */
 export const LIST_PROJECTION_NOTICE =
   "SharePoint's HTML Page host may deliver additional readable list fields to the page runtime. Studio uses only the fields selected for this component.";
@@ -36,6 +39,8 @@ export const LIST_EXPOSURE_NOTICE =
   'Use Live SharePoint List only when everyone who can view this page is permitted to read the source list. SharePoint may deliver additional readable list fields to the page runtime even when components display only selected columns.';
 export const LIST_VOLUME_NOTICE =
   'Studio has observed List LiveData only on a small test list. Microsoft may apply undocumented row, field or payload limits.';
-export const LIST_PERMISSION_NOTICE = 'List LiveData permission isolation has not yet been validated.';
+/** Evidence, not a guarantee: Studio does not control SharePoint authorization. */
+export const LIST_PERMISSION_NOTICE =
+  'Permission isolation was observed once in one test tenant (a viewer who could open the page but not read the list received no list data). Studio does not control SharePoint authorization.';
 export const LIST_KPI_SCOPE_NOTICE = 'Calculated from the LiveData rows currently delivered by SharePoint.';
 export const LIST_FRESHNESS_HINT = 'Recent list changes may take time to appear.';

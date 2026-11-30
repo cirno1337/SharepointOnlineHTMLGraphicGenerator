@@ -90,11 +90,11 @@ export interface TenantExport {
  * The HTML is exactly what renderPage produces. Studio adds no credential; a LiveData manifest (Excel or the
  * experimental List LiveData) contains the tenant item or list address the author configured. The report is a separate file.
  */
-export async function createTenantTestExport(project: Project, ctx: RenderContext = exportContext(), opts: { liveEnabled?: boolean; listLiveEnabled?: boolean; listLivePermissionTest?: boolean } = {}): Promise<TenantExport> {
+export async function createTenantTestExport(project: Project, ctx: RenderContext = exportContext(), opts: { liveEnabled?: boolean; listLiveEnabled?: boolean } = {}): Promise<TenantExport> {
   const html = renderPage(project, ctx, undefined, { listLive: opts.listLiveEnabled === true });
   const htmlFileName = safeFileName(project.page.title, 'html');
   const profile = project.page.exportProfile;
-  const issues: Issue[] = [...validateProject(project, { liveEnabled: opts.liveEnabled, listLiveEnabled: opts.listLiveEnabled, listLivePermissionTest: opts.listLivePermissionTest }), ...validateHtml(html, { profile })];
+  const issues: Issue[] = [...validateProject(project, { liveEnabled: opts.liveEnabled, listLiveEnabled: opts.listLiveEnabled }), ...validateHtml(html, { profile })];
   const liveKpis = project.page.components.filter((c) => c.type === 'liveKpi');
   const usedIds = new Set(liveKpis.map((c) => (c.type === 'liveKpi' ? c.sourceId : '')));
   const manifest = profile === 'interactive-safe' ? compileManifest(project.page.liveSources, usedIds) : null;
