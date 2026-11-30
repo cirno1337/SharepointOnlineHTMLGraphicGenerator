@@ -21,6 +21,9 @@ function gitBuild(): string {
 export default defineConfig({
   plugins: [react()],
   define: { __STUDIO_VERSION__: JSON.stringify(version), __STUDIO_BUILD__: JSON.stringify(gitBuild()) },
+  optimizeDeps: {
+    entries: ['index.html'],
+  },
   build: {
     sourcemap: false,
     rolldownOptions: {
