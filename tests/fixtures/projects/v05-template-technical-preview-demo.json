@@ -1,0 +1,896 @@
+{
+  "schemaVersion": 1,
+  "name": "Technical Preview Demo",
+  "page": {
+    "title": "Contoso Q4 Delivery Hub",
+    "lang": "en",
+    "accent": "#0f6cbd",
+    "exportProfile": "static-safe",
+    "liveSources": [],
+    "dataSources": [
+      {
+        "id": "ds-demo-delivery",
+        "displayName": "Contoso Delivery Tracker (Synthetic)",
+        "kind": "sharepoint-list",
+        "connection": {
+          "connector": "schema-import",
+          "profileAlias": "synthetic-demo",
+          "siteAlias": "con***.sharepoint.com/sites/Delivery",
+          "listTitle": "Delivery Initiatives"
+        },
+        "schema": {
+          "id": "ds-demo-delivery",
+          "displayName": "Contoso Delivery Tracker (Synthetic)",
+          "sourceKind": "sharepoint-list",
+          "refreshedAt": "2026-11-30T09:00:00.000Z",
+          "fields": [
+            {
+              "id": "Title",
+              "internalName": "Title",
+              "displayName": "Initiative",
+              "type": "text",
+              "nullable": false,
+              "required": true,
+              "readOnly": false,
+              "hidden": false,
+              "multiple": false,
+              "source": {
+                "provider": "sharepoint-list",
+                "nativeType": "Text"
+              },
+              "system": false,
+              "confidence": "native-schema",
+              "warnings": []
+            },
+            {
+              "id": "Phase",
+              "internalName": "Phase",
+              "displayName": "Phase",
+              "type": "choice",
+              "nullable": false,
+              "required": true,
+              "readOnly": false,
+              "hidden": false,
+              "multiple": false,
+              "source": {
+                "provider": "sharepoint-list",
+                "nativeType": "Choice"
+              },
+              "system": false,
+              "confidence": "native-schema",
+              "warnings": [],
+              "metadata": {
+                "choices": [
+                  "Discovery",
+                  "Build",
+                  "Pilot",
+                  "Rollout"
+                ]
+              }
+            },
+            {
+              "id": "Status",
+              "internalName": "Status",
+              "displayName": "Status",
+              "type": "choice",
+              "nullable": false,
+              "required": true,
+              "readOnly": false,
+              "hidden": false,
+              "multiple": false,
+              "source": {
+                "provider": "sharepoint-list",
+                "nativeType": "Choice"
+              },
+              "system": false,
+              "confidence": "native-schema",
+              "warnings": [],
+              "metadata": {
+                "choices": [
+                  "On Track",
+                  "At Risk",
+                  "Completed"
+                ]
+              }
+            },
+            {
+              "id": "Owner",
+              "internalName": "Owner",
+              "displayName": "Lead",
+              "type": "person",
+              "nullable": true,
+              "required": false,
+              "readOnly": false,
+              "hidden": false,
+              "multiple": false,
+              "source": {
+                "provider": "sharepoint-list",
+                "nativeType": "User"
+              },
+              "system": false,
+              "confidence": "native-schema",
+              "warnings": []
+            },
+            {
+              "id": "Budget",
+              "internalName": "Budget",
+              "displayName": "Budget (USD)",
+              "type": "currency",
+              "nullable": true,
+              "required": false,
+              "readOnly": false,
+              "hidden": false,
+              "multiple": false,
+              "source": {
+                "provider": "sharepoint-list",
+                "nativeType": "Currency"
+              },
+              "system": false,
+              "confidence": "native-schema",
+              "warnings": [],
+              "metadata": {
+                "decimals": 0
+              }
+            },
+            {
+              "id": "DueDate",
+              "internalName": "DueDate",
+              "displayName": "Target Date",
+              "type": "date",
+              "nullable": true,
+              "required": false,
+              "readOnly": false,
+              "hidden": false,
+              "multiple": false,
+              "source": {
+                "provider": "sharepoint-list",
+                "nativeType": "DateTime"
+              },
+              "system": false,
+              "confidence": "native-schema",
+              "warnings": []
+            },
+            {
+              "id": "Notes",
+              "internalName": "Notes",
+              "displayName": "Summary",
+              "type": "long-text",
+              "nullable": true,
+              "required": false,
+              "readOnly": false,
+              "hidden": false,
+              "multiple": false,
+              "source": {
+                "provider": "sharepoint-list",
+                "nativeType": "Note"
+              },
+              "system": false,
+              "confidence": "native-schema",
+              "warnings": []
+            }
+          ]
+        },
+        "fieldSettings": {
+          "Title": {
+            "include": true
+          },
+          "Phase": {
+            "include": true
+          },
+          "Status": {
+            "include": true
+          },
+          "Owner": {
+            "include": true
+          },
+          "Budget": {
+            "include": true
+          },
+          "DueDate": {
+            "include": true
+          },
+          "Notes": {
+            "include": true
+          }
+        },
+        "acceptedSuggestionIds": [],
+        "rejectedSuggestionIds": []
+      }
+    ],
+    "components": [
+      {
+        "id": "tp-hero",
+        "type": "section",
+        "title": "Hero banner",
+        "layout": "container",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "accent",
+        "border": "accent",
+        "padding": "spacious",
+        "children": [
+          {
+            "id": "tp-h1",
+            "type": "heading",
+            "level": 1,
+            "text": "Contoso Digital Workplace — Q4 Delivery Hub"
+          },
+          {
+            "id": "tp-intro",
+            "type": "text",
+            "text": "Technical Preview v0.5 showcase built with synthetic data. Demonstrates responsive multi-column sections, KPIs, accessible SVG charts, snapshot data tables, cards, and process milestones in a self-contained Static Safe HTML page."
+          },
+          {
+            "id": "tp-hero-link",
+            "type": "link",
+            "text": "Site Pages publishing guidelines (placeholder)",
+            "href": "/sites/REPLACE-WITH-SITE/SitePages/Publishing-Guide.aspx"
+          }
+        ]
+      },
+      {
+        "id": "tp-kpi-row",
+        "type": "section",
+        "title": "Key metrics",
+        "layout": "columns-3",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "none",
+        "border": "none",
+        "padding": "none",
+        "children": [
+          {
+            "id": "tp-k1",
+            "type": "dataKpi",
+            "label": "Total initiatives",
+            "calc": {
+              "fn": "count"
+            },
+            "prefix": "",
+            "suffix": "",
+            "emptyText": "0",
+            "binding": {
+              "dataSourceId": "ds-demo-delivery",
+              "fields": [],
+              "filters": [],
+              "sorts": [],
+              "mode": "snapshot",
+              "snapshot": {
+                "takenAt": "2026-11-30T09:00:00.000Z",
+                "confirmedAt": "2026-11-30T09:00:00.000Z",
+                "fields": [],
+                "rows": [
+                  {
+                    "id": "1",
+                    "values": {}
+                  },
+                  {
+                    "id": "2",
+                    "values": {}
+                  },
+                  {
+                    "id": "3",
+                    "values": {}
+                  },
+                  {
+                    "id": "4",
+                    "values": {}
+                  },
+                  {
+                    "id": "5",
+                    "values": {}
+                  },
+                  {
+                    "id": "6",
+                    "values": {}
+                  }
+                ],
+                "partial": false,
+                "filtersKey": "[]"
+              }
+            }
+          },
+          {
+            "id": "tp-k2",
+            "type": "dataKpi",
+            "label": "On track",
+            "calc": {
+              "fn": "count"
+            },
+            "prefix": "",
+            "suffix": "",
+            "emptyText": "0",
+            "binding": {
+              "dataSourceId": "ds-demo-delivery",
+              "fields": [],
+              "filters": [
+                {
+                  "field": "Status",
+                  "op": "equals",
+                  "value": "On Track"
+                }
+              ],
+              "sorts": [],
+              "mode": "snapshot",
+              "snapshot": {
+                "takenAt": "2026-11-30T09:00:00.000Z",
+                "confirmedAt": "2026-11-30T09:00:00.000Z",
+                "fields": [
+                  "Status"
+                ],
+                "rows": [
+                  {
+                    "id": "1",
+                    "values": {
+                      "Status": "On Track"
+                    }
+                  },
+                  {
+                    "id": "2",
+                    "values": {
+                      "Status": "On Track"
+                    }
+                  },
+                  {
+                    "id": "5",
+                    "values": {
+                      "Status": "On Track"
+                    }
+                  }
+                ],
+                "partial": false,
+                "filtersKey": "[{\"field\":\"Status\",\"op\":\"equals\",\"value\":\"On Track\"}]"
+              }
+            }
+          },
+          {
+            "id": "tp-k3",
+            "type": "dataKpi",
+            "label": "Total portfolio budget",
+            "calc": {
+              "fn": "sum",
+              "field": "Budget"
+            },
+            "prefix": "$",
+            "suffix": "",
+            "emptyText": "$0",
+            "binding": {
+              "dataSourceId": "ds-demo-delivery",
+              "fields": [
+                "Budget"
+              ],
+              "filters": [],
+              "sorts": [],
+              "mode": "snapshot",
+              "snapshot": {
+                "takenAt": "2026-11-30T09:00:00.000Z",
+                "confirmedAt": "2026-11-30T09:00:00.000Z",
+                "fields": [
+                  "Budget"
+                ],
+                "rows": [
+                  {
+                    "id": "1",
+                    "values": {
+                      "Budget": 42000
+                    }
+                  },
+                  {
+                    "id": "2",
+                    "values": {
+                      "Budget": 28000
+                    }
+                  },
+                  {
+                    "id": "3",
+                    "values": {
+                      "Budget": 65000
+                    }
+                  },
+                  {
+                    "id": "4",
+                    "values": {
+                      "Budget": 19000
+                    }
+                  },
+                  {
+                    "id": "5",
+                    "values": {
+                      "Budget": 34000
+                    }
+                  },
+                  {
+                    "id": "6",
+                    "values": {
+                      "Budget": 51000
+                    }
+                  }
+                ],
+                "partial": false,
+                "filtersKey": "[]"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tp-charts",
+        "type": "section",
+        "title": "Portfolio charts",
+        "layout": "columns-2",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "subtle",
+        "border": "subtle",
+        "padding": "normal",
+        "children": [
+          {
+            "id": "tp-ch1",
+            "type": "dataChart",
+            "caption": "Budget by delivery phase",
+            "chart": {
+              "kind": "bar",
+              "groupBy": "Phase",
+              "agg": "sum",
+              "valueField": "Budget",
+              "order": "value"
+            },
+            "showTable": true,
+            "emptyText": "No data.",
+            "binding": {
+              "dataSourceId": "ds-demo-delivery",
+              "fields": [
+                "Phase",
+                "Budget"
+              ],
+              "filters": [],
+              "sorts": [],
+              "mode": "snapshot",
+              "snapshot": {
+                "takenAt": "2026-11-30T09:00:00.000Z",
+                "confirmedAt": "2026-11-30T09:00:00.000Z",
+                "fields": [
+                  "Phase",
+                  "Budget"
+                ],
+                "rows": [
+                  {
+                    "id": "1",
+                    "values": {
+                      "Phase": "Rollout",
+                      "Budget": 42000
+                    }
+                  },
+                  {
+                    "id": "2",
+                    "values": {
+                      "Phase": "Pilot",
+                      "Budget": 28000
+                    }
+                  },
+                  {
+                    "id": "3",
+                    "values": {
+                      "Phase": "Build",
+                      "Budget": 65000
+                    }
+                  },
+                  {
+                    "id": "4",
+                    "values": {
+                      "Phase": "Rollout",
+                      "Budget": 19000
+                    }
+                  },
+                  {
+                    "id": "5",
+                    "values": {
+                      "Phase": "Pilot",
+                      "Budget": 34000
+                    }
+                  },
+                  {
+                    "id": "6",
+                    "values": {
+                      "Phase": "Discovery",
+                      "Budget": 51000
+                    }
+                  }
+                ],
+                "partial": false,
+                "filtersKey": "[]"
+              }
+            }
+          },
+          {
+            "id": "tp-ch2",
+            "type": "dataChart",
+            "caption": "Initiatives by status",
+            "chart": {
+              "kind": "doughnut",
+              "groupBy": "Status",
+              "agg": "count",
+              "order": "value"
+            },
+            "showTable": true,
+            "emptyText": "No data.",
+            "binding": {
+              "dataSourceId": "ds-demo-delivery",
+              "fields": [
+                "Status"
+              ],
+              "filters": [],
+              "sorts": [],
+              "mode": "snapshot",
+              "snapshot": {
+                "takenAt": "2026-11-30T09:00:00.000Z",
+                "confirmedAt": "2026-11-30T09:00:00.000Z",
+                "fields": [
+                  "Status"
+                ],
+                "rows": [
+                  {
+                    "id": "1",
+                    "values": {
+                      "Status": "On Track"
+                    }
+                  },
+                  {
+                    "id": "2",
+                    "values": {
+                      "Status": "On Track"
+                    }
+                  },
+                  {
+                    "id": "3",
+                    "values": {
+                      "Status": "At Risk"
+                    }
+                  },
+                  {
+                    "id": "4",
+                    "values": {
+                      "Status": "Completed"
+                    }
+                  },
+                  {
+                    "id": "5",
+                    "values": {
+                      "Status": "On Track"
+                    }
+                  },
+                  {
+                    "id": "6",
+                    "values": {
+                      "Status": "At Risk"
+                    }
+                  }
+                ],
+                "partial": false,
+                "filtersKey": "[]"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tp-callout",
+        "type": "callout",
+        "tone": "info",
+        "text": "Static Safe snapshot export: zero external scripts or API calls. To enable client-side search, sorting, and pagination on live SharePoint lists, switch to Experimental Live SharePoint List mode in a flagged build."
+      },
+      {
+        "id": "tp-table-sec",
+        "type": "section",
+        "title": "Portfolio table",
+        "layout": "container",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "surface",
+        "border": "subtle",
+        "padding": "normal",
+        "children": [
+          {
+            "id": "tp-h-tbl",
+            "type": "heading",
+            "level": 2,
+            "text": "Delivery initiatives"
+          },
+          {
+            "id": "tp-tbl",
+            "type": "dataTable",
+            "caption": "Q4 delivery portfolio (synthetic snapshot)",
+            "showHeader": true,
+            "density": "comfortable",
+            "striped": true,
+            "maxRows": 25,
+            "emptyText": "No initiatives.",
+            "binding": {
+              "dataSourceId": "ds-demo-delivery",
+              "fields": [
+                "Title",
+                "Phase",
+                "Status",
+                "Owner",
+                "Budget",
+                "DueDate"
+              ],
+              "filters": [],
+              "sorts": [
+                {
+                  "field": "DueDate",
+                  "direction": "asc"
+                }
+              ],
+              "mode": "snapshot",
+              "snapshot": {
+                "takenAt": "2026-11-30T09:00:00.000Z",
+                "confirmedAt": "2026-11-30T09:00:00.000Z",
+                "fields": [
+                  "Title",
+                  "Phase",
+                  "Status",
+                  "Owner",
+                  "Budget",
+                  "DueDate"
+                ],
+                "rows": [
+                  {
+                    "id": "1",
+                    "values": {
+                      "Title": "Intranet Navigation Refresh",
+                      "Phase": "Rollout",
+                      "Status": "On Track",
+                      "Owner": "Alex Example",
+                      "Budget": 42000,
+                      "DueDate": "2026-12-10"
+                    }
+                  },
+                  {
+                    "id": "2",
+                    "values": {
+                      "Title": "HR Policy Self-Service",
+                      "Phase": "Pilot",
+                      "Status": "On Track",
+                      "Owner": "Sam Sample",
+                      "Budget": 28000,
+                      "DueDate": "2026-12-14"
+                    }
+                  },
+                  {
+                    "id": "3",
+                    "values": {
+                      "Title": "Vendor Compliance Tracker",
+                      "Phase": "Build",
+                      "Status": "At Risk",
+                      "Owner": "Jordan Taylor",
+                      "Budget": 65000,
+                      "DueDate": "2026-12-18"
+                    }
+                  },
+                  {
+                    "id": "4",
+                    "values": {
+                      "Title": "Quarterly Ops Scorecard",
+                      "Phase": "Rollout",
+                      "Status": "Completed",
+                      "Owner": "Pat Morgan",
+                      "Budget": 19000,
+                      "DueDate": "2026-11-22"
+                    }
+                  },
+                  {
+                    "id": "5",
+                    "values": {
+                      "Title": "IT Service Desk Portal",
+                      "Phase": "Pilot",
+                      "Status": "On Track",
+                      "Owner": "Casey Lee",
+                      "Budget": 34000,
+                      "DueDate": "2026-12-20"
+                    }
+                  },
+                  {
+                    "id": "6",
+                    "values": {
+                      "Title": "Facilities Space Planner",
+                      "Phase": "Discovery",
+                      "Status": "At Risk",
+                      "Owner": "Robin Kim",
+                      "Budget": 51000,
+                      "DueDate": "2027-01-08"
+                    }
+                  }
+                ],
+                "partial": false,
+                "filtersKey": "[]"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tp-cards-sec",
+        "type": "section",
+        "title": "Workstream cards",
+        "layout": "container",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "none",
+        "border": "none",
+        "padding": "none",
+        "children": [
+          {
+            "id": "tp-h-cards",
+            "type": "heading",
+            "level": 2,
+            "text": "Workstream highlights"
+          },
+          {
+            "id": "tp-cards",
+            "type": "dataCards",
+            "caption": "Workstream highlights",
+            "titleField": "Title",
+            "subtitleField": "Phase",
+            "bodyField": "Notes",
+            "statusField": "Status",
+            "metaField": "Owner",
+            "columns": 3,
+            "density": "comfortable",
+            "statusAccent": true,
+            "maxCards": 6,
+            "emptyText": "No cards.",
+            "binding": {
+              "dataSourceId": "ds-demo-delivery",
+              "fields": [
+                "Title",
+                "Phase",
+                "Notes",
+                "Status",
+                "Owner"
+              ],
+              "filters": [],
+              "sorts": [],
+              "mode": "snapshot",
+              "snapshot": {
+                "takenAt": "2026-11-30T09:00:00.000Z",
+                "confirmedAt": "2026-11-30T09:00:00.000Z",
+                "fields": [
+                  "Title",
+                  "Phase",
+                  "Notes",
+                  "Status",
+                  "Owner"
+                ],
+                "rows": [
+                  {
+                    "id": "1",
+                    "values": {
+                      "Title": "Intranet Navigation Refresh",
+                      "Phase": "Rollout",
+                      "Notes": "Global header and quick-links rollout across regional hubs.",
+                      "Status": "On Track",
+                      "Owner": "Alex Example"
+                    }
+                  },
+                  {
+                    "id": "2",
+                    "values": {
+                      "Title": "HR Policy Self-Service",
+                      "Phase": "Pilot",
+                      "Notes": "Static-safe onboarding and FAQ pages for new hires.",
+                      "Status": "On Track",
+                      "Owner": "Sam Sample"
+                    }
+                  },
+                  {
+                    "id": "3",
+                    "values": {
+                      "Title": "Vendor Compliance Tracker",
+                      "Phase": "Build",
+                      "Notes": "Awaiting regional date format verification in test list.",
+                      "Status": "At Risk",
+                      "Owner": "Jordan Taylor"
+                    }
+                  },
+                  {
+                    "id": "4",
+                    "values": {
+                      "Title": "Quarterly Ops Scorecard",
+                      "Phase": "Rollout",
+                      "Notes": "Published to Site Pages using verified Snapshot binding.",
+                      "Status": "Completed",
+                      "Owner": "Pat Morgan"
+                    }
+                  },
+                  {
+                    "id": "5",
+                    "values": {
+                      "Title": "IT Service Desk Portal",
+                      "Phase": "Pilot",
+                      "Notes": "Accessible troubleshooting matrix and escalation steps.",
+                      "Status": "On Track",
+                      "Owner": "Casey Lee"
+                    }
+                  },
+                  {
+                    "id": "6",
+                    "values": {
+                      "Title": "Facilities Space Planner",
+                      "Phase": "Discovery",
+                      "Notes": "Schema review complete; confirming read-only field selection.",
+                      "Status": "At Risk",
+                      "Owner": "Robin Kim"
+                    }
+                  }
+                ],
+                "partial": false,
+                "filtersKey": "[]"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tp-timeline-sec",
+        "type": "section",
+        "title": "Release milestones",
+        "layout": "container",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "none",
+        "border": "subtle",
+        "padding": "normal",
+        "children": [
+          {
+            "id": "tp-h-tl",
+            "type": "heading",
+            "level": 2,
+            "text": "Release process"
+          },
+          {
+            "id": "tp-tl",
+            "type": "timeline",
+            "caption": "Technical Preview publishing workflow",
+            "steps": [
+              {
+                "title": "Schema & field approval",
+                "status": "complete",
+                "date": "Week 1",
+                "description": "Select read-only columns from synthetic or local data sources."
+              },
+              {
+                "title": "Compose responsive sections",
+                "status": "complete",
+                "date": "Week 2",
+                "description": "Arrange KPI rows, charts, tables, and cards with mobile stacking."
+              },
+              {
+                "title": "Accessibility & Export Readiness check",
+                "status": "in-progress",
+                "date": "Week 3",
+                "description": "Verify headings, captions, CSP, and zero data at rest."
+              },
+              {
+                "title": "Upload to SharePoint Site Pages",
+                "status": "pending",
+                "date": "Week 4",
+                "description": "Validate rendering and permissions in the target tenant."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "tp-stamp",
+        "type": "stamp"
+      }
+    ]
+  }
+}

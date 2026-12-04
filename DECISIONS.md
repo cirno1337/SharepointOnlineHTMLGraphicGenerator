@@ -119,3 +119,24 @@ Charts can group dates by day, month or year (ISO instants by UTC date, civil an
 
 ## D-038 Browser Bridge REGIONAL_SETTINGS and TIME_ZONE (2026-11-30)
 Approved by the user: two fixed, read-only GETs added to the single allow-list, minimized in the tab and re-validated strictly; no generic REST operation, no manifest change. Regional settings are discovered with the schema. The site time zone is stored as metadata only, separate from the LiveData time zone semantics, which stay unknown until tested. The manual/pasted profile is an Advanced/Offline fallback and is replaced by a discovered one.
+
+## D-039 v0.6 visual track keeps every v0.5 invariant (2026-12-04)
+Accepted by the project owner with `docs/architecture/v06-visual-studio.md`. Schema changes are additive with safe fallbacks and `schemaVersion` stays 1. A project without `page.theme` (every project saved before v0.6) renders with the `classic` theme, which is byte-identical to v0.5: ten project fixtures (v0.1 minimal, v0.3 legacy Live KPI, v0.4 sections, every v0.5 template) and their export and editor-preview HTML were frozen at `1aaaf7e` in `tests/fixtures/{projects,golden-v05}` and must never be regenerated (`tests/theme-golden.test.ts`). New projects and v0.6 templates start with `fluent-light`; the SharePoint Compatibility Baseline template stays classic. Older Studio builds drop unknown keys when opening a v0.6 project (not supported). No new construct is called SharePoint compatible: everything is LOCALLY_TESTED until a tenant test (TENANT_TEST_REQUIRED, V06-T01..T08).
+
+## D-040 Theme tokens are computed in core and emitted as plain CSS (2026-12-04)
+Six presets (`classic`, `fluent-light`, `slate`, `teal`, `warm`, `contrast`), five system font stacks (no downloads, no `font-src`), radius, surface style, density and a default chart palette. `page.accent` stays the single brand colour. Derived colours (links, focus outline, soft accent background, text on accent) are computed in `src/core/theme` and written as hex values: the export never uses `color-mix()`, `oklch()`, `@font-face`, `@import` or `url()` for themes. A contrast guard in the renderer keeps body, secondary and link text at 4.5:1 on every page surface and focus outlines and status/control colours at 3:1; when it changes a derived colour the project gets a `theme-contrast-adjusted` warning. Unknown or hostile theme values fall back to the preset default instead of failing the load and never reach the CSS. Charts without their own palette follow the theme palette by naming an existing palette, so the List LiveData runtime bundle is unchanged.
+
+## D-041 Curated Lucide icon subset, names only (2026-12-04)
+Owner decision: about 60-80 Lucide icons (ISC licence) stored as static, allow-listed path definitions in `src/core`, rendered through one fixed inline SVG template (`aria-hidden` unless labelled, no `<use>`, no IDs, no `<style>`). Projects store only icon names; a name that is not in the catalog is a validation error, never markup. No runtime icon library in exports and never user-supplied SVG. The ISC attribution goes into `THIRD_PARTY_NOTICES.md` with the icons (Phase 2).
+
+## D-042 Accordion uses native details/summary; Tabs stay deferred (2026-12-04)
+The accordion (TP-008) is script-free `<details>/<summary>` and works in Static Safe. Tabs (TP-009) need script or an inaccessible CSS-only pattern and remain deferred. `<details>` behaviour inside SharePoint (sanitizer, edit mode) is TENANT_TEST_REQUIRED.
+
+## D-043 Embedded raster images through the existing img-src data: (2026-12-04)
+Resolves the D-012 review item by use: the CSP string is unchanged in both profiles. Only re-encoded `data:image/(png|jpeg|webp);base64,` URIs are allowed in `<img>` and CSS backgrounds; `image/svg+xml` and every other `data:` type are rejected by the validator. `scanExport` will report embedded images separately so `resourceReferenceCount` keeps meaning "external references" and stays 0.
+
+## D-044 Image budget and privacy (2026-12-04)
+Owner decision: caps are measured in encoded (base64, UTF-8) bytes because they count against the 10 MB HTML limit. Per asset 1 MB hard (warning over 300 KB); all embedded assets 5 MB hard (warning over 2.5 MB); the final HTML keeps the 10 MB hard limit (warning over 8 MB). The budget counts each usage in `<img>`; repeated backgrounds are emitted once as a CSS class. Uploads are decoded and re-encoded in the editor, which strips EXIF/GPS and hidden payloads; SVG uploads are refused. Images are page content visible to every viewer; they are not list rows and do not change ZERO_DATA_AT_REST.
+
+## D-045 New components reuse the URL allow-list and escaping (2026-12-04)
+Hero calls to action and Link Cards use `HrefSchema`/`isSafeHref` (root-relative or https; external https stays a warning). All new text is escaped by the exporter; nothing a user types is emitted as markup, CSS or SVG.

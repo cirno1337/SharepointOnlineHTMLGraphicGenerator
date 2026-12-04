@@ -22,6 +22,7 @@ import { Preview } from './Preview';
 import { StartExperience } from './StartExperience';
 import { historyReducer, initHistory } from './state';
 import { TenantExportPanel } from './TenantExportPanel';
+import { ThemePanel } from './ThemePanel';
 import { ExportProfileControl } from './ExportProfileControl';
 import { WorkbookPanel, type Pick } from './WorkbookPanel';
 
@@ -243,6 +244,7 @@ export function App() {
         </div>
         <div className="layout">
         <div className="col">
+          <ThemePanel page={project.page} dispatch={dispatch} />
           <Outline components={project.page.components} selectedId={selectedId} onSelect={setSelectedId} dispatch={dispatch} liveEnabled={LIVE_ENABLED} />
           <Inspector
             component={selected}

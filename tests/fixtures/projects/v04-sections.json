@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "name": "v0.4 sections",
+  "page": {
+    "title": "Sections",
+    "lang": "en",
+    "accent": "#0b6a0b",
+    "exportProfile": "static-safe",
+    "liveSources": [],
+    "dataSources": [],
+    "components": [
+      {
+        "id": "h1",
+        "type": "heading",
+        "level": 1,
+        "text": "Sections"
+      },
+      {
+        "id": "s0",
+        "type": "section",
+        "title": "Section 0",
+        "layout": "stack",
+        "background": "none",
+        "border": "none",
+        "align": "left",
+        "gap": "compact",
+        "padding": "none",
+        "maxWidth": "narrow",
+        "children": [
+          {
+            "id": "s0k",
+            "type": "kpi",
+            "label": "KPI",
+            "value": "1",
+            "prefix": "$",
+            "suffix": "k"
+          },
+          {
+            "id": "s0t",
+            "type": "text",
+            "text": "Body"
+          }
+        ]
+      },
+      {
+        "id": "s1",
+        "type": "section",
+        "title": "Section 1",
+        "layout": "container",
+        "background": "surface",
+        "border": "subtle",
+        "align": "left",
+        "gap": "normal",
+        "padding": "compact",
+        "maxWidth": "medium",
+        "children": [
+          {
+            "id": "s1k",
+            "type": "kpi",
+            "label": "KPI",
+            "value": "1",
+            "prefix": "$",
+            "suffix": "k"
+          },
+          {
+            "id": "s1t",
+            "type": "text",
+            "text": "Body"
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "type": "section",
+        "title": "Section 2",
+        "layout": "columns-2",
+        "background": "subtle",
+        "border": "accent",
+        "align": "center",
+        "gap": "spacious",
+        "padding": "normal",
+        "maxWidth": "wide",
+        "children": [
+          {
+            "id": "s2k",
+            "type": "kpi",
+            "label": "KPI",
+            "value": "1",
+            "prefix": "$",
+            "suffix": "k"
+          },
+          {
+            "id": "s2t",
+            "type": "text",
+            "text": "Body"
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "type": "section",
+        "title": "Section 3",
+        "layout": "columns-3",
+        "background": "accent",
+        "border": "subtle",
+        "align": "left",
+        "gap": "compact",
+        "padding": "spacious",
+        "maxWidth": "full",
+        "children": [
+          {
+            "id": "s3k",
+            "type": "kpi",
+            "label": "KPI",
+            "value": "1",
+            "prefix": "$",
+            "suffix": "k"
+          },
+          {
+            "id": "s3t",
+            "type": "text",
+            "text": "Body"
+          }
+        ]
+      },
+      {
+        "id": "s4",
+        "type": "section",
+        "title": "Section 4",
+        "layout": "grid",
+        "background": "none",
+        "border": "accent",
+        "align": "left",
+        "gap": "normal",
+        "padding": "none",
+        "maxWidth": "narrow",
+        "children": []
+      },
+      {
+        "id": "tl",
+        "type": "timeline",
+        "caption": "Steps",
+        "steps": [
+          {
+            "title": "A",
+            "status": "complete",
+            "date": "Jan",
+            "description": "x"
+          },
+          {
+            "title": "B",
+            "status": "in-progress"
+          },
+          {
+            "title": "C",
+            "status": "blocked",
+            "description": "y"
+          },
+          {
+            "title": "D",
+            "status": "pending"
+          }
+        ]
+      }
+    ]
+  }
+}

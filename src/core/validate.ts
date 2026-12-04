@@ -13,6 +13,7 @@ import { isValidListManifestEntry, validateListLiveSource } from './livedata/lis
 import { LIST_RUNTIME_SOURCE } from './livedata/list/runtime';
 import { parseSpItemUrl, validateLiveSourceShape } from './livedata/source';
 import { flattenComponents, LEGACY_CELL_NOTICE, type ExportProfile, type Project } from './project';
+import { resolveTheme } from './theme/tokens';
 
 export type Severity = 'error' | 'warning';
 export interface Issue {
@@ -39,6 +40,15 @@ export function validateProject(project: Project, opts: ValidateProjectOptions =
   const h1s = comps.filter((c) => c.type === 'heading' && c.level === 1);
   if (h1s.length === 0) issues.push({ severity: 'warning', code: 'no-h1', message: 'Add one level-1 heading for the page.' });
   if (h1s.length > 1) issues.push({ severity: 'warning', code: 'multi-h1', message: 'Use only one level-1 heading.' });
+
+  const themeAdjusted = resolveTheme(project.page.theme, project.page.accent).adjustments;
+  if (themeAdjusted.length > 0) {
+    issues.push({
+      severity: 'warning',
+      code: 'theme-contrast-adjusted',
+      message: `The theme contrast guard changed ${themeAdjusted.map((a) => `${a.token} (${a.from} → ${a.to})`).join(', ')} to keep text at 4.5:1 and focus outlines at 3:1. Choose a darker accent to use it as is.`,
+    });
+  }
 
   let lastLevel = 0;
   for (const c of comps) {

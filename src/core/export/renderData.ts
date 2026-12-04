@@ -138,10 +138,10 @@ export function renderDataComponent(c: DataComponent, dataSources: DataSource[],
   );
 }
 
-/** Added to an export only when it contains a data component, so every other export stays byte-identical. */
+/** Added to an export only when it contains a data component, so every other export stays byte-identical. A CSS template: `__TOKEN__` placeholders are resolved by the page theme (classic = v0.5 values). */
 export const DATA_CSS = `
 .sphs-sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.sphs-data-state{display:flex;flex-direction:column;gap:.25rem;padding:.9rem 1.1rem;border:1px dashed var(--muted);border-radius:4px;background:var(--surface)}
+.sphs-data-state{display:flex;flex-direction:column;gap:.25rem;padding:.9rem 1.1rem;border:1px dashed var(--muted);border-radius:__R__;background:var(--surface)}
 .sphs-data-note{color:var(--muted);font-size:.85rem;margin-top:.4rem}
 .sphs-data-table.sphs-dense th,.sphs-data-table.sphs-dense td{padding:.2rem .5rem;font-size:.9rem}
 .sphs-data-table.sphs-striped tbody tr:nth-child(even){background:var(--surface)}
@@ -149,20 +149,20 @@ export const DATA_CSS = `
 .sphs-cards{list-style:none;margin:0;padding:0;display:grid;gap:.75rem;grid-template-columns:repeat(3,minmax(0,1fr))}
 .sphs-cards--c1{grid-template-columns:minmax(0,1fr)}.sphs-cards--c2{grid-template-columns:repeat(2,minmax(0,1fr))}.sphs-cards--c4{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:40rem){.sphs-cards{grid-template-columns:minmax(0,1fr)}}
-.sphs-card{display:flex;flex-direction:column;gap:.3rem;padding:.9rem 1rem;border:1px solid var(--line);border-left:6px solid var(--line);border-radius:4px;background:#fff;overflow-wrap:anywhere}
+.sphs-card{display:flex;flex-direction:column;gap:.3rem;padding:.9rem 1rem;border:1px solid var(--line);border-left:6px solid var(--line);border-radius:__R__;background:__BG__;overflow-wrap:anywhere}
 .sphs-compact .sphs-card{padding:.5rem .7rem;gap:.15rem}
 .sphs-card__title{font-size:1.05rem}
 .sphs-card__subtitle,.sphs-card__meta{color:var(--muted);font-size:.9rem}
 .sphs-card__status{align-self:flex-start;padding:.05rem .5rem;border:1px solid currentColor;border-radius:999px;font-size:.8rem;font-weight:600}
 .sphs-list-live{display:flex;flex-direction:column;gap:.4rem}
 .sphs-list-live__title{font-size:1.1rem;margin:0}
-.sphs-list-live__fallback{padding:.3rem .6rem;border:1px dashed currentColor;border-radius:4px;font-weight:600}
+.sphs-list-live__fallback{padding:.3rem .6rem;border:1px dashed currentColor;border-radius:__R__;font-weight:600}
 .sphs-list-live__message{font-weight:600}
 .sphs-itable__controls,.sphs-itable__pager{display:flex;flex-wrap:wrap;gap:.75rem;align-items:flex-end;margin:.4rem 0;max-width:100%}
 .sphs-itable__controls label{display:flex;flex-direction:column;gap:.2rem;font-size:.9rem;min-width:0;max-width:100%}
-.sphs-itable__controls input,.sphs-itable__controls select,.sphs-itable__pager button{font:inherit;padding:.3rem .5rem;border:1px solid #616161;border-radius:4px;background:#fff;color:inherit;max-width:100%;min-width:0}
+.sphs-itable__controls input,.sphs-itable__controls select,.sphs-itable__pager button{font:inherit;padding:.3rem .5rem;border:1px solid __CONTROL__;border-radius:__R__;background:__BG__;color:inherit;max-width:100%;min-width:0}
 .sphs-itable__sort{font:inherit;font-weight:600;border:0;background:none;padding:0;cursor:pointer;text-align:left;color:inherit;text-decoration:underline}
-.sphs-itable button:focus-visible,.sphs-itable input:focus-visible,.sphs-itable select:focus-visible{outline:3px solid #005a9e;outline-offset:2px}
+.sphs-itable button:focus-visible,.sphs-itable input:focus-visible,.sphs-itable select:focus-visible{outline:3px solid __FOCUS__;outline-offset:2px}
 .sphs-itable__pager button:disabled{opacity:.6;cursor:default}
 .sphs-chart{margin:0;display:flex;flex-direction:column;gap:.4rem}
 .sphs-chart figcaption{font-weight:600}

@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "name": "Project Status Dashboard",
+  "page": {
+    "title": "Project Status Dashboard",
+    "lang": "en",
+    "accent": "#0f6cbd",
+    "exportProfile": "static-safe",
+    "liveSources": [],
+    "dataSources": [],
+    "components": [
+      {
+        "id": "ps-hero",
+        "type": "section",
+        "title": "Header",
+        "layout": "container",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "accent",
+        "border": "accent",
+        "padding": "normal",
+        "children": [
+          {
+            "id": "ps-h1",
+            "type": "heading",
+            "level": 1,
+            "text": "Project Status Dashboard"
+          },
+          {
+            "id": "ps-intro",
+            "type": "text",
+            "text": "Weekly executive status summary for Contoso Workspace Modernization (synthetic sample data)."
+          }
+        ]
+      },
+      {
+        "id": "ps-kpis",
+        "type": "section",
+        "title": "Metrics",
+        "layout": "columns-3",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "none",
+        "border": "none",
+        "padding": "none",
+        "children": [
+          {
+            "id": "ps-k1",
+            "type": "kpi",
+            "label": "Overall health",
+            "value": "Green",
+            "prefix": "",
+            "suffix": ""
+          },
+          {
+            "id": "ps-k2",
+            "type": "kpi",
+            "label": "Milestones complete",
+            "value": "7 / 10",
+            "prefix": "",
+            "suffix": ""
+          },
+          {
+            "id": "ps-k3",
+            "type": "kpi",
+            "label": "Open risks",
+            "value": "2",
+            "prefix": "",
+            "suffix": " items"
+          }
+        ]
+      },
+      {
+        "id": "ps-call",
+        "type": "callout",
+        "tone": "success",
+        "text": "On schedule for pilot launch. Connect an Excel workbook or SharePoint List to replace these manual metrics."
+      },
+      {
+        "id": "ps-body",
+        "type": "section",
+        "title": "Details",
+        "layout": "columns-2",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "none",
+        "border": "none",
+        "padding": "none",
+        "children": [
+          {
+            "id": "ps-tbl",
+            "type": "table",
+            "caption": "Active workstreams and owners",
+            "columns": [
+              "Workstream",
+              "Owner",
+              "Status",
+              "Target"
+            ],
+            "rows": [
+              [
+                "Information Architecture",
+                "Alex Example",
+                "Complete",
+                "2026-11-20"
+              ],
+              [
+                "Site Pages Templates",
+                "Sam Sample",
+                "In progress",
+                "2026-12-04"
+              ],
+              [
+                "Pilot Readiness",
+                "Pat Morgan",
+                "Pending",
+                "2026-12-15"
+              ]
+            ]
+          },
+          {
+            "id": "ps-tl",
+            "type": "timeline",
+            "caption": "Delivery milestones",
+            "steps": [
+              {
+                "title": "Kickoff & scope",
+                "status": "complete",
+                "date": "Nov 1",
+                "description": "Confirmed core pages and governance boundaries."
+              },
+              {
+                "title": "Template authoring",
+                "status": "in-progress",
+                "date": "Nov 30",
+                "description": "Reviewing responsive and accessible exports."
+              },
+              {
+                "title": "Tenant pilot",
+                "status": "pending",
+                "date": "Dec 15",
+                "description": "Controlled Site Pages verification."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ps-link",
+        "type": "link",
+        "text": "Project charter (replace path)",
+        "href": "/sites/REPLACE-WITH-SITE/SitePages/Charter.aspx"
+      },
+      {
+        "id": "ps-stamp",
+        "type": "stamp"
+      }
+    ]
+  }
+}

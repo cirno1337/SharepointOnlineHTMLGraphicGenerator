@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "name": "v0.1 minimal",
+  "page": {
+    "title": "Legacy status",
+    "accent": "#5c2e91",
+    "components": [
+      {
+        "id": "h1",
+        "type": "heading",
+        "level": 1,
+        "text": "Legacy status"
+      },
+      {
+        "id": "t1",
+        "type": "text",
+        "text": "Line one\nLine two <b>not bold</b>"
+      },
+      {
+        "id": "k1",
+        "type": "kpi",
+        "label": "Open items",
+        "value": "42"
+      },
+      {
+        "id": "c1",
+        "type": "callout",
+        "tone": "warning",
+        "text": "Check the dates."
+      },
+      {
+        "id": "c2",
+        "type": "callout",
+        "tone": "success",
+        "text": "Done."
+      },
+      {
+        "id": "c3",
+        "type": "callout",
+        "tone": "info",
+        "text": "Info."
+      },
+      {
+        "id": "l1",
+        "type": "link",
+        "text": "Site home",
+        "href": "/sites/example/SitePages/Home.aspx"
+      },
+      {
+        "id": "l2",
+        "type": "link",
+        "text": "Docs",
+        "href": "https://learn.microsoft.com/"
+      },
+      {
+        "id": "tb",
+        "type": "table",
+        "caption": "Table",
+        "columns": [
+          "A",
+          "B"
+        ],
+        "rows": [
+          [
+            "1",
+            2
+          ],
+          [
+            true,
+            null
+          ]
+        ]
+      },
+      {
+        "id": "s1",
+        "type": "stamp"
+      }
+    ]
+  }
+}

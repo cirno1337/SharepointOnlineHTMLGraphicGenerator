@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "name": "Power Platform Solution Portal",
+  "page": {
+    "title": "Power Platform Solution Portal",
+    "lang": "en",
+    "accent": "#5c2e91",
+    "exportProfile": "static-safe",
+    "liveSources": [],
+    "dataSources": [],
+    "components": [
+      {
+        "id": "pp-hero",
+        "type": "section",
+        "title": "Banner",
+        "layout": "container",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "accent",
+        "border": "accent",
+        "padding": "normal",
+        "children": [
+          {
+            "id": "pp-h1",
+            "type": "heading",
+            "level": 1,
+            "text": "Power Platform Solution Portal"
+          },
+          {
+            "id": "pp-intro",
+            "type": "text",
+            "text": "Central hub for low-code solutions, environment inventory, ALM deployment stages, and maker support (synthetic portal)."
+          }
+        ]
+      },
+      {
+        "id": "pp-kpis",
+        "type": "section",
+        "title": "Solution metrics",
+        "layout": "columns-3",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "none",
+        "border": "none",
+        "padding": "none",
+        "children": [
+          {
+            "id": "pp-k1",
+            "type": "kpi",
+            "label": "Managed solutions",
+            "value": "14",
+            "prefix": "",
+            "suffix": ""
+          },
+          {
+            "id": "pp-k2",
+            "type": "kpi",
+            "label": "Active makers",
+            "value": "38",
+            "prefix": "",
+            "suffix": ""
+          },
+          {
+            "id": "pp-k3",
+            "type": "kpi",
+            "label": "DLP compliance",
+            "value": "100%",
+            "prefix": "",
+            "suffix": ""
+          }
+        ]
+      },
+      {
+        "id": "pp-call",
+        "type": "callout",
+        "tone": "warning",
+        "text": "Reminder: All production deployments require managed solutions and security review sign-off."
+      },
+      {
+        "id": "pp-grid",
+        "type": "section",
+        "title": "Inventory and ALM",
+        "layout": "columns-2",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "none",
+        "border": "none",
+        "padding": "none",
+        "children": [
+          {
+            "id": "pp-tbl",
+            "type": "table",
+            "caption": "Core solutions",
+            "columns": [
+              "Solution",
+              "Owner",
+              "Tier",
+              "Environment"
+            ],
+            "rows": [
+              [
+                "Expense Approvals",
+                "Finance Ops",
+                "Core",
+                "Production"
+              ],
+              [
+                "Facility Requests",
+                "Workplace Team",
+                "Standard",
+                "Production"
+              ],
+              [
+                "Asset Check-in",
+                "IT Operations",
+                "Pilot",
+                "UAT"
+              ]
+            ]
+          },
+          {
+            "id": "pp-tl",
+            "type": "timeline",
+            "caption": "ALM promotion stages",
+            "steps": [
+              {
+                "title": "Maker Dev",
+                "status": "complete",
+                "date": "Stage 1",
+                "description": "Build and unit-test unmanaged solution in Dev."
+              },
+              {
+                "title": "Automated Checks & UAT",
+                "status": "in-progress",
+                "date": "Stage 2",
+                "description": "Run Solution Checker and user acceptance testing."
+              },
+              {
+                "title": "Production Release",
+                "status": "pending",
+                "date": "Stage 3",
+                "description": "Deploy managed package with CoE approval."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pp-link",
+        "type": "link",
+        "text": "Center of Excellence request form (replace path)",
+        "href": "/sites/REPLACE-WITH-SITE/SitePages/CoE-Request.aspx"
+      },
+      {
+        "id": "pp-stamp",
+        "type": "stamp"
+      }
+    ]
+  }
+}

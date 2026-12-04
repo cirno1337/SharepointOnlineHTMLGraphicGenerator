@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "name": "Troubleshooting Portal",
+  "page": {
+    "title": "Troubleshooting Portal",
+    "lang": "en",
+    "accent": "#a4262c",
+    "exportProfile": "static-safe",
+    "liveSources": [],
+    "dataSources": [],
+    "components": [
+      {
+        "id": "tp-hdr",
+        "type": "section",
+        "title": "Header",
+        "layout": "container",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "surface",
+        "border": "accent",
+        "padding": "normal",
+        "children": [
+          {
+            "id": "tr-h1",
+            "type": "heading",
+            "level": 1,
+            "text": "IT & Workspace Troubleshooting Portal"
+          },
+          {
+            "id": "tr-intro",
+            "type": "text",
+            "text": "Self-service diagnostics, known issues, and escalation procedures for common workplace tools."
+          }
+        ]
+      },
+      {
+        "id": "tr-call",
+        "type": "callout",
+        "tone": "warning",
+        "text": "Active advisory: Clear cached browser sessions after password resets before re-opening SharePoint tabs."
+      },
+      {
+        "id": "tr-tbl",
+        "type": "table",
+        "caption": "Known issues and verified workarounds",
+        "columns": [
+          "Symptom",
+          "Likely cause",
+          "Resolution"
+        ],
+        "rows": [
+          [
+            "Page shows \"Not connected\"",
+            "Session timed out after idle limit",
+            "Re-open the tab and start a fresh connection"
+          ],
+          [
+            "External link blocked",
+            "Domain missing from HTML Field Security",
+            "Ask site admin to approve destination domain"
+          ],
+          [
+            "Table clipped on mobile",
+            "Wide column values",
+            "Scroll horizontally inside the table region"
+          ]
+        ]
+      },
+      {
+        "id": "tr-tl",
+        "type": "timeline",
+        "caption": "Incident escalation workflow",
+        "steps": [
+          {
+            "title": "Check known issues above",
+            "status": "complete",
+            "date": "Self-service",
+            "description": "Confirm whether a documented workaround resolves the symptom."
+          },
+          {
+            "title": "Gather non-sensitive context",
+            "status": "in-progress",
+            "date": "Triage",
+            "description": "Record browser version, page URL path, and timestamp (never tokens or passwords)."
+          },
+          {
+            "title": "Submit Service Desk ticket",
+            "status": "pending",
+            "date": "Escalation",
+            "description": "Route to Tier 2 SharePoint support."
+          }
+        ]
+      },
+      {
+        "id": "tr-link",
+        "type": "link",
+        "text": "Submit a support ticket (replace path)",
+        "href": "/sites/REPLACE-WITH-SITE/SitePages/Support-Ticket.aspx"
+      },
+      {
+        "id": "tr-stamp",
+        "type": "stamp"
+      }
+    ]
+  }
+}

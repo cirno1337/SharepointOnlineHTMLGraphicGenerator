@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<meta name="generator" content="SharePoint HTML Studio">
+<title>Sections</title>
+<style>
+:root{--accent:#0b6a0b;--ink:#1b1b1b;--muted:#4a4a4a;--line:#c8c6c4;--surface:#f3f2f1}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;color:var(--ink);background:#fff;line-height:1.5}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1rem 3rem;display:flex;flex-direction:column;gap:1.25rem}
+h1,h2,h3{margin:0;line-height:1.25}
+h1{font-size:2rem;border-bottom:4px solid var(--accent);padding-bottom:.5rem}
+h2{font-size:1.5rem}h3{font-size:1.2rem}
+p{margin:0;max-width:70ch;white-space:pre-line}
+.sphs-kpi{display:inline-flex;flex-direction:column;gap:.25rem;align-self:flex-start;min-width:12rem;padding:1rem 1.25rem;border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:4px;background:var(--surface)}
+.sphs-kpi__label{color:var(--muted);font-size:.95rem}
+.sphs-kpi__value{font-size:2.25rem;line-height:1.1}
+.sphs-callout{padding:.9rem 1.1rem;border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:4px;background:var(--surface);white-space:pre-line}
+.sphs-callout--warning{border-left-color:#8a5a00}
+.sphs-callout--success{border-left-color:#0b6a0b}
+.sphs-scroll{overflow-x:auto}
+.sphs-scroll:focus-visible,a:focus-visible{outline:3px solid #005a9e;outline-offset:2px}
+table{border-collapse:collapse;width:100%;min-width:20rem}
+caption{text-align:left;font-weight:600;padding:.5rem 0}
+th,td{border:1px solid var(--line);padding:.5rem .75rem;text-align:left;vertical-align:top}
+thead th{background:var(--surface)}
+p,td,th,caption,.sphs-callout,.sphs-kpi__label,.sphs-kpi__value,.sphs-stamp dd,a{overflow-wrap:anywhere}
+.sphs-kpi__value{min-width:0}
+a{color:#0a4f8f}
+.sphs-stamp{margin:0;padding-top:1rem;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}
+.sphs-stamp div{display:flex;gap:.5rem;flex-wrap:wrap}
+.sphs-stamp dt{font-weight:600}.sphs-stamp dd{margin:0}
+.sphs-section{display:grid;grid-template-columns:minmax(0,1fr);width:100%;max-width:100%;min-width:0;border-radius:6px}
+.sphs-section>*{min-width:0}
+.sphs-section--container,.sphs-section--stack{grid-template-columns:minmax(0,1fr)}
+.sphs-section--columns-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sphs-section--columns-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sphs-section--grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+.sphs-section--gap-compact{gap:.75rem}.sphs-section--gap-normal{gap:1.25rem}.sphs-section--gap-spacious{gap:2rem}
+.sphs-section--pad-none{padding:0}.sphs-section--pad-compact{padding:.75rem}.sphs-section--pad-normal{padding:1.25rem}.sphs-section--pad-spacious{padding:1.75rem}
+.sphs-section--mw-narrow{max-width:42rem;margin-inline:auto}.sphs-section--mw-medium{max-width:64rem;margin-inline:auto}.sphs-section--mw-wide{max-width:80rem;margin-inline:auto}.sphs-section--mw-full{max-width:100%}
+.sphs-section--align-center{text-align:center;justify-items:center}
+.sphs-section--align-center .sphs-kpi{align-self:center}
+.sphs-section--bg-surface{background:var(--surface)}.sphs-section--bg-subtle{background:#faf9f8}.sphs-section--bg-accent{background:#eff6fc}
+.sphs-section--border-subtle{border:1px solid var(--line)}.sphs-section--border-accent{border:1px solid var(--line);border-top:4px solid var(--accent)}
+.sphs-section .sphs-kpi{min-width:min(12rem,100%);width:100%}
+@media (max-width:56rem){.sphs-section--columns-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:44rem){.sphs-section--columns-2,.sphs-section--columns-3{grid-template-columns:minmax(0,1fr)}}
+.sphs-section-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;padding:1rem;border:2px dashed var(--line);border-radius:4px;background:#faf9f8;color:var(--muted)}
+.sphs-section-empty__btn{display:inline-block;padding:.25rem .65rem;border:1px solid var(--accent);border-radius:4px;color:var(--accent);font-size:.9rem;font-weight:600;background:#fff}
+.sphs-timeline{display:flex;flex-direction:column;gap:.75rem;min-width:0}
+.sphs-timeline__title{font-size:1.1rem;font-weight:600}
+.sphs-timeline__list{list-style:none;margin:0;padding:0 0 0 1.25rem;border-left:3px solid var(--line);display:flex;flex-direction:column;gap:1rem}
+.sphs-timeline__step{position:relative;padding:.75rem 1rem;border:1px solid var(--line);border-radius:4px;background:#fff}
+.sphs-timeline__head{display:flex;flex-wrap:wrap;gap:.4rem .75rem;align-items:baseline;justify-content:space-between}
+.sphs-timeline__badge{display:inline-block;padding:.05rem .5rem;border:1px solid currentColor;border-radius:999px;font-size:.8rem;font-weight:600}
+.sphs-timeline__step--complete{border-left:5px solid #0b6a0b}
+.sphs-timeline__step--in-progress{border-left:5px solid var(--accent)}
+.sphs-timeline__step--blocked{border-left:5px solid #a4262c}
+.sphs-timeline__date{color:var(--muted);font-size:.85rem}
+.sphs-timeline__desc{margin-top:.35rem;color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<h1>Sections</h1>
+<section class="sphs-section sphs-section--stack sphs-section--gap-compact sphs-section--pad-none sphs-section--mw-narrow sphs-section--align-left sphs-section--bg-none sphs-section--border-none" aria-label="Section 0">
+<div class="sphs-kpi"><span class="sphs-kpi__label">KPI</span><strong class="sphs-kpi__value">$1k</strong></div>
+<p>Body</p>
+</section>
+<section class="sphs-section sphs-section--container sphs-section--gap-normal sphs-section--pad-compact sphs-section--mw-medium sphs-section--align-left sphs-section--bg-surface sphs-section--border-subtle" aria-label="Section 1">
+<div class="sphs-kpi"><span class="sphs-kpi__label">KPI</span><strong class="sphs-kpi__value">$1k</strong></div>
+<p>Body</p>
+</section>
+<section class="sphs-section sphs-section--columns-2 sphs-section--gap-spacious sphs-section--pad-normal sphs-section--mw-wide sphs-section--align-center sphs-section--bg-subtle sphs-section--border-accent" aria-label="Section 2">
+<div class="sphs-kpi"><span class="sphs-kpi__label">KPI</span><strong class="sphs-kpi__value">$1k</strong></div>
+<p>Body</p>
+</section>
+<section class="sphs-section sphs-section--columns-3 sphs-section--gap-compact sphs-section--pad-spacious sphs-section--mw-full sphs-section--align-left sphs-section--bg-accent sphs-section--border-subtle" aria-label="Section 3">
+<div class="sphs-kpi"><span class="sphs-kpi__label">KPI</span><strong class="sphs-kpi__value">$1k</strong></div>
+<p>Body</p>
+</section>
+<section class="sphs-section sphs-section--grid sphs-section--gap-normal sphs-section--pad-none sphs-section--mw-narrow sphs-section--align-left sphs-section--bg-none sphs-section--border-accent" aria-label="Section 4">
+<div class="sphs-section-empty" data-sphs-editor-only="1"><strong>Empty section</strong><span class="sphs-section-empty__btn">Add component</span></div>
+</section>
+<section class="sphs-timeline" aria-labelledby="sphs-tl-cap"><div class="sphs-timeline__title" id="sphs-tl-cap">Steps</div><ol class="sphs-timeline__list"><li class="sphs-timeline__step sphs-timeline__step--complete"><div class="sphs-timeline__head"><strong>1. A</strong><span class="sphs-timeline__badge">Complete</span></div><div class="sphs-timeline__date">Jan</div><p class="sphs-timeline__desc">x</p></li><li class="sphs-timeline__step sphs-timeline__step--in-progress"><div class="sphs-timeline__head"><strong>2. B</strong><span class="sphs-timeline__badge">In progress</span></div></li><li class="sphs-timeline__step sphs-timeline__step--blocked"><div class="sphs-timeline__head"><strong>3. C</strong><span class="sphs-timeline__badge">Blocked</span></div><p class="sphs-timeline__desc">y</p></li><li class="sphs-timeline__step sphs-timeline__step--pending"><div class="sphs-timeline__head"><strong>4. D</strong><span class="sphs-timeline__badge">Pending</span></div></li></ol></section>
+</main>
+</body>
+</html>

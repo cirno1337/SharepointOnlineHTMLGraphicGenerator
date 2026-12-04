@@ -3,7 +3,7 @@ import { mapComponents, newComponent, newId, type Component, type LeafComponent,
 export type Action =
   | { type: 'load'; project: Project }
   | { type: 'rename'; name: string }
-  | { type: 'page'; patch: Partial<Pick<Project['page'], 'title' | 'lang' | 'accent' | 'exportProfile' | 'liveSources' | 'dataSources'>> }
+  | { type: 'page'; patch: Partial<Pick<Project['page'], 'title' | 'lang' | 'accent' | 'theme' | 'exportProfile' | 'liveSources' | 'dataSources'>> }
   | { type: 'add'; component: SimpleComponentType; sectionId?: string }
   | { type: 'insert'; component: Component; sectionId?: string }
   | { type: 'update'; component: Component }

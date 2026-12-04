@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "name": "v0.3 legacy live kpi",
+  "page": {
+    "title": "Live legacy",
+    "lang": "en-GB",
+    "accent": "#0f6cbd",
+    "exportProfile": "interactive-safe",
+    "liveSources": [],
+    "components": [
+      {
+        "id": "h1",
+        "type": "heading",
+        "level": 1,
+        "text": "Live legacy"
+      },
+      {
+        "id": "lk",
+        "type": "liveKpi",
+        "label": "Revenue",
+        "sourceId": "src1",
+        "worksheet": "Summary",
+        "cell": "B2"
+      }
+    ]
+  }
+}

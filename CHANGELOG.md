@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: v0.6 Visual & UX Studio, Phase 1 themes (2026-12-04)
+### Added
+- Theme engine (`page.theme`, D-040): six presets (Classic, Fluent Light, Slate, Teal, Warm, High contrast), five system font stacks plus a separate heading font, corners, surfaces (flat, outlined, soft shadow), spacing and a default chart palette. No web fonts, no external resources, CSP unchanged.
+- WCAG contrast guard in core: derived link, focus and accent colours always reach 4.5:1 (text) and 3:1 (focus, status and control colours); changes are reported in the Theme panel and as a `theme-contrast-adjusted` warning.
+- Theme panel in the editor with swatch cards, font and layout choices and a live contrast report.
+- Frozen v0.5 golden exports for ten legacy projects (byte-identical classic theme) and a theme e2e suite (axe WCAG 2.1 AA and 320 px for 6 themes x 7 templates).
+### Changed
+- New projects start with Fluent Light. Projects saved before v0.6 (no theme) keep the exact v0.5 look; the Compatibility Baseline template is unchanged.
+### Not done
+- No SharePoint compatibility is claimed for the new styles: LOCALLY_TESTED, tenant items V06-T01/T02 pending.
+
 ## 0.2.0 — Unreleased (milestone M2: real-tenant validation preparation)
 ### Added
 - **SharePoint Compatibility Baseline** template (H1, paragraph, special characters, callout, manual KPI, Excel-bound KPI `Summary!B7`, Excel-bound `Issues` table, long/unbroken text, same-site and external placeholder links, markup-like workbook values, export timestamp and Studio build id).

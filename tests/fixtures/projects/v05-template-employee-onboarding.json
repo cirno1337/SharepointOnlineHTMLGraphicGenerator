@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "name": "Employee Onboarding",
+  "page": {
+    "title": "Employee Onboarding",
+    "lang": "en",
+    "accent": "#0b6a0b",
+    "exportProfile": "static-safe",
+    "liveSources": [],
+    "dataSources": [],
+    "components": [
+      {
+        "id": "eo-hero",
+        "type": "section",
+        "title": "Welcome banner",
+        "layout": "container",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "accent",
+        "border": "accent",
+        "padding": "normal",
+        "children": [
+          {
+            "id": "eo-h1",
+            "type": "heading",
+            "level": 1,
+            "text": "Welcome to Contoso — Employee Onboarding"
+          },
+          {
+            "id": "eo-intro",
+            "type": "text",
+            "text": "Your step-by-step guide for your first 90 days, essential checklists, and team contacts."
+          }
+        ]
+      },
+      {
+        "id": "eo-call",
+        "type": "callout",
+        "tone": "info",
+        "text": "Need workstation or badge help? Contact your onboarding buddy or open an IT request on Day 1."
+      },
+      {
+        "id": "eo-main",
+        "type": "section",
+        "title": "Onboarding plan",
+        "layout": "columns-2",
+        "gap": "normal",
+        "maxWidth": "wide",
+        "align": "left",
+        "background": "none",
+        "border": "none",
+        "padding": "none",
+        "children": [
+          {
+            "id": "eo-tl",
+            "type": "timeline",
+            "caption": "30 / 60 / 90-day milestones",
+            "steps": [
+              {
+                "title": "Week 1: Setup & Orientation",
+                "status": "in-progress",
+                "date": "Days 1–5",
+                "description": "Verify account access, complete security basics, and meet your team."
+              },
+              {
+                "title": "30 Days: Core Workflows",
+                "status": "pending",
+                "date": "Day 30",
+                "description": "Shadow key team rituals and ship your first starter task."
+              },
+              {
+                "title": "90 Days: Full Ownership",
+                "status": "pending",
+                "date": "Day 90",
+                "description": "Lead a sprint goal and share onboarding feedback."
+              }
+            ]
+          },
+          {
+            "id": "eo-tbl",
+            "type": "table",
+            "caption": "First-week checklist",
+            "columns": [
+              "Task",
+              "Owner",
+              "Due"
+            ],
+            "rows": [
+              [
+                "Confirm MFA & email sign-in",
+                "New Hire",
+                "Day 1"
+              ],
+              [
+                "Review team handbook",
+                "New Hire",
+                "Day 2"
+              ],
+              [
+                "1:1 with manager & buddy",
+                "Manager",
+                "Day 3"
+              ],
+              [
+                "Select learning path",
+                "New Hire",
+                "Day 5"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "eo-link",
+        "type": "link",
+        "text": "People & Benefits handbook (replace path)",
+        "href": "/sites/REPLACE-WITH-SITE/SitePages/Benefits.aspx"
+      },
+      {
+        "id": "eo-stamp",
+        "type": "stamp"
+      }
+    ]
+  }
+}

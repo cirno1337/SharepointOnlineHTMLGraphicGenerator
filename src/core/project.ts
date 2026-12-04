@@ -4,6 +4,7 @@ import { DataCardsSchema, DataChartSchema, DataKpiSchema, DataTableSchema } from
 import { DataSourceSchema, MAX_DATA_SOURCES } from './data/types';
 import { defaultLabelAdjacent, LiveSelectorSchema } from './livedata/selector';
 import { LiveSourceSchema } from './livedata/source';
+import { NEW_PROJECT_THEME, ThemeSchema } from './theme/schema';
 
 /** A scalar spreadsheet value after sanitising. Dates are ISO strings; formulas are cached results. */
 export const CellValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
@@ -158,6 +159,8 @@ export const ProjectSchema = z.object({
     title: text(200),
     lang: z.string().regex(/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/).default('en'),
     accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#0f6cbd'),
+    /** v0.6 theme (D-040). Absent in every project saved before v0.6, which means the byte-identical classic look. */
+    theme: ThemeSchema.optional(),
     /** static-safe: no script, snapshot data only (default). interactive-safe: experimental LiveData runtime. */
     exportProfile: z.enum(['static-safe', 'interactive-safe']).default('static-safe'),
     liveSources: z.array(LiveSourceSchema).max(MAX_LIVE_SOURCES).default([]),
@@ -177,6 +180,7 @@ export function emptyProject(): Project {
       title: 'Project status',
       lang: 'en',
       accent: '#0f6cbd',
+      theme: { ...NEW_PROJECT_THEME },
       exportProfile: 'static-safe',
       liveSources: [],
       dataSources: [],

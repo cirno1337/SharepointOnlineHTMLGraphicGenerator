@@ -11,6 +11,9 @@ import { compileListManifestEntry, type ListManifestEntry } from '../livedata/li
 import { LIST_RUNTIME_SOURCE } from '../livedata/list/runtime';
 import { escapeHtml, formatCell } from './escape';
 import { DATA_CSS, renderDataComponent, unapprovedLiveFields } from './renderData';
+import { resolveTheme } from '../theme/tokens';
+import { applyTokens, themeExtraCss } from '../theme/css';
+import type { ChartPalette } from '../data/binding';
 
 /**
  * Content-Security-Policy delivered via <meta http-equiv>. Every directive is justified in
@@ -40,29 +43,29 @@ export function exportContext(now: Date = new Date()): RenderContext {
 }
 
 const CSS = `
-:root{--accent:__ACCENT__;--ink:#1b1b1b;--muted:#4a4a4a;--line:#c8c6c4;--surface:#f3f2f1}
+:root{--accent:__ACCENT__;--ink:__INK__;--muted:__MUTED__;--line:__LINE__;--surface:__SURFACE__}
 *{box-sizing:border-box}
-body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;color:var(--ink);background:#fff;line-height:1.5}
-main{max-width:64rem;margin:0 auto;padding:1.5rem 1rem 3rem;display:flex;flex-direction:column;gap:1.25rem}
+body{margin:0;font-family:__FONT__;color:var(--ink);background:__BG__;line-height:1.5}
+main{max-width:64rem;margin:0 auto;padding:__MAIN_PAD__;display:flex;flex-direction:column;gap:__MAIN_GAP__}
 h1,h2,h3{margin:0;line-height:1.25}
 h1{font-size:2rem;border-bottom:4px solid var(--accent);padding-bottom:.5rem}
 h2{font-size:1.5rem}h3{font-size:1.2rem}
 p{margin:0;max-width:70ch;white-space:pre-line}
-.sphs-kpi{display:inline-flex;flex-direction:column;gap:.25rem;align-self:flex-start;min-width:12rem;padding:1rem 1.25rem;border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:4px;background:var(--surface)}
+.sphs-kpi{display:inline-flex;flex-direction:column;gap:.25rem;align-self:flex-start;min-width:12rem;padding:1rem 1.25rem;border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:__R__;background:var(--surface)}
 .sphs-kpi__label{color:var(--muted);font-size:.95rem}
 .sphs-kpi__value{font-size:2.25rem;line-height:1.1}
-.sphs-callout{padding:.9rem 1.1rem;border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:4px;background:var(--surface);white-space:pre-line}
-.sphs-callout--warning{border-left-color:#8a5a00}
-.sphs-callout--success{border-left-color:#0b6a0b}
+.sphs-callout{padding:.9rem 1.1rem;border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:__R__;background:var(--surface);white-space:pre-line}
+.sphs-callout--warning{border-left-color:__WARNING__}
+.sphs-callout--success{border-left-color:__SUCCESS__}
 .sphs-scroll{overflow-x:auto}
-.sphs-scroll:focus-visible,a:focus-visible{outline:3px solid #005a9e;outline-offset:2px}
+.sphs-scroll:focus-visible,a:focus-visible{outline:3px solid __FOCUS__;outline-offset:2px}
 table{border-collapse:collapse;width:100%;min-width:20rem}
 caption{text-align:left;font-weight:600;padding:.5rem 0}
 th,td{border:1px solid var(--line);padding:.5rem .75rem;text-align:left;vertical-align:top}
 thead th{background:var(--surface)}
 p,td,th,caption,.sphs-callout,.sphs-kpi__label,.sphs-kpi__value,.sphs-stamp dd,a{overflow-wrap:anywhere}
 .sphs-kpi__value{min-width:0}
-a{color:#0a4f8f}
+a{color:__LINK__}
 .sphs-stamp{margin:0;padding-top:1rem;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}
 .sphs-stamp div{display:flex;gap:.5rem;flex-wrap:wrap}
 .sphs-stamp dt{font-weight:600}.sphs-stamp dd{margin:0}
@@ -71,22 +74,22 @@ a{color:#0a4f8f}
 /** Only added to Interactive Safe exports that contain a Live KPI, so Static Safe output is unchanged. */
 const LIVE_CSS = `
 .sphs-live{gap:.4rem}
-.sphs-live__badge{align-self:flex-start;padding:.1rem .5rem;border:1px solid #8a5a00;border-radius:999px;font-size:.8rem;font-weight:600}
+.sphs-live__badge{align-self:flex-start;padding:.1rem .5rem;border:1px solid __WARNING__;border-radius:999px;font-size:.8rem;font-weight:600}
 .sphs-live__meta,.sphs-live__hint,.sphs-live__diag,.sphs-live__refresh-status,.sphs-live__threshold{color:var(--muted);font-size:.85rem}
 .sphs-live__message{font-size:.95rem}
 .sphs-live[data-sphs-state="error"] .sphs-live__message{font-weight:600}
-.sphs-live--warning{border-left-color:#8a5a00}
-.sphs-live--critical{border-left-color:#a4262c}
+.sphs-live--warning{border-left-color:__WARNING__}
+.sphs-live--critical{border-left-color:__DANGER__}
 .sphs-live__threshold{font-weight:600}
-.sphs-live__refresh{align-self:flex-start;padding:.35rem .8rem;border:1px solid var(--accent);border-radius:4px;background:#fff;color:#0a4f8f;font:inherit;cursor:pointer}
+.sphs-live__refresh{align-self:flex-start;padding:.35rem .8rem;border:1px solid var(--accent);border-radius:__R__;background:__BG__;color:__LINK__;font:inherit;cursor:pointer}
 .sphs-live__refresh:disabled{opacity:.6;cursor:default}
-.sphs-live__refresh:focus-visible{outline:3px solid #005a9e;outline-offset:2px}
+.sphs-live__refresh:focus-visible{outline:3px solid __FOCUS__;outline-offset:2px}
 .sphs-live [hidden]{display:none}
 .sphs-live__diag,.sphs-live__hint,.sphs-live__meta,.sphs-live__message,.sphs-live__refresh-status{overflow-wrap:anywhere}
 `.trim();
 
 const LAYOUT_CSS = `
-.sphs-section{display:grid;grid-template-columns:minmax(0,1fr);width:100%;max-width:100%;min-width:0;border-radius:6px}
+.sphs-section{display:grid;grid-template-columns:minmax(0,1fr);width:100%;max-width:100%;min-width:0;border-radius:__RL__}
 .sphs-section>*{min-width:0}
 .sphs-section--container,.sphs-section--stack{grid-template-columns:minmax(0,1fr)}
 .sphs-section--columns-2{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -97,7 +100,7 @@ const LAYOUT_CSS = `
 .sphs-section--mw-narrow{max-width:42rem;margin-inline:auto}.sphs-section--mw-medium{max-width:64rem;margin-inline:auto}.sphs-section--mw-wide{max-width:80rem;margin-inline:auto}.sphs-section--mw-full{max-width:100%}
 .sphs-section--align-center{text-align:center;justify-items:center}
 .sphs-section--align-center .sphs-kpi{align-self:center}
-.sphs-section--bg-surface{background:var(--surface)}.sphs-section--bg-subtle{background:#faf9f8}.sphs-section--bg-accent{background:#eff6fc}
+.sphs-section--bg-surface{background:var(--surface)}.sphs-section--bg-subtle{background:__SUBTLE__}.sphs-section--bg-accent{background:__ACCENT_SOFT__}
 .sphs-section--border-subtle{border:1px solid var(--line)}.sphs-section--border-accent{border:1px solid var(--line);border-top:4px solid var(--accent)}
 .sphs-section .sphs-kpi{min-width:min(12rem,100%);width:100%}
 @media (max-width:56rem){.sphs-section--columns-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -105,20 +108,20 @@ const LAYOUT_CSS = `
 `.trim();
 
 const EDITOR_SECTION_CSS = `
-.sphs-section-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;padding:1rem;border:2px dashed var(--line);border-radius:4px;background:#faf9f8;color:var(--muted)}
-.sphs-section-empty__btn{display:inline-block;padding:.25rem .65rem;border:1px solid var(--accent);border-radius:4px;color:var(--accent);font-size:.9rem;font-weight:600;background:#fff}
+.sphs-section-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;padding:1rem;border:2px dashed var(--line);border-radius:__R__;background:__SUBTLE__;color:var(--muted)}
+.sphs-section-empty__btn{display:inline-block;padding:.25rem .65rem;border:1px solid var(--accent);border-radius:__R__;color:var(--accent);font-size:.9rem;font-weight:600;background:__BG__}
 `.trim();
 
 const TIMELINE_CSS = `
 .sphs-timeline{display:flex;flex-direction:column;gap:.75rem;min-width:0}
 .sphs-timeline__title{font-size:1.1rem;font-weight:600}
 .sphs-timeline__list{list-style:none;margin:0;padding:0 0 0 1.25rem;border-left:3px solid var(--line);display:flex;flex-direction:column;gap:1rem}
-.sphs-timeline__step{position:relative;padding:.75rem 1rem;border:1px solid var(--line);border-radius:4px;background:#fff}
+.sphs-timeline__step{position:relative;padding:.75rem 1rem;border:1px solid var(--line);border-radius:__R__;background:__BG__}
 .sphs-timeline__head{display:flex;flex-wrap:wrap;gap:.4rem .75rem;align-items:baseline;justify-content:space-between}
 .sphs-timeline__badge{display:inline-block;padding:.05rem .5rem;border:1px solid currentColor;border-radius:999px;font-size:.8rem;font-weight:600}
-.sphs-timeline__step--complete{border-left:5px solid #0b6a0b}
+.sphs-timeline__step--complete{border-left:5px solid __SUCCESS__}
 .sphs-timeline__step--in-progress{border-left:5px solid var(--accent)}
-.sphs-timeline__step--blocked{border-left:5px solid #a4262c}
+.sphs-timeline__step--blocked{border-left:5px solid __DANGER__}
 .sphs-timeline__date{color:var(--muted);font-size:.85rem}
 .sphs-timeline__desc{margin-top:.35rem;color:var(--ink)}
 `.trim();
@@ -131,6 +134,8 @@ interface RenderOptions {
   dataSources: Project['page']['dataSources'];
   data: DataContext | undefined;
   lang: string;
+  /** Theme chart palette for charts that do not choose one ('default' leaves components untouched). */
+  chartPalette: ChartPalette;
 }
 
 function domId(id: string): string {
@@ -211,7 +216,10 @@ function tableData(c: Extract<Component, { type: 'table' }>) {
 }
 
 function renderComponent(c: Component, ctx: RenderContext | undefined, opts: RenderOptions): string {
-  if (isDataComponent(c)) return renderDataComponent(c, opts.dataSources, opts.data, opts.lang, { interactive: opts.interactive, listIndex: opts.listIndex });
+  if (isDataComponent(c)) {
+    const themed = c.type === 'dataChart' && !c.chart.palette && opts.chartPalette !== 'default' ? { ...c, chart: { ...c.chart, palette: opts.chartPalette } } : c;
+    return renderDataComponent(themed, opts.dataSources, opts.data, opts.lang, { interactive: opts.interactive, listIndex: opts.listIndex });
+  }
   switch (c.type) {
     case 'liveKpi':
       return renderLiveKpi(c, opts);
@@ -291,7 +299,7 @@ export interface RenderPageOptions {
 
 export function renderPage(project: Project, ctx?: RenderContext, data?: DataContext, renderOpts: RenderPageOptions = {}): string {
   const { page } = project;
-  const accent = /^#[0-9a-fA-F]{6}$/.test(page.accent) ? page.accent : '#0f6cbd';
+  const theme = resolveTheme(page.theme, page.accent);
   const lang = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(page.lang) ? page.lang : 'en';
   const interactive = page.exportProfile === 'interactive-safe';
   const all = flattenComponents(page.components);
@@ -312,17 +320,20 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
     }
   }
   const hasListLive = listEntries.length > 0;
-  const opts: RenderOptions = { interactive, manifest, listIndex, dataSources: page.dataSources, data, lang };
+  const opts: RenderOptions = { interactive, manifest, listIndex, dataSources: page.dataSources, data, lang, chartPalette: theme.tokens.chartPalette };
   const body = page.components.map((c) => renderComponent(c, ctx, opts)).join('\n');
   const hasSections = all.some((c) => c.type === 'section');
   const hasTimelines = all.some((c) => c.type === 'timeline');
-  const css =
-    CSS.replace('__ACCENT__', accent) +
+  const extra = themeExtraCss(theme, { data: all.some(isDataComponent), sections: hasSections, timelines: hasTimelines });
+  const cssTemplate =
+    CSS +
     (interactive && (hasLive || hasListLive) ? `\n${LIVE_CSS}` : '') +
     (all.some(isDataComponent) ? `\n${DATA_CSS}` : '') +
     (hasSections ? `\n${LAYOUT_CSS}` : '') +
     (hasSections && data?.target === 'editor' ? `\n${EDITOR_SECTION_CSS}` : '') +
-    (hasTimelines ? `\n${TIMELINE_CSS}` : '');
+    (hasTimelines ? `\n${TIMELINE_CSS}` : '') +
+    (extra ? `\n${extra}` : '');
+  const css = applyTokens(cssTemplate, theme.tokens);
   let manifestTag = manifest?.scriptTag ?? '';
   if (hasListLive) {
     const all = [...(manifest?.entries.map((e) => ({ spItemUrl: e.spItemUrl, fileName: e.fileName })) ?? []), ...listEntries.map((e) => ({ kind: e.kind, spItemUrl: e.spItemUrl, webUrl: e.webUrl, listId: e.listId }))];

@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "name": "SharePoint Compatibility Baseline",
+  "page": {
+    "title": "SharePoint Compatibility Baseline",
+    "lang": "en",
+    "accent": "#0f6cbd",
+    "exportProfile": "static-safe",
+    "liveSources": [],
+    "dataSources": [],
+    "components": [
+      {
+        "id": "b-h1",
+        "type": "heading",
+        "level": 1,
+        "text": "SharePoint Compatibility Baseline"
+      },
+      {
+        "id": "b-intro",
+        "type": "text",
+        "text": "This page tests how SharePoint renders a Studio static export. All data is synthetic. Nothing here is real, and none of it should be reused."
+      },
+      {
+        "id": "b-h-special",
+        "type": "heading",
+        "level": 2,
+        "text": "Special characters"
+      },
+      {
+        "id": "b-special",
+        "type": "text",
+        "text": "Accents: café, naïve, Zoë, Łódź. Symbols: © ® ™ € £ ¥ § ¶ ½ ≤ ≥ ≠ ∞. CJK: 日本語 中文 한국어. RTL: שלום עולם. Emoji: 😀 🚀. Punctuation: “curly quotes” ‘apostrophes’ — em dash, en–dash, ellipsis…. Markup characters as text: & < > \" '."
+      },
+      {
+        "id": "b-callout",
+        "type": "callout",
+        "tone": "warning",
+        "text": "Callout: this note must keep its warning border and remain readable."
+      },
+      {
+        "id": "b-h-kpi",
+        "type": "heading",
+        "level": 2,
+        "text": "KPIs"
+      },
+      {
+        "id": "b-kpi-manual",
+        "type": "kpi",
+        "label": "Manual KPI (typed in the editor)",
+        "value": "42",
+        "prefix": "",
+        "suffix": " items"
+      },
+      {
+        "id": "b-kpi-bound",
+        "type": "kpi",
+        "label": "Open issues (snapshot of Summary!B7)",
+        "value": "0",
+        "prefix": "",
+        "suffix": "",
+        "binding": {
+          "provider": "excel-snapshot",
+          "workbookName": "baseline-synthetic.xlsx",
+          "lastImportedAt": "2026-11-26T00:00:00.000Z",
+          "selection": {
+            "selectionType": "cell",
+            "worksheet": "Summary",
+            "address": "B7"
+          },
+          "snapshot": {
+            "kind": "scalar",
+            "value": 17
+          }
+        }
+      },
+      {
+        "id": "b-kpi-markup",
+        "type": "kpi",
+        "label": "Markup-like workbook text (Summary!B9) must appear literally",
+        "value": "",
+        "prefix": "",
+        "suffix": "",
+        "binding": {
+          "provider": "excel-snapshot",
+          "workbookName": "baseline-synthetic.xlsx",
+          "lastImportedAt": "2026-11-26T00:00:00.000Z",
+          "selection": {
+            "selectionType": "cell",
+            "worksheet": "Summary",
+            "address": "B9"
+          },
+          "snapshot": {
+            "kind": "scalar",
+            "value": "<b>17</b> & <i>open</i>"
+          }
+        }
+      },
+      {
+        "id": "b-h-table",
+        "type": "heading",
+        "level": 2,
+        "text": "Excel-bound table"
+      },
+      {
+        "id": "b-table",
+        "type": "table",
+        "caption": "Issues (snapshot of Excel table \"Issues\"; some values look like HTML and must render as text)",
+        "columns": [],
+        "rows": [],
+        "binding": {
+          "provider": "excel-snapshot",
+          "workbookName": "baseline-synthetic.xlsx",
+          "lastImportedAt": "2026-11-26T00:00:00.000Z",
+          "selection": {
+            "selectionType": "table",
+            "table": "Issues"
+          },
+          "snapshot": {
+            "kind": "table",
+            "columns": [
+              "Title",
+              "Status",
+              "Owner",
+              "DueDate",
+              "Priority"
+            ],
+            "rows": [
+              [
+                "Login fails on Safari",
+                "Open",
+                "Ana",
+                "2026-12-01",
+                "High"
+              ],
+              [
+                "Slow dashboard",
+                "Open",
+                "Ben",
+                "2026-12-05",
+                "Medium"
+              ],
+              [
+                "<b>bold?</b> & <script>alert(1)</script>",
+                "Open",
+                "Ana <ana@example.com>",
+                "2026-12-09",
+                "javascript:alert(1)"
+              ],
+              [
+                "<img src=x onerror=alert(1)>",
+                "Closed",
+                "Cy",
+                "2026-11-20",
+                "Low"
+              ],
+              [
+                "=HYPERLINK(\"https://example.com\",\"click\")",
+                "Open",
+                "Dee",
+                "2026-12-10",
+                "Medium"
+              ],
+              [
+                "\"quoted\" & 'single' <!-- not a comment -->",
+                "Open",
+                "Eli",
+                "2026-12-11",
+                "High"
+              ],
+              [
+                "LONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRING-ends-here",
+                "Open",
+                "Fay",
+                "2026-12-12",
+                "Low"
+              ]
+            ]
+          }
+        }
+      },
+      {
+        "id": "b-h-wrap",
+        "type": "heading",
+        "level": 2,
+        "text": "Wrapping"
+      },
+      {
+        "id": "b-long",
+        "type": "text",
+        "text": "Sentence 1: this paragraph is deliberately long so that wrapping, line height and maximum line length can be inspected at narrow widths. Sentence 2: this paragraph is deliberately long so that wrapping, line height and maximum line length can be inspected at narrow widths. Sentence 3: this paragraph is deliberately long so that wrapping, line height and maximum line length can be inspected at narrow widths. Sentence 4: this paragraph is deliberately long so that wrapping, line height and maximum line length can be inspected at narrow widths. Sentence 5: this paragraph is deliberately long so that wrapping, line height and maximum line length can be inspected at narrow widths. Sentence 6: this paragraph is deliberately long so that wrapping, line height and maximum line length can be inspected at narrow widths."
+      },
+      {
+        "id": "b-unbroken",
+        "type": "text",
+        "text": "LONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRINGLONGUNBROKENSTRING-ends-here"
+      },
+      {
+        "id": "b-h-links",
+        "type": "heading",
+        "level": 2,
+        "text": "Links"
+      },
+      {
+        "id": "b-link-same",
+        "type": "link",
+        "text": "Same-site link (placeholder: edit the target before exporting)",
+        "href": "/sites/REPLACE-WITH-YOUR-SITE/SitePages/REPLACE-WITH-ANOTHER-PAGE.aspx"
+      },
+      {
+        "id": "b-link-ext",
+        "type": "link",
+        "text": "External link (placeholder: example.com)",
+        "href": "https://example.com/studio-external-link-test"
+      },
+      {
+        "id": "b-stamp",
+        "type": "stamp"
+      }
+    ]
+  }
+}
