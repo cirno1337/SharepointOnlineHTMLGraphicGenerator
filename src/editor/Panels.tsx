@@ -1,4 +1,4 @@
-import { CAPABILITIES } from '../core/capabilities';
+import { CAPABILITIES, V06_LOCAL_CAPABILITIES } from '../core/capabilities';
 import type { RefreshPlan } from '../core/excel/refresh';
 import type { Issue } from '../core/validate';
 
@@ -27,7 +27,7 @@ export function CapabilitiesPanel() {
       <summary>SharePoint platform capabilities</summary>
       <p className="muted">How Studio classifies platform behavior. Sources are listed in docs/research/sharepoint-html-pages.md.</p>
       <ul>
-        {CAPABILITIES.map((c) => (
+        {[...CAPABILITIES, ...V06_LOCAL_CAPABILITIES].map((c) => (
           <li key={c.id}>
             <span className={`badge badge-${c.status.toLowerCase()}`}>{c.status}</span> {c.label}
             <br />

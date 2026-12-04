@@ -14,7 +14,7 @@ const STUDIO = 'http://localhost:4173';
 
 test.afterEach(closeAll);
 test.beforeEach(async ({ page }) => {
-  await page.goto(STUDIO);
+  await page.goto(`${STUDIO}/?panel=all`);
 });
 
 async function exportHtml(page: Page): Promise<string> {

@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
  * profile must be choosable elsewhere, otherwise Live list components can never leave "needs Interactive Safe".
  */
 test('List LiveData-only build: the export profile can be switched to Interactive Safe and back', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?panel=all');
   await expect(page.getByText('SharePoint Live Excel, experimental')).toHaveCount(0); // the Live Excel panel is not in this build
   const control = page.getByTestId('export-profile-control');
   await expect(control).toBeVisible();
@@ -20,6 +20,6 @@ test('List LiveData-only build: the export profile can be switched to Interactiv
 });
 
 test('default build: no export profile control (Static Safe only)', async ({ page }) => {
-  await page.goto('http://localhost:4173/');
+  await page.goto('http://localhost:4173/?panel=all');
   await expect(page.getByTestId('export-profile-control')).toHaveCount(0);
 });

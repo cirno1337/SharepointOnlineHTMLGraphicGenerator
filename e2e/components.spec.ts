@@ -20,7 +20,7 @@ const canvas = (page: Page) => page.frameLocator('iframe[title="Exported page pr
 
 test.afterEach(closeAll);
 test.beforeEach(async ({ page }) => {
-  await page.goto(STUDIO);
+  await page.goto(`${STUDIO}/?panel=all`);
 });
 
 async function saveProjectText(page: Page): Promise<string> {

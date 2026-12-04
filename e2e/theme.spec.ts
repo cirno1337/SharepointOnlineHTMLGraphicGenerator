@@ -34,6 +34,7 @@ const themed = (p: Project, preset: ThemePreset): Project => ({ ...p, page: { ..
 
 test('new projects start in Fluent Light; choosing a preset restyles the preview and keeps the export valid', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('tab', { name: 'Theme' }).click();
   const panel = page.getByTestId('theme-panel');
   await expect(panel.getByRole('radio', { name: /Fluent Light/ })).toBeChecked();
   expect(await canvasHtml(page)).toContain('--ink:#242424');
@@ -62,7 +63,7 @@ test('new projects start in Fluent Light; choosing a preset restyles the preview
 
 test('axe: the editor with the Theme panel has no WCAG 2.1 AA violations and no overflow at 320 px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto('/');
+  await page.goto('/?panel=theme');
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
   await page.addScriptTag({ content: AXE });
   const v = await page.evaluate(async () => {

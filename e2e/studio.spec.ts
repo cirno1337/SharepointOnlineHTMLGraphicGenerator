@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 const FIXTURE = 'fixtures/project-status.xlsx';
 
 test('import workbook, bind Summary!B7 to KPI, preview and export', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?panel=all');
   await expect(page.getByRole('heading', { name: 'SharePoint HTML Studio' })).toBeVisible();
   await expect(page.getByText('No workbook loaded.')).toBeVisible();
 
@@ -31,7 +31,7 @@ test('import workbook, bind Summary!B7 to KPI, preview and export', async ({ pag
 });
 
 test('refresh preview shows before/after and can be cancelled', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?panel=all');
   await page.getByRole('button', { name: 'Add KPI' }).click();
   await page.getByTestId('import-workbook').setInputFiles(FIXTURE);
   await page.getByRole('button', { name: /^KPI: Metric/ }).click();
@@ -44,13 +44,13 @@ test('refresh preview shows before/after and can be cancelled', async ({ page })
 });
 
 test('invalid workbook shows an error', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?panel=all');
   await page.getByTestId('import-workbook').setInputFiles({ name: 'bad.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('nope') });
   await expect(page.getByRole('alert')).toContainText('could not be read');
 });
 
 test('validation blocks export of an empty page', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?panel=all');
   await page.getByRole('button', { name: /^Delete:/ }).click();
   await expect(page.getByRole('button', { name: 'Export HTML' })).toBeDisabled();
   await expect(page.getByText('The page has no components.')).toBeVisible();
@@ -59,7 +59,7 @@ test('validation blocks export of an empty page', async ({ page }) => {
 test.describe('tenant test export', () => {
   test('baseline template -> export -> hash matches the downloaded bytes; file is self-contained in a real browser', async ({ page, context }) => {
     page.once('dialog', (d) => void d.accept());
-    await page.goto('/');
+    await page.goto('/?panel=all');
     await page.getByRole('button', { name: /Load .SharePoint Compatibility Baseline. template/ }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'SharePoint HTML Studio' })).toBeVisible();
     await expect(page.locator('.banner.ok')).toContainText('Loaded template');
@@ -108,7 +108,7 @@ test.describe('tenant test export', () => {
   });
 
   test('is disabled with validation errors and flags stale results after an edit', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?panel=all');
     await page.getByRole('button', { name: 'Tenant Test Export' }).click();
     await expect(page.getByTestId('tenant-sha')).toBeVisible();
     await page.getByRole('button', { name: 'Add Text' }).click();
@@ -120,7 +120,7 @@ test.describe('tenant test export', () => {
   });
 
   test('link inspector rejects unsafe targets', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?panel=all');
     await page.getByRole('button', { name: 'Add Link', exact: true }).click();
     await page.getByRole('button', { name: /^Link:/ }).click();
     await page.getByLabel(/^Target/).fill('javascript:alert(1)');
@@ -132,7 +132,7 @@ test.describe('tenant test export', () => {
   });
 
   test('Export Readiness panel shows data-at-rest summary, size, links, and is axe-clean', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?panel=all');
     const panel = page.getByTestId('export-readiness-panel');
     await expect(panel).toBeVisible();
     await expect(panel).toContainText('Static Safe');
@@ -148,7 +148,7 @@ test.describe('tenant test export', () => {
 
   test('responsive layout section & timeline: usable at 320px with no page-level horizontal overflow and axe clean', async ({ page, browser }) => {
     await page.setViewportSize({ width: 320, height: 700 });
-    await page.goto('/');
+    await page.goto('/?panel=all');
     // Editor itself has no horizontal overflow at 320px
     const editorOverflow = await page.evaluate(() => {
       const sw = document.documentElement.scrollWidth;
@@ -191,10 +191,10 @@ test.describe('tenant test export', () => {
 
   test('Start Experience & Technical Preview Demo: loads template, exports valid HTML, is axe-clean and responsive at 320px', async ({ page, browser }) => {
     await page.setViewportSize({ width: 320, height: 700 });
-    await page.goto('/');
+    await page.goto('/?panel=all');
     const start = page.getByTestId('start-experience');
     await expect(start).toBeVisible();
-    await expect(start).toContainText('v0.5 Technical Preview');
+    await expect(start).toContainText('v0.6 Visual Studio preview');
     await expect(start).toContainText('Experimental');
 
     // Editor with Start Experience visible has zero horizontal overflow at 320px
@@ -234,7 +234,7 @@ test.describe('tenant test export', () => {
   });
 
   test('Project lifecycle: duplicate, undo/redo, save, reopen, and export', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?panel=all');
     await page.getByRole('button', { name: 'Add Callout' }).click();
     await expect(page.getByRole('button', { name: /^info: Important note/ })).toHaveCount(1);
     await page.getByRole('button', { name: /^Duplicate: info:/ }).click();
@@ -257,9 +257,9 @@ test.describe('tenant test export', () => {
   });
 
   test('Full-Studio accessibility audit (axe WCAG 2.1 AA + keyboard navigation)', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?panel=all');
     await page.getByRole('button', { name: 'Use “Technical Preview Demo”' }).click();
-    await page.getByRole('button', { name: /^Section \(container\): Hero/ }).click();
+    await page.getByRole('button', { name: /^Hero: Contoso Digital Workplace/ }).click();
 
     await page.addScriptTag({ content: readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8') });
     const violations = await page.evaluate(async () => {
@@ -277,7 +277,7 @@ test.describe('tenant test export', () => {
 
   test('UX-P0-01: Inspector sits immediately below Outline in left column, opens on selection/creation, and updates canvas', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/');
+    await page.goto('/?panel=all');
     await page.getByRole('button', { name: 'Hide start guide' }).click();
 
     const outlineBox = await page.getByTestId('outline-panel').boundingBox();
@@ -314,7 +314,7 @@ test.describe('tenant test export', () => {
 
   test('UX-P0-02: Section container authoring lifecycle, canvas empty cue excluded from export, save/reopen, and 320px stacking', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/');
+    await page.goto('/?panel=all');
     await page.getByRole('button', { name: 'Hide start guide' }).click();
 
     // Create a Section -> editor preview shows Empty section affordance

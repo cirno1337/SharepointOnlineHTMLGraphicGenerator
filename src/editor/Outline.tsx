@@ -170,7 +170,7 @@ export function Outline({ components, selectedId, onSelect, dispatch, liveEnable
   return (
     <section aria-labelledby="outline-h" className="panel" data-testid="outline-panel">
       <h2 id="outline-h">Page outline</h2>
-      <div role="group" aria-label="Add component" className="row wrap">
+      <div role="group" aria-label="Add component" className="add-grid">
         {(liveEnabled ? [...TYPES, LIVE_TYPE] : TYPES).map((t) => (
           <button
             key={t.type}

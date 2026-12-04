@@ -7,6 +7,8 @@ interface Props {
   interactive?: boolean;
   /** `<script>` defining window.__LD_RESULTS__ for the MOCK LiveData preview. Never part of an export. */
   mockScript?: string | null;
+  /** Canvas Focus: the preview takes the full width and more height. */
+  focus?: boolean;
 }
 
 const VIEWPORTS = [
@@ -14,15 +16,16 @@ const VIEWPORTS = [
   { id: '320', label: '320 px', width: '320px' },
   { id: '768', label: '768 px', width: '768px' },
   { id: '1024', label: '1024 px', width: '1024px' },
+  { id: '1440', label: '1440 px', width: '1440px' },
 ] as const;
 
 /** Renders the real export output in a sandboxed iframe (no same-origin; scripts only for Interactive Safe). */
-export function Preview({ html, interactive = false, mockScript = null }: Props) {
+export function Preview({ html, interactive = false, mockScript = null, focus = false }: Props) {
   const [viewport, setViewport] = useState<(typeof VIEWPORTS)[number]['id']>('fit');
   const doc = interactive && mockScript ? injectMockScript(html, mockScript) : html;
   const width = VIEWPORTS.find((v) => v.id === viewport)?.width ?? '100%';
   return (
-    <section aria-labelledby="preview-h" className="panel preview">
+    <section aria-labelledby="preview-h" className={`panel preview${focus ? ' preview--focus' : ''}`}>
       <div className="preview-header">
         <h2 id="preview-h">Preview</h2>
         <div role="group" aria-label="Preview width" className="row wrap">

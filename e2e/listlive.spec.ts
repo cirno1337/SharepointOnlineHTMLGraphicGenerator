@@ -83,7 +83,7 @@ async function openAsHost(page: Page, path: string, results: unknown | undefined
 const ok = () => ({ [KEY]: { ...LIST_FX.result, spItemUrl: KEY } });
 
 test('the default build keeps Live SharePoint List disabled', async ({ page }) => {
-  await page.goto(DEFAULT);
+  await page.goto(`${DEFAULT}/?panel=all`);
   await page.getByTestId('open-project').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project([table]))) });
   await page.getByRole('button', { name: /^Data table: Items/ }).first().click();
   const live = page.getByLabel('Export mode').locator('option[value="live"]');
@@ -92,7 +92,7 @@ test('the default build keeps Live SharePoint List disabled', async ({ page }) =
 });
 
 test('flagged build: live mode, source configuration with every notice and the acknowledgement; no permission gate', async ({ page }) => {
-  await page.goto(FLAGGED);
+  await page.goto(`${FLAGGED}/?panel=all`);
   await page.getByTestId('open-project').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project([table]))) });
   await page.getByRole('button', { name: /^Data table: Items/ }).first().click();
   await expect(page.getByLabel('Export mode')).toHaveValue('live');
@@ -108,7 +108,7 @@ test('flagged build: live mode, source configuration with every notice and the a
 });
 
 test('flagged build: Advanced/Offline regional settings from a pasted response; the live config points to the data source', async ({ page }) => {
-  await page.goto(FLAGGED);
+  await page.goto(`${FLAGGED}/?panel=all`);
   await page.getByTestId('open-project').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project([table]))) });
   await page.getByRole('button', { name: /^Data table: Items/ }).first().click();
   await expect(page.getByTestId('live-regional-note')).toContainText('No regional settings yet');
@@ -241,7 +241,7 @@ test('grouped export blockers + Configure data mode jump + disabled batch Live m
   const previewProject: Project = {
     ...project([table, kpi, cards, chart].map((c) => ({ ...c, binding: { ...c.binding, mode: 'design-preview' } }))),
   };
-  await page.goto(DEFAULT);
+  await page.goto(`${DEFAULT}/?panel=all`);
   await page.getByTestId('open-project').setInputFiles({
     name: 'p.json',
     mimeType: 'application/json',
@@ -260,7 +260,7 @@ test('flagged build: source-level Apply Live mode switches compatible components
   const previewProject: Project = {
     ...project([table, kpi, cards, chart].map((c) => ({ ...c, binding: { ...c.binding, mode: 'design-preview' } }))),
   };
-  await page.goto(FLAGGED);
+  await page.goto(`${FLAGGED}/?panel=all`);
   await page.getByTestId('open-project').setInputFiles({
     name: 'p.json',
     mimeType: 'application/json',

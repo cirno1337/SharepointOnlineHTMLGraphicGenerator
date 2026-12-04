@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: v0.6 Visual & UX Studio, Phase 4 editor and templates (2026-12-04)
+### Added
+- Editor layout: grouped top bar, left sidebar tabs (Page, Theme, Images, Data, All) with keyboard support, Canvas Focus mode, 1440 px preview width.
+- "Add section" presets: Hero banner + CTA, KPI summary row, Quick links grid, FAQ accordion, 2:1 highlight split, Milestone timeline.
+- Team / Department Hub template; every other template (except the Compatibility Baseline) refreshed with v0.6 themes and components.
+- `docs/testing/v0.6-visual-studio-checklist.md`: gates, invariants, security pass and tenant protocol V06-T01..T08.
+### Changed
+- Accent colour moved from the top bar to the Theme tab. Image usage reads "Used in 1 image + background", "Used as background" or "Unused (not exported)".
+- Large projects update the preview after a short pause in typing, so typing stays responsive.
+### Not done
+- Tenant validation of every v0.6 construct (TENANT_TEST_REQUIRED). Tabs component (TP-009) still deferred.
+
 ## Unreleased: v0.6 Visual & UX Studio, Phase 3 images (2026-12-04)
 ### Added
 - Images stored once per project (`page.assets`, content hash), compressed in the browser (resize, WebP/JPEG/PNG, metadata removed, brightness measured). Nothing is uploaded anywhere.

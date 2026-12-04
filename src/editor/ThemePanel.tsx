@@ -46,6 +46,13 @@ export function ThemePanel({ page, dispatch }: Props) {
   return (
     <section aria-labelledby="theme-h" className="panel theme-panel" data-testid="theme-panel">
       <h2 id="theme-h">Theme</h2>
+      <div className="field theme-accent">
+        <label htmlFor="theme-accent-input">Accent</label>
+        <span className="row">
+          <input id="theme-accent-input" type="color" value={page.accent} onChange={(e) => dispatch({ type: 'page', patch: { accent: e.target.value } })} />
+          <span className="mono" aria-hidden="true">{page.accent}</span>
+        </span>
+      </div>
       <fieldset className="theme-presets">
         <legend>Look</legend>
         {THEME_PRESETS.map((id) => {

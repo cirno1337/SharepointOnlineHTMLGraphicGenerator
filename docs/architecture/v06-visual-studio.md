@@ -1,6 +1,6 @@
 # v0.6 Visual & UX Studio Upgrade: architecture and implementation spec
 
-Status: **APPROVED 2026-12-04** by the project owner with three decisions (§10). ADRs D-039..D-045 are recorded in `DECISIONS.md`. Phases 1, 2 and 3 implemented (see §7).
+Status: **APPROVED 2026-12-04** by the project owner with three decisions (§10). ADRs D-039..D-045 are recorded in `DECISIONS.md`. Phases 1-4 implemented (see §7); readiness checklist and tenant protocol: `docs/testing/v0.6-visual-studio-checklist.md`.
 
 Branch: `feature/v06-visual-studio`, cut from `feature/data-foundation` at `1aaaf7e` (v0.5 `TECHNICAL_PREVIEW_VALIDATED_ONCE`, clean tree, equal to `origin/feature/data-foundation`).
 
@@ -211,7 +211,13 @@ Original plan:
 - `page.assets`, `src/core/assets`, `src/editor/imageCompress.ts`, AssetsPanel, `image` component, section/hero image and gradient backgrounds with overlay, `scanExport` split, `data-uri-type` rule, Export Readiness budget breakdown.
 - Tests: schema limits (oversize, bad base64, SVG mime refused), dedup by hash, budget maths (per usage, CSS background emitted once), validator accepts only `data:image/(png|jpeg|webp);base64`, `<img>` without alt blocked unless decorative, export of a project at 9.9 MB / 10.1 MB, `zero-data-at-rest` and `data-boundary` with assets present, compressor tested in Playwright (real Canvas): output mime, max dimension, EXIF removed, size reduction; e2e upload > image > export > hash/size match.
 
-### Phase 4: editor UX, templates, audit
+### Phase 4: editor UX, templates, audit — IMPLEMENTED, LOCALLY_TESTED
+
+Delivered: grouped top bar (Project, History, Templates, View with Canvas Focus, Export); left sidebar as WAI-ARIA tabs (Page = section presets + outline + inspector, Theme incl. accent, Images, Data, All = every panel stacked; `?panel=` opens a tab); Canvas Focus hides both side columns and gives the preview the full width (works with the 320/768/1024/1440 px switcher); refreshed editor styles (cards, shadows, compact add-component grid, one-column theme selects); natural image usage text; six section presets in `src/core/templates/presets.ts` (hero uses h2 when the page already has an h1); all v0.6 templates refreshed with themes, icons, Hero, Link Cards, Accordion and 2:1 sections, plus the new Team / Department Hub; the Compatibility Baseline is identical to v0.5 and stays classic; `V06_LOCAL_CAPABILITIES` in the capability panel; large projects (more than 512 KB of images) render, validate and compute readiness from a copy that settles 300 ms after typing (measured: about 7 ms per keystroke with about 4.7 MB of images, about 4 ms on an empty project; before the change about 125 ms).
+
+Tests: `tests/phase4.test.ts`, `e2e/editor.spec.ts`; existing e2e specs open `?panel=all` so their stacked-panel flows are unchanged.
+
+Original plan:
 - Theme panel polish (visual swatches, preview chips), Section Presets library (hero band, KPI row, link card hub, FAQ accordion, image + text 2:1), Canvas Focus mode, refreshed templates using the new components, editor visual refresh in `styles.css`.
 - Update `capabilities.ts`, `docs/research/sharepoint-html-pages.md`, `docs/testing/real-tenant-baseline.md` with the v0.6 tenant checklist, CHANGELOG, IMPLEMENTATION_STATUS, release checklist `docs/testing/v0.6-visual-studio-checklist.md`.
 - Tests: templates export-valid in both profiles, axe over editor (Theme panel, Icon picker, Assets panel, presets dialog) and every template export, keyboard-only path for the new panels, 320/768/1024/1440 sweep, adversarial security pass, performance check that a 5 MB-asset project keeps editor typing responsive.

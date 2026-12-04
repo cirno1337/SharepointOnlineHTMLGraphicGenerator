@@ -63,7 +63,7 @@ export const CAPABILITIES: readonly Capability[] = [
     id: 'same-domain-images',
     label: 'Images as base64 or same-domain URLs',
     status: 'CONFIRMED',
-    notes: 'Studio v0.1 has no image component; will emit data: URIs when added.',
+    notes: 'Stated by Microsoft. Since v0.6 Studio embeds re-encoded base64 PNG/JPEG/WebP only (image component, Hero/Section backgrounds). The Studio use is LOCALLY_TESTED; tenant rendering is TENANT_TEST_REQUIRED (V06-T06, V06-T07).',
     source: SUPPORT,
   },
   {
@@ -109,6 +109,20 @@ export const CAPABILITIES: readonly Capability[] = [
     notes: 'Not stated; likely blocked. Export validator flags external resources as errors.',
     source: SUPPORT,
   },
+];
+
+/**
+ * v0.6 visual constructs. None is stated or denied by Microsoft for HTML Pages; all are LOCALLY_TESTED (unit, real-browser,
+ * axe) and TENANT_TEST_REQUIRED. Status UNKNOWN means: not claimed as SharePoint compatible until a tenant test passes.
+ * See docs/testing/v0.6-visual-studio-checklist.md.
+ */
+export const V06_LOCAL_CAPABILITIES: readonly Capability[] = [
+  { id: 'v06-theme-css', label: 'Theme CSS: custom properties, system font stacks, radius, shadows (V06-T01, V06-T02)', status: 'UNKNOWN', notes: 'LOCALLY_TESTED. No web fonts, no url(), no colour functions. TENANT_TEST_REQUIRED.', source: 'Studio v0.6 (local tests)' },
+  { id: 'v06-inline-svg-icons', label: 'Inline SVG icons (Lucide subset) (V06-T03)', status: 'UNKNOWN', notes: 'LOCALLY_TESTED. Inline SVG charts already rendered in v0.5 tenant tests; icons not yet tested. TENANT_TEST_REQUIRED.', source: 'Studio v0.6 (local tests)' },
+  { id: 'v06-details-summary', label: 'Accordion with <details>/<summary> (V06-T04)', status: 'UNKNOWN', notes: 'LOCALLY_TESTED with JavaScript disabled. Sanitizer, keyboard and edit-mode behaviour in SharePoint: TENANT_TEST_REQUIRED.', source: 'Studio v0.6 (local tests)' },
+  { id: 'v06-layout-css', label: '2fr/1fr grids, aspect-ratio, object-fit, gradients, ::before strips (V06-T05)', status: 'UNKNOWN', notes: 'LOCALLY_TESTED at 320/768/1024/1440 px. TENANT_TEST_REQUIRED.', source: 'Studio v0.6 (local tests)' },
+  { id: 'v06-embedded-images', label: 'Embedded data:image PNG/JPEG/WebP in <img> and CSS backgrounds (V06-T06, V06-T07)', status: 'UNKNOWN', notes: 'Base64 images are stated as supported; WebP, CSS background data URIs and edit-mode image editing are TENANT_TEST_REQUIRED.', source: SUPPORT },
+  { id: 'v06-large-pages', label: 'Pages close to the 10 MB limit (V06-T08)', status: 'UNKNOWN', notes: 'Validator: 8 MB warning, 10 MB error; images 5 MB hard. Load time and upload behaviour in SharePoint: TENANT_TEST_REQUIRED.', source: SUPPORT },
 ];
 
 export const MAX_HTML_BYTES = 10 * 1024 * 1024;

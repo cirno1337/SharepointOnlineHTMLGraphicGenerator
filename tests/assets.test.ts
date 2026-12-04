@@ -50,6 +50,10 @@ describe('asset schema (D-043/D-044)', () => {
     const p = page([img(asset('1').id)], [asset('1', PNG_1PX, { label: 'team.png', luminance: 0.42 })]);
     const r = parseProject(JSON.parse(JSON.stringify(p)));
     expect(r.ok && r.project.page.assets?.[0]?.luminance).toBe(0.42);
+    // editor-only metadata (file name, luminance) never reaches the export
+    const html = renderPage(p, ctx);
+    expect(html).not.toContain('team.png');
+    expect(html).not.toContain('0.42');
   });
 });
 

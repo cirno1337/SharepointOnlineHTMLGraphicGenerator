@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useReducer, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import { isDataComponent, type DataComponent } from '../core/data/binding';
 import { resolveData, type DataContext, type PreviewSample } from '../core/data/viewModel';
 import { applyRefresh, planRefresh, type RefreshPlan } from '../core/excel/refresh';
@@ -7,7 +7,7 @@ import { exportContext, renderPage } from '../core/export/render';
 import { computeExportReadiness } from '../core/exportReadiness';
 import { compileManifest } from '../core/livedata/manifest';
 import { buildMockResults, mockFixtureWorkbook, mockInjectionScript, type MockScenario } from '../core/livedata/mock';
-import { emptyProject, findComponent, flattenComponents, LEGACY_CELL_NOTICE, parseProject, type Component, projectAtRest } from '../core/project';
+import { emptyProject, findComponent, flattenComponents, LEGACY_CELL_NOTICE, parseProject, type Component, type Project, projectAtRest } from '../core/project';
 import { BASELINE_TEMPLATE_NAME, buildBaselineProject } from '../core/templates/baseline';
 import { buildTemplateProject, TEMPLATE_CATALOG, type TemplateId } from '../core/templates/catalog';
 import { validateHtml, validateProject } from '../core/validate';
@@ -24,10 +24,26 @@ import { historyReducer, initHistory } from './state';
 import { TenantExportPanel } from './TenantExportPanel';
 import { ThemePanel } from './ThemePanel';
 import { AssetsPanel } from './AssetEditors';
+import { SectionPresetPicker } from './SectionPresetPicker';
+import { isSideTab, SideTabs, type SideTab } from './SideTabs';
 import { ExportProfileControl } from './ExportProfileControl';
 import { WorkbookPanel, type Pick } from './WorkbookPanel';
 
 const LiveDataPanel = lazy(() => import('./LiveDataPanel').then((m) => ({ default: m.LiveDataPanel })));
+
+/** Encoded image bytes above which the preview and validation wait for a short pause in typing. */
+const HEAVY_PROJECT_BYTES = 512 * 1024;
+const SETTLE_MS = 300;
+
+function useSettledProject(p: Project): Project {
+  const heavy = (p.page.assets ?? []).reduce((n, a) => n + a.base64.length, 0) > HEAVY_PROJECT_BYTES;
+  const [settled, setSettled] = useState(p);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSettled(p), heavy ? SETTLE_MS : 0);
+    return () => window.clearTimeout(t);
+  }, [p, heavy]);
+  return heavy ? settled : p;
+}
 
 export function App() {
   const [history, dispatch] = useReducer(historyReducer, undefined, () => initHistory(emptyProject()));
@@ -40,6 +56,14 @@ export function App() {
 
   const [scenario, setScenario] = useState<MockScenario>('ok');
   const [showStart, setShowStart] = useState(true);
+  // v0.6 editor layout: left sidebar tabs and Canvas Focus (side panels hidden, preview full width)
+  // ?panel=data|theme|images|all opens a tab directly (also used by the end-to-end tests)
+  const [tab, setTab] = useState<SideTab>(() => {
+    const q = new URLSearchParams(window.location.search).get('panel');
+    return isSideTab(q) ? q : 'page';
+  });
+  const showTab = (t: SideTab) => tab === t || tab === 'all';
+  const [focusMode, setFocusMode] = useState(false);
 
   // Memory-only preview rows for data-bound components. Never saved, never exported; cleared when a project is loaded.
   const [previews, setPreviews] = useState<Record<string, PreviewSample | 'expired'>>({});
@@ -69,8 +93,11 @@ export function App() {
   }, [previews, connectedIds, project.page.dataSources]);
 
   // html is what an export would contain (no preview rows): it is what gets validated. The canvas shows ditorHtml.
-  const html = useMemo(() => renderPage(project, undefined, undefined, { listLive: LIST_LIVE_ENABLED }), [project]);
-  const editorHtml = useMemo(() => renderPage(project, undefined, dataCtx), [project, dataCtx]);
+  // Rendering, validation and readiness of a page with large embedded images follow a settled copy of the project, so
+  // typing stays responsive; smaller pages update on every keystroke exactly as before.
+  const rendered = useSettledProject(project);
+  const html = useMemo(() => renderPage(rendered, undefined, undefined, { listLive: LIST_LIVE_ENABLED }), [rendered]);
+  const editorHtml = useMemo(() => renderPage(rendered, undefined, dataCtx), [rendered, dataCtx]);
   const allComponents = useMemo(() => flattenComponents(project.page.components), [project.page.components]);
   const dataNeeds = useMemo(() => {
     const out = new Map<string, { name: string; state: 'needs-sample' | 'needs-reconnect' | 'preview-expired'; count: number }>();
@@ -85,12 +112,12 @@ export function App() {
     return [...out.entries()];
   }, [allComponents, project.page.dataSources, dataCtx]);
   const issues = useMemo(
-    () => [...validateProject(project, { liveEnabled: LIVE_ENABLED, listLiveEnabled: LIST_LIVE_ENABLED }), ...validateHtml(html, { profile: project.page.exportProfile })],
-    [project, html],
+    () => [...validateProject(rendered, { liveEnabled: LIVE_ENABLED, listLiveEnabled: LIST_LIVE_ENABLED }), ...validateHtml(html, { profile: rendered.page.exportProfile })],
+    [rendered, html],
   );
   const readiness = useMemo(
-    () => computeExportReadiness(project, html, issues, { liveEnabled: LIVE_ENABLED, listLiveEnabled: LIST_LIVE_ENABLED, dataCtx }),
-    [project, html, issues, dataCtx],
+    () => computeExportReadiness(rendered, html, issues, { liveEnabled: LIVE_ENABLED, listLiveEnabled: LIST_LIVE_ENABLED, dataCtx }),
+    [rendered, html, issues, dataCtx],
   );
   const interactive = project.page.exportProfile === 'interactive-safe';
   // Mock LiveData preview only: sanitized fixture or the locally imported workbook, never SharePoint.
@@ -149,10 +176,14 @@ export function App() {
     });
   }
 
-  function focusElement(id: string) {
-    const el = document.getElementById(id);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    el?.focus();
+  function focusElement(id: string, inTab?: SideTab) {
+    if (inTab && tab !== 'all') setTab(inTab);
+    setFocusMode(false);
+    window.setTimeout(() => {
+      const el = document.getElementById(id);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+    }, 0);
   }
 
   async function openProject(file: File | undefined) {
@@ -180,52 +211,64 @@ export function App() {
   return (
     <>
       <header className="topbar">
-        <h1>SharePoint HTML Studio</h1>
-        <label className="field inline">
-          Project name
-          <input value={project.name} onChange={(e) => dispatch({ type: 'rename', name: e.target.value })} />
-        </label>
-        <label className="field inline">
-          Page title
-          <input value={project.page.title} onChange={(e) => dispatch({ type: 'page', patch: { title: e.target.value } })} />
-        </label>
-        <label className="field inline">
-          Accent
-          <input type="color" value={project.page.accent} onChange={(e) => dispatch({ type: 'page', patch: { accent: e.target.value } })} />
-        </label>
-        <button type="button" onClick={saveProject}>
-          Save project
-        </button>
-        <label className="field inline">
-          Open project
-          <input
-            type="file"
-            accept="application/json,.json"
-            data-testid="open-project"
-            onChange={(e) => {
-              void openProject(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-        </label>
-        <button type="button" onClick={() => dispatch({ type: 'undo' })} disabled={history.past.length === 0}>
-          Undo
-        </button>
-        <button type="button" onClick={() => dispatch({ type: 'redo' })} disabled={history.future.length === 0}>
-          Redo
-        </button>
-        <button type="button" onClick={() => setShowStart((v) => !v)} aria-expanded={showStart}>
-          {showStart ? 'Hide start' : 'Start / Templates'}
-        </button>
-        <button type="button" onClick={loadBaseline}>
-          Load “{BASELINE_TEMPLATE_NAME}” template
-        </button>
-        <button type="button" className="primary" onClick={exportHtml} disabled={hasErrors} aria-describedby="export-hint">
-          Export HTML
-        </button>
-        <span id="export-hint" className="muted">
-          {hasErrors ? 'Fix validation errors to export.' : interactive ? 'Single self-contained file with Studio’s inline LiveData runtime (experimental).' : 'Single self-contained file, no scripts.'}
-        </span>
+        <div className="topbar__brand">
+          <h1>SharePoint HTML Studio</h1>
+          <span className="topbar__tag">v0.6 preview</span>
+        </div>
+        <div className="topbar__group topbar__group--project" role="group" aria-label="Project">
+          <label className="field inline">
+            Project name
+            <input value={project.name} onChange={(e) => dispatch({ type: 'rename', name: e.target.value })} />
+          </label>
+          <label className="field inline">
+            Page title
+            <input value={project.page.title} onChange={(e) => dispatch({ type: 'page', patch: { title: e.target.value } })} />
+          </label>
+          <button type="button" onClick={saveProject}>
+            Save project
+          </button>
+          <label className="field inline file-field">
+            Open project
+            <input
+              type="file"
+              accept="application/json,.json"
+              data-testid="open-project"
+              onChange={(e) => {
+                void openProject(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </div>
+        <div className="topbar__group" role="group" aria-label="History">
+          <button type="button" onClick={() => dispatch({ type: 'undo' })} disabled={history.past.length === 0}>
+            Undo
+          </button>
+          <button type="button" onClick={() => dispatch({ type: 'redo' })} disabled={history.future.length === 0}>
+            Redo
+          </button>
+        </div>
+        <div className="topbar__group" role="group" aria-label="Templates">
+          <button type="button" onClick={() => setShowStart((v) => !v)} aria-expanded={showStart}>
+            {showStart ? 'Hide start' : 'Start / Templates'}
+          </button>
+          <button type="button" onClick={loadBaseline}>
+            Load “{BASELINE_TEMPLATE_NAME}” template
+          </button>
+        </div>
+        <div className="topbar__group" role="group" aria-label="View">
+          <button type="button" className="toggle" aria-pressed={focusMode} onClick={() => setFocusMode((v) => !v)} data-testid="canvas-focus">
+            Canvas focus
+          </button>
+        </div>
+        <div className="topbar__export">
+          <button type="button" className="primary" onClick={exportHtml} disabled={hasErrors} aria-describedby="export-hint">
+            Export HTML
+          </button>
+          <span id="export-hint" className="muted">
+            {hasErrors ? 'Fix validation errors to export.' : interactive ? 'Single self-contained file with Studio’s inline LiveData runtime (experimental).' : 'Single self-contained file, no scripts.'}
+          </span>
+        </div>
       </header>
       <div role="status" aria-live="polite" className={message ? `banner ${message.kind}` : 'sr-only'}>
         {message?.text}
@@ -237,15 +280,23 @@ export function App() {
             onToggle={() => setShowStart(false)}
             onBlankProject={startBlankProject}
             onSelectTemplate={loadTemplate}
-            onConnectList={() => focusElement('ds-url')}
-            onImportWorkbook={() => focusElement('wb-import')}
+            onConnectList={() => focusElement('ds-url', 'data')}
+            onImportWorkbook={() => focusElement('wb-import', 'data')}
             liveEnabled={LIVE_ENABLED}
             listLiveEnabled={LIST_LIVE_ENABLED}
           />
         </div>
-        <div className="layout">
-        <div className="col">
-          <ThemePanel page={project.page} dispatch={dispatch} />
+        <div className={`layout${focusMode ? ' layout--focus' : ''}`}>
+        <div className="col sidebar" hidden={focusMode}>
+          <SideTabs tab={tab} onTab={setTab} imageCount={(project.page.assets ?? []).length} sourceCount={project.page.dataSources.length} />
+          <div role="tabpanel" id="tabpanel-page" aria-labelledby="tab-page" hidden={!showTab('page')} className="tabpanel">
+          <SectionPresetPicker
+            hasH1={allComponents.some((c) => (c.type === 'heading' || c.type === 'hero') && c.level === 1)}
+            onInsert={(cs) => {
+              for (const c of cs) dispatch({ type: 'insert', component: c });
+              if (cs[0]) setSelectedId(cs[0].id);
+            }}
+          />
           <Outline components={project.page.components} selectedId={selectedId} onSelect={setSelectedId} dispatch={dispatch} liveEnabled={LIVE_ENABLED} />
           <Inspector
             component={selected}
@@ -268,7 +319,14 @@ export function App() {
             assets={project.page.assets ?? []}
             onDataSourceChange={(ds) => dispatch({ type: 'page', patch: { dataSources: project.page.dataSources.map((d) => (d.id === ds.id ? ds : d)) } })}
           />
-          <AssetsPanel project={project} dispatch={dispatch} />
+          </div>
+          <div role="tabpanel" id="tabpanel-theme" aria-labelledby="tab-theme" hidden={!showTab('theme')} className="tabpanel">
+            <ThemePanel page={project.page} dispatch={dispatch} />
+          </div>
+          <div role="tabpanel" id="tabpanel-images" aria-labelledby="tab-images" hidden={!showTab('images')} className="tabpanel">
+            <AssetsPanel project={rendered} dispatch={dispatch} currentAssets={project.page.assets ?? []} />
+          </div>
+          <div role="tabpanel" id="tabpanel-data" aria-labelledby="tab-data" hidden={!showTab('data')} className="tabpanel">
           <DataSourcesPanel
             dataSources={project.page.dataSources}
             dispatch={dispatch}
@@ -302,6 +360,7 @@ export function App() {
             onPick={setPick}
             onRefresh={(wb) => setPlan({ plan: planRefresh(project, wb), fileName: wb.fileName })}
           />
+          </div>
         </div>
         <div className="col wide">
           {dataNeeds.length > 0 && (
@@ -322,9 +381,9 @@ export function App() {
               ))}
             </section>
           )}
-          <Preview html={editorHtml} interactive={interactive} mockScript={mockScript} />
+          <Preview html={editorHtml} interactive={interactive} mockScript={mockScript} focus={focusMode} />
         </div>
-        <div className="col">
+        <div className="col" hidden={focusMode}>
           {plan && (
             <RefreshPanel
               plan={plan.plan}
@@ -348,6 +407,7 @@ export function App() {
             onExport={exportHtml}
             onConfigureDataMode={(sourceId) => {
               setModeRequest({ ...(sourceId ? { sourceId } : {}), tick: Date.now() });
+              if (tab !== 'all') setTab('data');
               window.setTimeout(() => {
                 const el = document.getElementById('source-modes') ?? document.getElementById('ds-url');
                 el?.scrollIntoView({ behavior: 'smooth', block: 'center' });

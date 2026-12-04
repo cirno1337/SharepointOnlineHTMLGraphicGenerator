@@ -21,7 +21,7 @@ const observed = () => ({ [ITEM_URL]: OBSERVED_LD09_RESULT });
 const withContent = (content: string) => ({ [ITEM_URL]: { format: 'xlsx-sheets', content, metadata: null } });
 
 async function enableLiveAndAddSource(page: Page) {
-  await page.goto(FLAGGED);
+  await page.goto(`${FLAGGED}/?panel=all`);
   await page.getByRole('radio', { name: /SharePoint Live Excel, experimental/ }).check();
   await page.getByLabel('Display name').fill('Synthetic status');
   await page.getByLabel('Workbook file name (with extension)').fill('status.xlsx');
@@ -84,7 +84,7 @@ async function openAsHost(page: Page, path: string, results: unknown | undefined
 }
 
 test('the default build has no LiveData UI (feature disabled by default)', async ({ page }) => {
-  await page.goto(DEFAULT);
+  await page.goto(`${DEFAULT}/?panel=all`);
   await expect(page.getByRole('heading', { name: 'SharePoint HTML Studio' })).toBeVisible();
   await expect(page.getByTestId('live-panel')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Live KPI/ })).toHaveCount(0);
@@ -92,7 +92,7 @@ test('the default build has no LiveData UI (feature disabled by default)', async
 });
 
 test('flagged build: experimental panel, warning, Snapshot is the default mode', async ({ page }) => {
-  await page.goto(FLAGGED);
+  await page.goto(`${FLAGGED}/?panel=all`);
   const panel = page.getByTestId('live-panel');
   await expect(panel).toBeVisible();
   await expect(panel.getByText('Experimental', { exact: true })).toBeVisible();
@@ -105,7 +105,7 @@ test('flagged build: experimental panel, warning, Snapshot is the default mode',
 });
 
 test('invalid and unsafe sources are rejected, and no source is added', async ({ page }) => {
-  await page.goto(FLAGGED);
+  await page.goto(`${FLAGGED}/?panel=all`);
   await page.getByRole('radio', { name: /SharePoint Live Excel, experimental/ }).check();
   await page.getByLabel('Workbook file name (with extension)').fill('status.xlsx');
   await page.getByRole('checkbox', { name: /I understand this uses an undocumented/ }).check();
@@ -243,7 +243,7 @@ test('a deprecated A1 selector loads with a warning, stays blocked, is not conve
   const kpi = legacy.page.components.find((c: { id: string }) => c.id === 'old');
   delete kpi.selector;
   kpi.cell = 'B7';
-  await page.goto(FLAGGED);
+  await page.goto(`${FLAGGED}/?panel=all`);
   await page.getByTestId('open-project').setInputFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(legacy)) });
   await expect(page.getByText(/used a removed cell-address selection/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export HTML' })).toBeDisabled();
@@ -320,7 +320,7 @@ test('exported runtime: hostile labels and values stay inert text, and one faili
 });
 
 test('validation blocks export when a Live KPI has no valid source; saving a project with sources warns', async ({ page }) => {
-  await page.goto(FLAGGED);
+  await page.goto(`${FLAGGED}/?panel=all`);
   await page.getByRole('radio', { name: /SharePoint Live Excel, experimental/ }).check();
   await page.getByRole('button', { name: 'Add Live KPI (experimental)' }).click();
   await expect(page.getByRole('button', { name: 'Export HTML' })).toBeDisabled();

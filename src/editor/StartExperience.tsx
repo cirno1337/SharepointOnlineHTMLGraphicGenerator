@@ -27,7 +27,7 @@ export function StartExperience({
       <div className="start-header">
         <div>
           <h2 id="start-h">
-            Start a page <span className="badge badge-experimental">v0.5 Technical Preview</span>
+            Start a page <span className="badge badge-experimental">v0.6 Visual Studio preview</span>
           </h2>
           <p className="muted">
             Build self-contained HTML pages for SharePoint Online Site Pages. No automatic tenant connection is ever made; Static Safe (manual or snapshot) is the recommended default.

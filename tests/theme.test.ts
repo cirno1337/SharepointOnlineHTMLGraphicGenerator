@@ -14,7 +14,9 @@ const ACCENTS = ['#0f6cbd', '#ffcc00', '#00ff00', '#ffffff', '#000000', '#c239b3
 const ctx = { exportedAt: '2026-12-04T09:00:00.000Z', studioBuild: '0.6.0+test' };
 
 function withTheme(theme: Theme | undefined, accent = '#0f6cbd', base: Project = buildTemplateProject('technical-preview-demo')): Project {
-  return { ...base, page: { ...base.page, accent, ...(theme ? { theme } : {}) } };
+  const page = { ...base.page, accent, ...(theme ? { theme } : {}) };
+  if (!theme) delete page.theme;
+  return { ...base, page };
 }
 
 describe('WCAG contrast maths', () => {

@@ -122,8 +122,16 @@ export function OverlaySelect({ value, onChange }: { value: (typeof IMAGE_OVERLA
   );
 }
 
+/** Natural usage text: "Used as background", "Used in 2 images + background", "Unused (not exported)". */
+export function usageText(imageUses: number, background: boolean): string {
+  if (imageUses === 0 && !background) return 'Unused (not exported)';
+  if (imageUses === 0) return 'Used as background';
+  const images = `Used in ${imageUses} image${imageUses === 1 ? '' : 's'}`;
+  return background ? `${images} + background` : images;
+}
+
 /** Page images: sizes, usage, the embedded-image budget, and removal of unused images. */
-export function AssetsPanel({ project, dispatch }: { project: Project; dispatch: (a: Action) => void }) {
+export function AssetsPanel({ project, dispatch, currentAssets }: { project: Project; dispatch: (a: Action) => void; /** The live asset list (project may be a settled copy). */ currentAssets?: readonly Asset[] }) {
   const assets = project.page.assets ?? [];
   const budget = assetBudget(project);
   const pct = Math.min(100, Math.round((budget.embeddedBytes / MAX_EMBEDDED_ENCODED_BYTES) * 100));
@@ -149,11 +157,12 @@ export function AssetsPanel({ project, dispatch }: { project: Project; dispatch:
                     <br />
                     <span className="muted">
                       {a.width}×{a.height}, {formatBytes(dataUri(a).length)}
-                      {used ? `, used ${e.imageUses} time(s)${e.background ? ' + background' : ''}` : ', not used (not exported)'}
+                      {', '}
+                      {usageText(e?.imageUses ?? 0, e?.background ?? false)}
                     </span>
                   </span>
                   {!used && (
-                    <button type="button" onClick={() => dispatch({ type: 'page', patch: { assets: assets.filter((x) => x.id !== a.id) } })}>
+                    <button type="button" onClick={() => dispatch({ type: 'page', patch: { assets: (currentAssets ?? assets).filter((x) => x.id !== a.id) } })}>
                       Remove {a.label || 'image'}
                     </button>
                   )}

@@ -69,7 +69,7 @@ async function startCompanion(runner: CliOperationRunner) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(STUDIO);
+  await page.goto(`${STUDIO}/?panel=all`);
 });
 
 test('a pasted list URL is parsed locally and bad URLs are explained', async ({ page }) => {

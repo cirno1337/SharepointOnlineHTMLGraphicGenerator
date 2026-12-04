@@ -77,7 +77,9 @@ test('upload is compressed in the browser: WebP, resized, metadata removed, smal
   await page.getByRole('combobox', { name: 'Background', exact: true }).selectOption('image');
   await page.getByRole('radiogroup', { name: /Hero background image: uploaded images/ }).getByRole('radio').first().check();
   await expect.poll(() => srcdoc(page)).toMatch(/sphs-hero--image sphs-imgbg sphs-imgbg--(dark|light) sphs-bg-a_[0-9a-f]{16}/);
-  await expect(page.getByTestId('assets-panel')).toContainText('used 1 time(s) + background');
+  await page.getByRole('tab', { name: /Images/ }).click();
+  await expect(page.getByTestId('assets-panel')).toContainText('Used in 1 image + background');
+  await page.getByRole('tab', { name: 'Page' }).click();
 
   // Export Readiness size breakdown
   const breakdown = page.getByTestId('size-breakdown');
@@ -144,6 +146,7 @@ test('axe: the Inspector with the image editor and the Images panel has no viola
   await page.getByRole('button', { name: /^Image: no alt text/ }).click();
   await page.getByLabel(/Upload an image/).first().setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: original });
   await expect(page.getByText(/Added \d+×\d+/)).toBeVisible({ timeout: 15000 });
+  await page.getByRole('tab', { name: 'All' }).click();
   await page.addScriptTag({ content: AXE });
   const v = await page.evaluate(async () => {
     const w = window as unknown as { axe: { run: (c: Element, o: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
