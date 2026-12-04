@@ -1,13 +1,25 @@
 import { z } from 'zod';
 
 /**
- * Embedded raster images (v0.6 Phase 3, D-043/D-044). A project stores each image once, keyed by a SHA-256 prefix;
- * the exporter embeds it as a `data:image/...;base64,` URI, which the unchanged CSP (`img-src data:`) allows.
+ * Embedded raster images (v0.6 Phase 3, D-043/D-044, D-046). A project stores each image once, keyed by a SHA-256 prefix;
+ * the exporter embeds JPEG or PNG as a `data:image/...;base64,` URI (WebP is accepted in draft project JSONs for
+ * backward compatibility on load, then blocked by validation because SharePoint's extraction pipeline does not support
+ * WebP). Pages with embedded images omit Studio's <meta> CSP so SharePoint can serve extracted Site Assets.
  * All caps are measured on the ENCODED base64 string, because those are the bytes that count against the 10 MB HTML
- * limit. SVG and every non-raster type are refused; uploads are always re-encoded in the editor.
+ * limit. SVG and every non-raster type are refused; uploads are always re-encoded in the editor as JPEG or PNG.
  */
 export const ASSET_MIME = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export type AssetMime = (typeof ASSET_MIME)[number];
+export const EXPORTABLE_ASSET_MIME = ['image/png', 'image/jpeg'] as const;
+export function isExportableAssetMime(mime: AssetMime): boolean {
+  return mime === 'image/png' || mime === 'image/jpeg';
+}
+
+export const SITE_ASSETS_NOTICE =
+  'SharePoint Online extracts embedded images into the site’s Site Assets library as separate files on upload; deleting the page later does not automatically delete the extracted asset folder. Studio’s <meta> CSP tag is omitted for pages with images so SharePoint can serve those extracted assets (SharePoint’s platform CSP still applies).';
+
+export const CSP_OMITTED_REASON =
+  'Omitted because the page embeds images; SharePoint Online extracts base64 images to Site Assets and serves rewritten URLs blocked by img-src data: (SharePoint platform CSP still applies).';
 
 const MB = 1024 * 1024;
 /** Per asset, encoded bytes: hard limit and soft warning (owner decision 2026-12-04). */
@@ -60,8 +72,8 @@ export function dataUri(a: Pick<Asset, 'mime' | 'base64'>): string {
   return `data:${a.mime};base64,${a.base64}`;
 }
 
-/** An allowed embedded image URI: raster type, base64, nothing else (validator and scanExport share this). */
-export const DATA_IMAGE_URI = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+/** An allowed embedded image URI in exported HTML: PNG or JPEG base64 only (D-046; WebP disallowed in exports). */
+export const DATA_IMAGE_URI = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export function formatBytes(n: number): string {
   if (n >= MB) return `${(n / MB).toFixed(2)} MB`;

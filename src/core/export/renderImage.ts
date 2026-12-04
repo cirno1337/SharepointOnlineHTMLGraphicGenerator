@@ -3,8 +3,8 @@ import { flattenComponents, type Component, type Project } from '../project';
 import { escapeHtml } from './escape';
 
 /**
- * Embedded images (v0.6 Phase 3, D-043/D-044): the `image` component and image backgrounds for Hero and Section.
- * Every image is a re-encoded PNG/JPEG/WebP data URI from `page.assets`; nothing else can become an image source.
+ * Embedded images (v0.6 Phase 3, D-043/D-044, D-046): the `image` component and image backgrounds for Hero and Section.
+ * Every exported image is a re-encoded PNG/JPEG data URI from `page.assets`; nothing else can become an image source.
  * A background image is emitted once per asset as a CSS class (`.sphs-bg-<id>`); each <img> usage embeds its bytes.
  */
 

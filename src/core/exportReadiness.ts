@@ -8,7 +8,7 @@ import { compileManifest } from './livedata/manifest';
 import { flattenComponents, type ExportProfile, type Project } from './project';
 import { percentOfLimit } from './tenant/report';
 import { assetBudget } from './export/renderImage';
-import { MAX_EMBEDDED_ENCODED_BYTES } from './assets/schema';
+import { CSP_OMITTED_REASON, MAX_EMBEDDED_ENCODED_BYTES } from './assets/schema';
 import { scanExport, type Issue } from './validate';
 
 export interface ReadinessSourceState {
@@ -396,7 +396,7 @@ export function computeExportReadiness(
         errors.length > 0
           ? 'Blocked by local validation errors. Resolve errors before testing in SharePoint.'
           : 'Local checks pass; real SharePoint tenant upload is not verified locally.',
-      cspSummary: interactive ? INTERACTIVE_CSP : STATIC_CSP,
+      cspSummary: scan.embeddedImageCount > 0 ? CSP_OMITTED_REASON : interactive ? INTERACTIVE_CSP : STATIC_CSP,
     },
     dataAtRest: {
       rowsEmbeddedInHtml,

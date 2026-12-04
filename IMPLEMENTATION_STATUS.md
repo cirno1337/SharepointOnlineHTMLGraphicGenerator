@@ -119,6 +119,10 @@ Agent branch `agent/technical-preview-v0.5` reviewed independently and merged in
 ## 2026-11-30 v0.5 milestone closed
 v0.5 = `TECHNICAL_PREVIEW_VALIDATED_ONCE` (one tenant, one test site, one synthetic list, one Bridge installation, one AUTHOR environment). Release notes and known limitations: `docs/releases/v0.5-technical-preview.md`. Package version stays 0.2.0; no tag; `main` not merged. v0.6 not started.
 
+## 2026-12-04 v0.6 Visual & UX Studio (branch `feature/v06-visual-studio`)
+Phases 1-4 implemented and locally tested (`docs/architecture/v06-visual-studio.md`). Tenant run 1 (`docs/testing/v0.6-visual-studio-checklist.md` §6): `V06-T01`, `V06-T02`, `V06-T03`, `V06-T04` (view mode; edit mode partial), and `V06-T05` PASS (`TENANT_OBSERVED_ONCE`); `V06-T06`..`V06-T08` hit finding `F-V06-1` (SharePoint extracts base64 images to `Site Assets` and rewrites URLs; Studio's `img-src data:` meta CSP blocked them and WebP was unsupported).
+`F-V06-1` (`FIX_IMPLEMENTED_LOCAL`, ADR D-046): editor compressor outputs JPEG (opaque) or PNG (transparency) only; draft `image/webp` assets load safely and are blocked by `validateProject` (`asset-unsupported-format`); `validateHtml` allows `data:image/(png|jpeg);base64,` only; image-bearing exports omit Studio's `<meta>` CSP while zero-image exports stay byte-identical; `Images` and `Export Readiness` explain `Site Assets` extraction and CSP omission. Readiness: `V06-T06`..`V06-T08` `READY_FOR_RETEST`.
+
 ## v0.6 Visual & UX Studio (branch feature/v06-visual-studio, from 1aaaf7e)
 Baseline at 1aaaf7e (2026-12-04): unit 616, bridge 78, Playwright 57, all green. Spec `docs/architecture/v06-visual-studio.md` approved 2026-12-04 (D-039..D-045).
 - **Phase 1 themes: LOCALLY_TESTED.** Theme engine, typography, contrast guard, Theme panel, classic byte-identical golden tests. TENANT_TEST_REQUIRED: V06-T01 (theme CSS in a SharePoint HTML Page), V06-T02 (system font fallbacks).

@@ -344,7 +344,9 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
   const visual = visualUse(all);
   const hasIcons = all.some((c) => 'icon' in c && c.icon !== undefined) || all.some((c) => c.type === 'linkCards');
   const extra = themeExtraCss(theme, { data: all.some(isDataComponent), sections: hasSections, timelines: hasTimelines, live: interactive && (hasLive || hasListLive), linkCards: visual.linkCards, accordion: visual.accordion, calloutTones: visual.callout });
-  const vcss = [visualCss(visual, hasIcons), all.some((c) => c.type === 'image') ? IMAGE_CSS : '', backgroundAssetIds(project).length > 0 ? `${IMAGE_BG_CSS}\n${backgroundCss(project, opts.assets)}` : ''].filter(Boolean).join('\n');
+  const bgCss = backgroundAssetIds(project).length > 0 ? backgroundCss(project, opts.assets) : '';
+  const hasEmbeddedImages = bgCss.length > 0 || body.includes('src="data:image/');
+  const vcss = [visualCss(visual, hasIcons), all.some((c) => c.type === 'image') ? IMAGE_CSS : '', bgCss ? `${IMAGE_BG_CSS}\n${bgCss}` : ''].filter(Boolean).join('\n');
   const cssTemplate =
     CSS +
     (interactive && (hasLive || hasListLive) ? `\n${LIVE_CSS}` : '') +
@@ -362,12 +364,12 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
   }
   const runtimes = [interactive && hasLive ? `<script>\n${RUNTIME_SOURCE}\n</script>` : '', hasListLive ? `<script>\n${LIST_RUNTIME_SOURCE}\n</script>` : ''].filter(Boolean);
   const scripts = runtimes.length > 0 ? `\n${manifestTag}\n${runtimes.join('\n')}` : '';
+  const cspMeta = hasEmbeddedImages ? '' : `\n<meta http-equiv="Content-Security-Policy" content="${interactive ? INTERACTIVE_CSP : STATIC_CSP}">`;
   return `<!doctype html>
 <html lang="${escapeHtml(lang)}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="${interactive ? INTERACTIVE_CSP : STATIC_CSP}">
+<meta name="viewport" content="width=device-width, initial-scale=1">${cspMeta}
 <meta name="generator" content="SharePoint HTML Studio">${body.includes('<svg class="sphs-icon') ? `\n${ICON_NOTICE}` : ''}
 <title>${escapeHtml(page.title)}</title>
 <style>

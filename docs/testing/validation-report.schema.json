@@ -49,7 +49,16 @@
           "pattern": "^[0-9a-f]{64}$"
         },
         "csp": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cspOmittedReason": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -58,7 +67,8 @@
         "limitBytes",
         "percentOfLimit",
         "sha256",
-        "csp"
+        "csp",
+        "cspOmittedReason"
       ],
       "additionalProperties": false
     },

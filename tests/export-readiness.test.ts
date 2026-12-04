@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { DataKpiComponent, DataTableComponent } from '../src/core/data/binding';
 import { buildSnapshot } from '../src/core/data/snapshot';
 import type { DataSource } from '../src/core/data/types';
+import { CSP_OMITTED_REASON } from '../src/core/assets/schema';
 import { computeExportReadiness } from '../src/core/exportReadiness';
-import { renderPage } from '../src/core/export/render';
+import { renderPage, STATIC_CSP } from '../src/core/export/render';
 import { listSpItemUrl } from '../src/core/livedata/list/provider';
 import { emptyProject, type Project } from '../src/core/project';
 import { validateHtml, validateProject } from '../src/core/validate';
@@ -41,6 +42,25 @@ describe('computeExportReadiness (TP-005)', () => {
     expect(r.dataAtRest.sourceIdentifiersEmbedded).toBe(false);
     expect(r.sharePointCompatibility.status).toBe('unverified-local-pass');
     expect(r.sharePointCompatibility.summary).not.toMatch(/production|verified in sharepoint/i);
+    expect(r.sharePointCompatibility.cspSummary).toBe(STATIC_CSP);
+  });
+
+  it('reports omitted CSP summary when the page embeds images', () => {
+    const base = emptyProject();
+    const asset = { id: 'a_0000000000000001', mime: 'image/jpeg' as const, width: 100, height: 100, base64: '/9j/4AAQSkZJRgABAQAA', label: 'photo.jpg' };
+    const p: Project = {
+      ...base,
+      page: {
+        ...base.page,
+        assets: [asset],
+        components: [...base.page.components, { id: 'img1', type: 'image', assetId: asset.id, alt: 'Photo', aspect: 'auto', fit: 'cover', maxWidth: 'full' }],
+      },
+    };
+    const html = renderPage(p);
+    const issues = [...validateProject(p), ...validateHtml(html, { profile: 'static-safe' })];
+    const r = computeExportReadiness(p, html, issues);
+    expect(r.status).toBe('ready');
+    expect(r.sharePointCompatibility.cspSummary).toBe(CSP_OMITTED_REASON);
   });
 
   it('reports Live SharePoint List with Rows embedded in HTML: 0 and distinguishes config, identifiers, and runtime data', () => {

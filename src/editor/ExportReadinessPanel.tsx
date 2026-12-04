@@ -1,3 +1,4 @@
+import { SITE_ASSETS_NOTICE } from '../core/assets/schema';
 import type { ExportReadiness } from '../core/exportReadiness';
 
 interface Props {
@@ -82,6 +83,12 @@ export function ExportReadinessPanel({ readiness: r, onExport, onConfigureDataMo
           <dd>{r.experimentalFeatures.length > 0 ? r.experimentalFeatures.join('; ') : 'None'}</dd>
         </div>
       </dl>
+
+      {r.sizeBreakdown.embeddedImageCount > 0 && (
+        <div className="notice-box" data-testid="readiness-site-assets-notice">
+          <strong>SharePoint Site Assets &amp; CSP:</strong> {SITE_ASSETS_NOTICE}
+        </div>
+      )}
 
       <div className="readiness-group" data-testid="readiness-data-at-rest">
         <h3>Data-at-rest summary</h3>

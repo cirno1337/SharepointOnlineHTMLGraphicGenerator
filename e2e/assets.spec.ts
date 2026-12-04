@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 /**
- * v0.6 Phase 3 in a real browser: the editor's Canvas compressor (resize, re-encode, metadata removal, luminance),
- * the image component, a Hero image background, the Export Readiness size breakdown, and the exported file
- * (0 network requests, 0 CSP violations, 0 axe violations, no overflow at 320 px).
+ * v0.6 Phase 3 + F-V06-1 in a real browser: the editor's Canvas compressor (resize, JPEG for opaque / PNG for
+ * transparency, never WebP, metadata removal, luminance), the image component, a Hero image background,
+ * the Export Readiness size breakdown & Site Assets notice, legacy WebP project load, and the exported file
+ * (no Studio CSP meta on image-bearing exports, 0 network requests, 0 CSP violations, 0 axe violations, no overflow at 320 px).
  */
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const MARKER = 'GPS-SECRET-MARKER-51.5007N-0.1246W';
@@ -40,7 +41,33 @@ async function photoWithExif(browser: Browser): Promise<Buffer> {
   return Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(2)]);
 }
 
-test('upload is compressed in the browser: WebP, resized, metadata removed, smaller; image + hero background export cleanly', async ({ page, browser }) => {
+/** Draw a synthetic opaque WebP or PNG or transparent PNG in the browser. */
+async function drawRaster(browser: Browser, mime: 'image/webp' | 'image/png', transparent: boolean): Promise<Buffer> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const b64 = await page.evaluate(
+    ({ m, t }) => {
+      const c = document.createElement('canvas');
+      c.width = 400;
+      c.height = 300;
+      const x = c.getContext('2d') as CanvasRenderingContext2D;
+      if (!t) {
+        x.fillStyle = '#0b3d91';
+        x.fillRect(0, 0, 400, 300);
+      }
+      x.fillStyle = '#e81123';
+      x.beginPath();
+      x.arc(200, 150, 90, 0, Math.PI * 2);
+      x.fill();
+      return c.toDataURL(m, 0.9).split(',')[1] ?? '';
+    },
+    { m: mime, t: transparent },
+  );
+  await context.close();
+  return Buffer.from(b64, 'base64');
+}
+
+test('upload is compressed in the browser: JPEG for opaque, resized, metadata removed, smaller; image + hero background export without Studio CSP meta', async ({ page, browser }) => {
   test.setTimeout(120_000);
   const original = await photoWithExif(browser);
   expect(original.includes(Buffer.from(MARKER))).toBe(true);
@@ -49,21 +76,23 @@ test('upload is compressed in the browser: WebP, resized, metadata removed, smal
     if (!r.url().startsWith('http://localhost:4173') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) requests.push(r.url());
   });
   await page.goto('/');
+  await expect(page.getByTestId('readiness-site-assets-notice')).toHaveCount(0);
 
   // Image component
   await page.getByRole('button', { name: 'Add Image' }).first().click();
   await page.getByRole('button', { name: /^Image: no alt text/ }).click();
   await page.getByLabel(/Upload an image/).first().setInputFiles({ name: 'team-offsite.jpg', mimeType: 'image/jpeg', buffer: original });
-  await expect(page.getByText(/Added \d+×\d+ WEBP/)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(/Added \d+×\d+ JPEG/)).toBeVisible({ timeout: 15000 });
   await page.getByLabel(/Alternative text/).fill('The team at the autumn offsite');
   await page.getByLabel('Caption (optional, visible)').fill('Autumn offsite 2026');
   await expect.poll(() => srcdoc(page)).toContain('alt="The team at the autumn offsite"');
   const html = (await srcdoc(page)) ?? '';
-  const m = /<img class="sphs-img[^"]*" src="data:image\/webp;base64,([A-Za-z0-9+/=]+)" alt="[^"]*" width="(\d+)" height="(\d+)"/.exec(html);
+  const m = /<img class="sphs-img[^"]*" src="data:image\/jpeg;base64,([A-Za-z0-9+/=]+)" alt="[^"]*" width="(\d+)" height="(\d+)"/.exec(html);
   expect(m).not.toBeNull();
   const encoded = Buffer.from(m?.[1] ?? '', 'base64');
-  expect(encoded.subarray(0, 4).toString('ascii')).toBe('RIFF');
-  expect(encoded.subarray(8, 12).toString('ascii')).toBe('WEBP');
+  expect(encoded[0]).toBe(0xff);
+  expect(encoded[1]).toBe(0xd8);
+  expect(encoded[2]).toBe(0xff);
   expect(encoded.includes(Buffer.from(MARKER))).toBe(false);
   expect(encoded.includes(Buffer.from('Exif'))).toBe(false);
   expect(Math.max(Number(m?.[2]), Number(m?.[3]))).toBeLessThanOrEqual(1280);
@@ -79,17 +108,23 @@ test('upload is compressed in the browser: WebP, resized, metadata removed, smal
   await expect.poll(() => srcdoc(page)).toMatch(/sphs-hero--image sphs-imgbg sphs-imgbg--(dark|light) sphs-bg-a_[0-9a-f]{16}/);
   await page.getByRole('tab', { name: /Images/ }).click();
   await expect(page.getByTestId('assets-panel')).toContainText('Used in 1 image + background');
+  await expect(page.getByTestId('assets-site-assets-notice')).toContainText('Site Assets');
+  await expect(page.getByTestId('assets-site-assets-notice')).toContainText('CSP');
   await page.getByRole('tab', { name: 'Page' }).click();
 
-  // Export Readiness size breakdown
+  // Export Readiness size breakdown & Site Assets notice
   const breakdown = page.getByTestId('size-breakdown');
   await expect(breakdown).toContainText('Embedded images');
   await expect(breakdown).toContainText('background, embedded once');
+  await expect(page.getByTestId('readiness-site-assets-notice')).toContainText('Site Assets');
+  await expect(page.getByTestId('readiness-site-assets-notice')).toContainText('deleting the page later does not automatically delete');
 
   // Export and open the real file
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export HTML' }).click()]);
   const exported = readFileSync((await download.path()) ?? '', 'utf8');
-  expect(exported.match(/data:image\/webp;base64,/g)?.length).toBe(2);
+  expect(exported.match(/data:image\/jpeg;base64,/g)?.length).toBe(2);
+  expect(exported).not.toContain('data:image/webp');
+  expect(exported).not.toContain('Content-Security-Policy');
   expect(exported).not.toContain(MARKER);
   expect(requests).toEqual([]);
 
@@ -139,14 +174,69 @@ test('uploads that are not raster images are refused with a clear message', asyn
   expect(await srcdoc(page)).not.toContain('data:image');
 });
 
-test('axe: the Inspector with the image editor and the Images panel has no violations', async ({ page, browser }) => {
+test('opaque WebP/PNG uploads convert to JPEG; transparent PNG preserves PNG alpha; legacy WebP draft blocks cleanly', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const opaqueWebp = await drawRaster(browser, 'image/webp', false);
+  const opaquePng = await drawRaster(browser, 'image/png', false);
+  const transparentPng = await drawRaster(browser, 'image/png', true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add Image' }).first().click();
+  await page.getByRole('button', { name: /^Image: no alt text/ }).click();
+
+  // Opaque WebP -> JPEG
+  await page.getByLabel(/Upload an image/).first().setInputFiles({ name: 'photo.webp', mimeType: 'image/webp', buffer: opaqueWebp });
+  await expect(page.getByText(/Added 400×300 JPEG/)).toBeVisible({ timeout: 15000 });
+  await expect.poll(() => srcdoc(page)).toContain('src="data:image/jpeg;base64,');
+
+  // Opaque PNG -> JPEG
+  await page.getByLabel(/Upload an image/).first().setInputFiles({ name: 'opaque.png', mimeType: 'image/png', buffer: opaquePng });
+  await expect(page.getByText(/Added 400×300 JPEG/)).toBeVisible({ timeout: 15000 });
+
+  // Transparent PNG -> PNG
+  await page.getByLabel(/Upload an image/).first().setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: transparentPng });
+  await expect(page.getByText(/Added 400×300 PNG/)).toBeVisible({ timeout: 15000 });
+  await expect.poll(() => srcdoc(page)).toContain('src="data:image/png;base64,');
+
+  // Legacy project JSON containing an image/webp asset loads without crashing and surfaces asset-unsupported-format
+  const legacyProject = {
+    schemaVersion: 1,
+    name: 'Legacy WebP Draft',
+    page: {
+      title: 'Legacy WebP Page',
+      lang: 'en',
+      accent: '#0f6cbd',
+      theme: { preset: 'fluent-light' },
+      exportProfile: 'static-safe',
+      liveSources: [],
+      dataSources: [],
+      assets: [{ id: 'a_0000000000000001', mime: 'image/webp', width: 1, height: 1, base64: 'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', label: 'old-banner.webp' }],
+      components: [
+        { id: 'h1', type: 'heading', level: 1, text: 'Legacy WebP Page' },
+        { id: 'img1', type: 'image', assetId: 'a_0000000000000001', alt: 'Old banner', aspect: 'auto', fit: 'cover', maxWidth: 'full' },
+      ],
+    },
+  };
+  await page.getByLabel('Open project').setInputFiles({
+    name: 'legacy-webp.studio.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(legacyProject), 'utf8'),
+  });
+  await expect(page.locator('.banner.ok')).toContainText('Opened Legacy WebP Draft');
+  await expect(page.getByTestId('export-readiness-panel')).toContainText('uses WebP, which SharePoint Online does not support');
+  await expect(page.getByRole('button', { name: 'Export HTML' })).toBeDisabled();
+});
+
+test('axe: the Inspector with the image editor, Export Readiness, and the Images panel have no violations', async ({ page, browser }) => {
   const original = await photoWithExif(browser);
   await page.goto('/');
   await page.getByRole('button', { name: 'Add Image' }).first().click();
   await page.getByRole('button', { name: /^Image: no alt text/ }).click();
   await page.getByLabel(/Upload an image/).first().setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: original });
-  await expect(page.getByText(/Added \d+×\d+/)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(/Added \d+×\d+ JPEG/)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('readiness-site-assets-notice')).toBeVisible();
   await page.getByRole('tab', { name: 'All' }).click();
+  await expect(page.getByTestId('assets-site-assets-notice')).toBeVisible();
   await page.addScriptTag({ content: AXE });
   const v = await page.evaluate(async () => {
     const w = window as unknown as { axe: { run: (c: Element, o: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };

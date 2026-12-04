@@ -15,7 +15,7 @@ import { parseSpItemUrl, validateLiveSourceShape } from './livedata/source';
 import { flattenComponents, LEGACY_CELL_NOTICE, type ExportProfile, type Project } from './project';
 import { resolveTheme } from './theme/tokens';
 import { isIconName } from './icons/catalog';
-import { DATA_IMAGE_URI, formatBytes, MAX_EMBEDDED_ENCODED_BYTES, WARN_ASSET_ENCODED_BYTES, WARN_EMBEDDED_ENCODED_BYTES, WARN_HTML_BYTES } from './assets/schema';
+import { DATA_IMAGE_URI, formatBytes, isExportableAssetMime, MAX_EMBEDDED_ENCODED_BYTES, WARN_ASSET_ENCODED_BYTES, WARN_EMBEDDED_ENCODED_BYTES, WARN_HTML_BYTES } from './assets/schema';
 import { assetBudget } from './export/renderImage';
 
 export type Severity = 'error' | 'warning';
@@ -121,6 +121,15 @@ function validateAssets(project: Project): Issue[] {
   const issues: Issue[] = [];
   const assets = project.page.assets ?? [];
   if (new Set(assets.map((a) => a.id)).size !== assets.length) issues.push({ severity: 'error', code: 'asset-duplicate', message: 'The project contains the same image id twice.' });
+  for (const a of assets) {
+    if (!isExportableAssetMime(a.mime)) {
+      issues.push({
+        severity: 'error',
+        code: 'asset-unsupported-format',
+        message: `Image "${a.label || a.id}" uses WebP, which SharePoint Online does not support in HTML pages. Re-upload this image (Studio now converts uploads to JPEG or PNG) or remove it.`,
+      });
+    }
+  }
   const budget = assetBudget(project);
   for (const e of budget.entries) {
     if (e.uriBytes > WARN_ASSET_ENCODED_BYTES) issues.push({ severity: 'warning', code: 'asset-large', message: `Image "${e.label}" is ${formatBytes(e.uriBytes)} encoded (recommended at most ${formatBytes(WARN_ASSET_ENCODED_BYTES)}). Re-upload it smaller to keep the page fast.` });
@@ -316,18 +325,18 @@ export function validateHtml(html: string, opts: ValidateHtmlOptions = {}): Issu
   const bytes = new TextEncoder().encode(html).length;
   if (bytes > MAX_HTML_BYTES) add('error', 'size', `HTML is ${(bytes / 1048576).toFixed(1)} MB; the limit is 10 MB.`);
   else if (bytes > WARN_HTML_BYTES) add('warning', 'size-warning', `HTML is ${(bytes / 1048576).toFixed(1)} MB, close to the 10 MB limit.`);
-  // D-043: the only data: URIs allowed anywhere in markup or CSS are base64 PNG/JPEG/WebP images
+  // D-043, D-046: the only data: URIs allowed anywhere in markup or CSS are base64 PNG/JPEG images
   const outside = `${stripTextNodesAndStyle(html)}\n${(html.match(/<style[\s\S]*?<\/style>/gi) ?? []).join('\n')}`;
   for (const m of outside.matchAll(/(?:=\s*["']?|url\(\s*["']?)(data:[^"')\s>]*)/gi)) {
     if (!DATA_IMAGE_URI.test(m[1] ?? '')) {
-      add('error', 'data-uri-type', `Only base64 PNG, JPEG or WebP data URIs are allowed (found "${(m[1] ?? '').slice(0, 40)}").`);
+      add('error', 'data-uri-type', `Only base64 PNG or JPEG data URIs are allowed (found "${(m[1] ?? '').slice(0, 40)}").`);
       break;
     }
   }
   for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
     const src = /\ssrc\s*=\s*"([^"]*)"/i.exec(m[0])?.[1] ?? '';
     if (!DATA_IMAGE_URI.test(src)) {
-      add('error', 'image-source', 'Images must be embedded by Studio (base64 PNG, JPEG or WebP).');
+      add('error', 'image-source', 'Images must be embedded by Studio (base64 PNG or JPEG).');
       break;
     }
   }
@@ -404,9 +413,17 @@ export function validateHtml(html: string, opts: ValidateHtmlOptions = {}): Issu
     else add('warning', 'inline-script', 'Page contains inline script; review manually (Studio itself exports none).');
   }
   if (opts.profile) {
-    const expected = opts.profile === 'interactive-safe' ? INTERACTIVE_CSP : STATIC_CSP;
-    const meta = /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"/i.exec(html);
-    if (!meta || meta[1] !== expected) add('error', 'csp-profile', 'The Content-Security-Policy meta does not match the selected export profile.');
+    const hasEmbeddedImages = scanExport(html).embeddedImageCount > 0;
+    const metaTag = /<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"Content-Security-Policy"|'Content-Security-Policy'|Content-Security-Policy\b)[^>]*>/i.exec(stripTextNodesAndStyle(html));
+    if (hasEmbeddedImages) {
+      if (metaTag) {
+        add('error', 'csp-profile', 'Pages with embedded images must omit the Content-Security-Policy meta so SharePoint Online can serve extracted Site Assets.');
+      }
+    } else {
+      const expected = opts.profile === 'interactive-safe' ? INTERACTIVE_CSP : STATIC_CSP;
+      const content = metaTag ? /\bcontent\s*=\s*"([^"]*)"/i.exec(metaTag[0])?.[1] : undefined;
+      if (content !== expected) add('error', 'csp-profile', 'The Content-Security-Policy meta does not match the selected export profile.');
+    }
   }
 
   // attribute names only: escaped author text inside a quoted value (e.g. alt text mentioning "onerror=") is not a handler
@@ -443,12 +460,14 @@ function stripTextNodesAndStyle(html: string): string {
 
 export interface ExportScan {
   scriptCount: number;
-  /** Elements/attributes that would load a resource: src, srcset, poster, data, action, <link>, url(), @import. Allowed embedded images (D-043) are counted separately. */
+  /** Elements/attributes that would load a resource: src, srcset, poster, data, action, <link>, url(), @import. Allowed embedded images (D-043, D-046) are counted separately. */
   resourceReferenceCount: number;
-  /** <img> sources and CSS url() values that are allow-listed base64 PNG/JPEG/WebP data URIs. */
+  /** <img> sources and CSS url() values that are allow-listed base64 PNG/JPEG data URIs. */
   embeddedImageCount: number;
   /** Encoded bytes of those data URIs. */
   embeddedImageBytes: number;
+  /** True when the exported HTML includes a Content-Security-Policy <meta> element. */
+  cspMetaPresent: boolean;
   linkTagCount: number;
   inlineHandlerCount: number;
   sameSiteLinkCount: number;
@@ -483,6 +502,7 @@ export function scanExport(html: string): ExportScan {
   return {
     embeddedImageCount,
     embeddedImageBytes,
+    cspMetaPresent: /<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"Content-Security-Policy"|'Content-Security-Policy'|Content-Security-Policy\b)[^>]*>/i.test(body),
     scriptCount: (body.match(/<script\b/gi) ?? []).length,
     resourceReferenceCount: attrRefs + urlRefs + (markup.match(/@import/gi) ?? []).length + (body.match(/<link\b/gi) ?? []).length,
     linkTagCount: (body.match(/<link\b/gi) ?? []).length,

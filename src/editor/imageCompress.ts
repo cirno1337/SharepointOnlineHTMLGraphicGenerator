@@ -1,10 +1,11 @@
 import { AssetSchema, MAX_ASSET_ENCODED_BYTES, WARN_ASSET_ENCODED_BYTES, type Asset, type AssetMime } from '../core/assets/schema';
 
 /**
- * Editor-only image pipeline (D-044). The file never leaves the browser: it is decoded with createImageBitmap, drawn
- * to a canvas at a bounded size and re-encoded (WebP, falling back to JPEG, or PNG when the browser cannot encode WebP
- * and the image has transparency). Re-encoding drops EXIF/GPS metadata and anything appended to the original file.
- * The asset id is a SHA-256 prefix of the encoded bytes, so the same image is stored once.
+ * Editor-only image pipeline (D-044, D-046). The file never leaves the browser: it is decoded with createImageBitmap,
+ * drawn to a canvas at a bounded size, checked for transparency on the resized pixels, and re-encoded as PNG (when any
+ * pixel has alpha < 255) or JPEG (quality 0.82 down to 0.6). WebP is accepted on upload and converted to JPEG/PNG
+ * because SharePoint Online's Site Assets extraction pipeline does not support WebP. Re-encoding drops EXIF/GPS
+ * metadata and anything appended to the original file. The asset id is a SHA-256 prefix of the encoded bytes.
  */
 export const ACCEPTED_UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -43,23 +44,30 @@ const lin = (c: number) => {
   return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 };
 
-/** Average WCAG relative luminance (0..1) and whether any pixel is transparent, from a 32x32 sample. */
-function sample(bitmap: ImageBitmap): { luminance: number; alpha: boolean } {
+/** Average WCAG relative luminance (0..1) from a 32x32 sample. */
+function sampleLuminance(bitmap: ImageBitmap): number {
   const c = canvasOf(32, 32);
   const ctx = c.getContext('2d');
-  if (!ctx) return { luminance: 0.5, alpha: false };
+  if (!ctx) return 0.5;
   ctx.drawImage(bitmap, 0, 0, 32, 32);
   const d = ctx.getImageData(0, 0, 32, 32).data;
   let sum = 0;
-  let alpha = false;
   for (let i = 0; i < d.length; i += 4) {
     const a = (d[i + 3] ?? 255) / 255;
-    if (a < 1) alpha = true;
     // transparent pixels are judged against white (the page background behind them)
     const mixc = (v: number) => (v ?? 0) * a + 255 * (1 - a);
     sum += 0.2126 * lin(mixc(d[i] ?? 0)) + 0.7152 * lin(mixc(d[i + 1] ?? 0)) + 0.0722 * lin(mixc(d[i + 2] ?? 0));
   }
-  return { luminance: Math.round((sum / (d.length / 4)) * 1000) / 1000, alpha };
+  return Math.round((sum / (d.length / 4)) * 1000) / 1000;
+}
+
+/** True when any pixel on the resized canvas has alpha < 255. */
+function hasTransparency(ctx: CanvasRenderingContext2D, w: number, h: number): boolean {
+  const d = ctx.getImageData(0, 0, w, h).data;
+  for (let i = 3; i < d.length; i += 4) {
+    if ((d[i] ?? 255) < 255) return true;
+  }
+  return false;
 }
 
 async function sha256Prefix(base64: string): Promise<string> {
@@ -80,7 +88,7 @@ export async function compressImage(file: Blob & { name?: string }, opts: Compre
     throw new ImageUploadError('The file is not a readable image.');
   }
   try {
-    const { luminance, alpha } = sample(bitmap);
+    const luminance = sampleLuminance(bitmap);
     const target = opts.targetEncodedBytes ?? WARN_ASSET_ENCODED_BYTES;
     let maxDim = opts.maxDimension ?? 1600;
     let best: { base64: string; mime: AssetMime; width: number; height: number } | null = null;
@@ -93,11 +101,17 @@ export async function compressImage(file: Blob & { name?: string }, opts: Compre
       if (!ctx) throw new ImageUploadError('This browser cannot process images.');
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(bitmap, 0, 0, w, h);
-      for (const q of [0.82, 0.72, 0.6]) {
-        let blob = await toBlob(canvas, 'image/webp', q);
-        if (!blob || blob.type !== 'image/webp') blob = await toBlob(canvas, alpha ? 'image/png' : 'image/jpeg', alpha ? undefined : q);
-        if (!blob) continue;
-        const mime = blob.type as AssetMime;
+      const alpha = hasTransparency(ctx, w, h);
+      const candidates: readonly [AssetMime, number | undefined][] = alpha
+        ? [['image/png', undefined]]
+        : [
+            ['image/jpeg', 0.82],
+            ['image/jpeg', 0.72],
+            ['image/jpeg', 0.6],
+          ];
+      for (const [mime, q] of candidates) {
+        const blob = await toBlob(canvas, mime, q);
+        if (!blob || blob.type !== mime) continue;
         const base64 = await blobToBase64(blob);
         if (!best || base64.length < best.base64.length) best = { base64, mime, width: w, height: h };
         if (base64.length <= target) break;

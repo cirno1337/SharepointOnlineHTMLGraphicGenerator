@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: v0.6 F-V06-1 local fix — JPEG/PNG images & conditional CSP omission (2026-12-04)
+### Fixed (`FIX_IMPLEMENTED_LOCAL`, D-046)
+- Image compressor (`imageCompress.ts`) still accepts PNG, JPEG, and WebP uploads, checks the resized image for transparency (`alpha < 255`), and encodes as PNG when transparent or JPEG otherwise (never WebP, which SharePoint's extraction pipeline does not support).
+- Legacy draft projects containing `image/webp` still load safely and surface `asset-unsupported-format` in `validateProject`; `validateHtml` (`data-uri-type`, `image-source`) and `scanExport` allow `data:image/(png|jpeg);base64,` only.
+- Pages with embedded images omit Studio's `<meta http-equiv="Content-Security-Policy">` tag so SharePoint Online can serve extracted Site Assets URLs (platform CSP stays in force). Zero-image exports remain byte-identical with `STATIC_CSP` / `INTERACTIVE_CSP`.
+- `Images` and `Export Readiness` panels display a clear notice about SharePoint `Site Assets` extraction and conditional `<meta>` CSP omission. `ValidationReport` adds `html.cspOmittedReason` and allows `html.csp: null` when images are embedded (`npm run schemas` regenerated).
+### Not done
+- Tenant retest of `V06-T06`, `V06-T07`, and `V06-T08` (`READY_FOR_RETEST`).
+
 ## Unreleased: v0.6 tenant run 1 (2026-12-04)
 ### Observed (TENANT_OBSERVED_ONCE)
 - Themes, system fonts, inline SVG icons, layout CSS and the details/summary accordion render in SharePoint view mode (and edit mode for display); see `docs/testing/v0.6-visual-studio-checklist.md` §6.

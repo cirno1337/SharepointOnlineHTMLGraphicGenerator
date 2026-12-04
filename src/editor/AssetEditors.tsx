@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { dataUri, formatBytes, MAX_EMBEDDED_ENCODED_BYTES, WARN_ASSET_ENCODED_BYTES, type Asset } from '../core/assets/schema';
+import { dataUri, formatBytes, MAX_EMBEDDED_ENCODED_BYTES, SITE_ASSETS_NOTICE, WARN_ASSET_ENCODED_BYTES, type Asset } from '../core/assets/schema';
 import { assetBudget } from '../core/export/renderImage';
 import { IMAGE_ASPECTS, IMAGE_OVERLAYS, IMAGE_WIDTHS, type Component, type Project } from '../core/project';
 import { ACCEPTED_UPLOAD_TYPES, compressImage, ImageUploadError } from './imageCompress';
@@ -32,7 +32,7 @@ export function AssetChooser({ label, value, assets, dispatch, onChoose, maxDime
     <fieldset className="asset-chooser">
       <legend>{label}</legend>
       <label className="field">
-        Upload an image (PNG, JPEG or WebP; optimized locally, never uploaded)
+        Upload an image (PNG, JPEG or WebP; converted to JPEG or PNG locally, never uploaded)
         <input type="file" accept={ACCEPTED_UPLOAD_TYPES.join(',')} data-testid={`${id}-upload`} onChange={(e) => void upload(e.target.files?.[0])} />
       </label>
       <p role="status" aria-live="polite" className={status?.kind === 'error' ? 'error' : 'muted'}>
@@ -138,6 +138,9 @@ export function AssetsPanel({ project, dispatch, currentAssets }: { project: Pro
   return (
     <section aria-labelledby="assets-h" className="panel" data-testid="assets-panel">
       <h2 id="assets-h">Images</h2>
+      <div className="notice-box" data-testid="assets-site-assets-notice">
+        <strong>SharePoint Site Assets &amp; CSP:</strong> {SITE_ASSETS_NOTICE}
+      </div>
       {assets.length === 0 ? (
         <p className="muted">No images yet. Add an Image component, or choose an image background for a Hero or Section.</p>
       ) : (

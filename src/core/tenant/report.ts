@@ -6,6 +6,7 @@ import { LIVEDATA_CONTRACT_REVISION, LIVEDATA_PROVIDER_EVIDENCE, PERMISSION_BLOC
 import { compileManifest } from '../livedata/manifest';
 import { flattenComponents, type Project } from '../project';
 import { scanExport, validateHtml, validateProject, type Issue } from '../validate';
+import { CSP_OMITTED_REASON } from '../assets/schema';
 import { sha256Hex, utf8ByteLength } from './hash';
 
 export const ValidationReportSchema = z.object({
@@ -19,7 +20,8 @@ export const ValidationReportSchema = z.object({
     limitBytes: z.literal(MAX_HTML_BYTES),
     percentOfLimit: z.number().nonnegative(),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
-    csp: z.string(),
+    csp: z.string().nullable(),
+    cspOmittedReason: z.string().nullable(),
   }),
   checks: z.object({
     scriptCount: z.number().int().nonnegative(),
@@ -102,12 +104,21 @@ export async function createTenantTestExport(project: Project, ctx: RenderContex
   const liveUsed = profile === 'interactive-safe' && liveKpis.length > 0;
   const scan = scanExport(html);
   const bytes = utf8ByteLength(html);
+  const hasEmbeddedImages = scan.embeddedImageCount > 0;
   const report: ValidationReport = {
     reportVersion: 1,
     kind: 'studio-export-validation-report',
     generatedAt: ctx.exportedAt,
     studio: { build: ctx.studioBuild },
-    html: { fileName: htmlFileName, utf8Bytes: bytes, limitBytes: MAX_HTML_BYTES, percentOfLimit: percentOfLimit(bytes), sha256: await sha256Hex(html), csp: profile === 'interactive-safe' ? INTERACTIVE_CSP : STATIC_CSP },
+    html: {
+      fileName: htmlFileName,
+      utf8Bytes: bytes,
+      limitBytes: MAX_HTML_BYTES,
+      percentOfLimit: percentOfLimit(bytes),
+      sha256: await sha256Hex(html),
+      csp: hasEmbeddedImages ? null : profile === 'interactive-safe' ? INTERACTIVE_CSP : STATIC_CSP,
+      cspOmittedReason: hasEmbeddedImages ? CSP_OMITTED_REASON : null,
+    },
     checks: {
       scriptCount: scan.scriptCount,
       resourceReferenceCount: scan.resourceReferenceCount,

@@ -101,8 +101,20 @@ describe('ZERO_DATA_AT_REST: Live SharePoint List mode', () => {
     if (loaded.ok) assertNoSentinel('loaded project', JSON.stringify(loaded.project));
   });
 
-  it('exported HTML, manifest, component data attributes and the runtime contain no row value', () => {
-    const html = renderPage(dirtyProject(), exportContext(new Date('2026-11-30T06:00:00Z')), undefined, { listLive: true });
+  it('exported HTML, manifest, component data attributes and the runtime contain no row value (including when images are embedded)', () => {
+    const p = dirtyProject();
+    const asset = { id: 'a_0000000000000001', mime: 'image/png' as const, width: 1, height: 1, base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', label: 'icon.png' };
+    const withImage: Project = {
+      ...p,
+      page: {
+        ...p.page,
+        assets: [asset],
+        components: [...p.page.components, { id: 'img1', type: 'image', assetId: asset.id, alt: 'Decorative badge', aspect: 'auto', fit: 'cover', maxWidth: 'full' }],
+      },
+    };
+    const html = renderPage(withImage, exportContext(new Date('2026-11-30T06:00:00Z')), undefined, { listLive: true });
+    expect(html).not.toContain('Content-Security-Policy');
+    expect(validateHtml(html, { profile: 'interactive-safe' }).filter((i) => i.severity === 'error')).toEqual([]);
     assertNoSentinel('exported HTML', html);
     const manifest = /<script type="application\/json" class="ka-livedata-manifest">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
     expect(JSON.parse(manifest)).toEqual([{ kind: 'list', spItemUrl: KEY, webUrl: WEB, listId: LIST_ID }]);
