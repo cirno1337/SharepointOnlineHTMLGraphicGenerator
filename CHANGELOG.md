@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased: v0.6 tenant run 1 (2026-12-04)
+### Observed (TENANT_OBSERVED_ONCE)
+- Themes, system fonts, inline SVG icons, layout CSS and the details/summary accordion render in SharePoint view mode (and edit mode for display); see `docs/testing/v0.6-visual-studio-checklist.md` §6.
+### Found (not fixed yet)
+- F-V06-1: SharePoint moves embedded base64 images to Site Assets and serves them from a cache URL; Studio's `img-src data:` CSP blocks them, and WebP is not supported by that pipeline. Images and image backgrounds therefore show placeholders or the fallback colour. A fix awaits the owner's decision.
+
 ## Unreleased: v0.6 Visual & UX Studio, Phase 4 editor and templates (2026-12-04)
 ### Added
 - Editor layout: grouped top bar, left sidebar tabs (Page, Theme, Images, Data, All) with keyboard support, Canvas Focus mode, 1440 px preview width.
