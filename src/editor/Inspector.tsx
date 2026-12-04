@@ -1,3 +1,5 @@
+import { AssetChooser, ImageEditor, OverlaySelect } from './AssetEditors';
+import type { Asset } from '../core/assets/schema';
 import { AccordionEditor, CalloutExtras, HeroEditor, KpiExtras, LinkCardsEditor } from './VisualEditors';
 import { useState } from 'react';
 import { normalizeAddress } from '../core/excel/address';
@@ -59,6 +61,8 @@ interface Props {
   dataSources: DataSource[];
   previews: Record<string, PreviewSample | 'expired'>;
   onChange: (c: Component) => void;
+  /** v0.6 page images (for the image component and image backgrounds). */
+  assets?: Asset[];
 }
 
 type LiveKpi = Extract<Component, { type: 'liveKpi' }>;
@@ -378,6 +382,8 @@ function componentSummaryLabel(c: Component): string {
       return c.title || 'Link cards';
     case 'accordion':
       return c.title || 'Accordion';
+    case 'image':
+      return c.alt || 'Image';
     case 'dataTable':
       return c.caption || 'Data table';
     case 'dataKpi':
@@ -404,6 +410,7 @@ export function Inspector({
   onSelect,
   dispatch,
   onDataSourceChange,
+  assets = [],
 }: Props) {
   const [childTypeToAdd, setChildTypeToAdd] = useState<Exclude<SimpleComponentType, 'section'>>('kpi');
   const [targetSectionId, setTargetSectionId] = useState('');
@@ -627,6 +634,13 @@ export function Inspector({
         </>
       )}
       {c.type === 'hero' && <HeroEditor key={c.id} c={c} onChange={onChange} />}
+      {c.type === 'hero' && c.background === 'image' && (
+        <>
+          <AssetChooser label="Hero background image" value={c.assetId} assets={assets} dispatch={dispatch} onChoose={(assetId) => onChange({ ...c, assetId })} maxDimension={1920} />
+          <OverlaySelect value={c.overlay} onChange={(overlay) => onChange({ ...c, overlay })} />
+        </>
+      )}
+      {c.type === 'image' && <ImageEditor key={c.id} c={c} assets={assets} dispatch={dispatch} onChange={onChange} />}
       {c.type === 'linkCards' && <LinkCardsEditor key={c.id} c={c} onChange={onChange} />}
       {c.type === 'accordion' && <AccordionEditor key={c.id} c={c} onChange={onChange} />}
       {c.type === 'section' && (
@@ -680,11 +694,12 @@ export function Inspector({
             <select aria-label="Background" value={c.background} onChange={(e) => onChange({ ...c, background: e.target.value as typeof c.background })}>
               {SECTION_BACKGROUNDS.map((v) => (
                 <option key={v} value={v}>
-                  {v}
+                  {v === 'image' ? 'image (with light overlay)' : v}
                 </option>
               ))}
             </select>
           </label>
+          {c.background === 'image' && <AssetChooser label="Section background image" value={c.backgroundAssetId} assets={assets} dispatch={dispatch} onChoose={(backgroundAssetId) => onChange({ ...c, backgroundAssetId })} maxDimension={1920} />}
           <label className="field">
             Border
             <select aria-label="Border" value={c.border} onChange={(e) => onChange({ ...c, border: e.target.value as typeof c.border })}>

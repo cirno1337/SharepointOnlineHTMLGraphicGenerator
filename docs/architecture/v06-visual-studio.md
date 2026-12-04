@@ -1,6 +1,6 @@
 # v0.6 Visual & UX Studio Upgrade: architecture and implementation spec
 
-Status: **APPROVED 2026-12-04** by the project owner with three decisions (§10). ADRs D-039..D-045 are recorded in `DECISIONS.md`. Phases 1 and 2 implemented (see §7).
+Status: **APPROVED 2026-12-04** by the project owner with three decisions (§10). ADRs D-039..D-045 are recorded in `DECISIONS.md`. Phases 1, 2 and 3 implemented (see §7).
 
 Branch: `feature/v06-visual-studio`, cut from `feature/data-foundation` at `1aaaf7e` (v0.5 `TECHNICAL_PREVIEW_VALIDATED_ONCE`, clean tree, equal to `origin/feature/data-foundation`).
 
@@ -195,7 +195,19 @@ Original plan:
 - `src/core/icons` (60-100 icons), `columns-2-1` / `columns-1-2`, `hero`, `linkCards`, `accordion`, kpi icon/badge/progress/trend, callout title/icon/new tones. Outline Add buttons, Inspector forms, IconPicker.
 - Tests: icon catalog integrity (every path matches the regex, no forbidden tokens, unique names, licence note present), XSS suite (malicious titles/summaries/hrefs/icon names in every new component; `javascript:`, `data:`, `//host`, `"><svg onload>`), Static Safe scan of every component (`scriptCount 0`, `inlineHandlerCount 0`), heading validation with hero, `<details>` keyboard open/close in e2e, axe on all new components, 320 px overflow for the 2:1 layouts and link card grid, schema round-trip.
 
-### Phase 3: asset store and images
+### Phase 3: asset store and images — IMPLEMENTED, LOCALLY_TESTED
+
+Delivered: `src/core/assets/schema.ts` (`page.assets` optional, max 40; id `a_` + 16 hex of SHA-256 of the encoded bytes; PNG/JPEG/WebP only, file signature must match the declared type; limits in encoded bytes: 1 MiB hard / 300 KiB warning per asset, 5 MiB hard / 2.5 MiB warning for everything a page embeds, 8 MiB HTML warning under the 10 MiB limit), `src/core/export/renderImage.ts` (`image` component as `<figure>` + `<img>` with width/height, alt or decorative `alt=""`, aspect and fit classes; Hero and Section image backgrounds as one `.sphs-bg-<id>` class per asset; per-usage budget), `src/editor/imageCompress.ts` (createImageBitmap + canvas, max 1280 px for images and 1920 px for backgrounds, WebP 0.82/0.72/0.6 with JPEG or PNG fallback, down-scaling until the encoded size is at most 300 KiB, EXIF and appended data dropped by re-encoding, 32x32 average luminance), `AssetEditors.tsx` (upload/choose, image editor, overlay select, Images panel with usage and removal of unused images), Export Readiness size breakdown (text/markup vs embedded images, per image, "each image component embeds its own copy", backgrounds once, unused images not exported).
+
+Scrims: Hero uses a dark scrim (rgba(0,0,0,.55), white text, worst case #737373 = 4.7:1) unless the image luminance is above 0.6 (light scrim) or the author chooses; Sections always use the light scrim (rgba(255,255,255,.9), worst case #e6e6e6) so child components keep their own colours; links and secondary text inside a light scrim use variants guarded at 4.5:1 against #e6e6e6. Both have a solid background-colour fallback.
+
+Validator: `scanExport` reports `embeddedImageCount`/`embeddedImageBytes` separately, so `resourceReferenceCount` still means "external or non-image references" and stays 0; `data-uri-type` rejects every `data:` URI in attributes or CSS that is not base64 PNG/JPEG/WebP (SVG, HTML, non-base64); `image-source` rejects any `<img>` not embedded by Studio; `inline-handler` now inspects attribute names only (escaped alt text mentioning "onerror=" is not a handler; `"onerror=` and `/onload=` without whitespace are now caught). CSP unchanged.
+
+Phase 2 review fixes (non-classic only): accent strips are a straight `::before` clipped by the rounded corners (`position:relative; overflow:hidden`), KPI cards in 2/3-column and grid sections stretch to one height, 2:1 and 1:2 sections align children to the start.
+
+Tests: `tests/assets.test.ts` (schema, signatures, limits, image and background rendering, scrim choice, CSS emitted once, budget per usage, warnings and errors, validator and scanExport), `e2e/assets.spec.ts` (real compressor: WebP, max 1280 px, aspect kept, EXIF marker gone, smaller than the upload and under 300 KiB; Hero background with the same asset; Images panel and size breakdown; exported file with JavaScript disabled: 0 network requests, 0 CSP messages, images decoded; axe and no overflow at 320 and 1280 px; SVG and non-image uploads refused; axe on the image Inspector).
+
+Original plan:
 - `page.assets`, `src/core/assets`, `src/editor/imageCompress.ts`, AssetsPanel, `image` component, section/hero image and gradient backgrounds with overlay, `scanExport` split, `data-uri-type` rule, Export Readiness budget breakdown.
 - Tests: schema limits (oversize, bad base64, SVG mime refused), dedup by hash, budget maths (per usage, CSS background emitted once), validator accepts only `data:image/(png|jpeg|webp);base64`, `<img>` without alt blocked unless decorative, export of a project at 9.9 MB / 10.1 MB, `zero-data-at-rest` and `data-boundary` with assets present, compressor tested in Playwright (real Canvas): output mime, max dimension, EXIF removed, size reduction; e2e upload > image > export > hash/size match.
 

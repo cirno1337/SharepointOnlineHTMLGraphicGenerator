@@ -102,7 +102,7 @@ export function HeroEditor({ c, onChange }: { c: Hero; onChange: (c: Component) 
           <select value={c.background} onChange={(e) => onChange({ ...c, background: e.target.value as Hero['background'] })}>
             {HERO_BACKGROUNDS.map((b) => (
               <option key={b} value={b}>
-                {b === 'gradient' ? 'Accent gradient' : b === 'accent' ? 'Solid accent' : 'Soft accent'}
+                {b === 'gradient' ? 'Accent gradient' : b === 'accent' ? 'Solid accent' : b === 'image' ? 'Image' : 'Soft accent'}
               </option>
             ))}
           </select>

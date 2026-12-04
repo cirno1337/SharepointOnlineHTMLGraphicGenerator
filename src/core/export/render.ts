@@ -14,6 +14,7 @@ import { DATA_CSS, renderDataComponent, unapprovedLiveFields } from './renderDat
 import { resolveTheme } from '../theme/tokens';
 import { applyTokens, themeExtraCss } from '../theme/css';
 import type { ChartPalette } from '../data/binding';
+import { assetMap, backgroundAssetIds, backgroundCss, IMAGE_BG_CSS, IMAGE_CSS, imageBackgroundClasses, renderImage, type AssetMap } from './renderImage';
 import { isRichCallout, isRichKpi, renderAccordion, renderHero, renderLinkCards, renderRichCallout, renderRichKpi, visualCss, visualUse } from './renderVisual';
 
 /**
@@ -140,6 +141,7 @@ interface RenderOptions {
   lang: string;
   /** Theme chart palette for charts that do not choose one ('default' leaves components untouched). */
   chartPalette: ChartPalette;
+  assets: AssetMap;
 }
 
 function domId(id: string): string {
@@ -245,7 +247,9 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
       return `<dl class="sphs-stamp"><div><dt>Exported:</dt><dd>${when}</dd></div><div><dt>Studio build:</dt><dd>${build}</dd></div></dl>`;
     }
     case 'hero':
-      return renderHero(c);
+      return renderHero(c, opts.assets);
+    case 'image':
+      return renderImage(c, opts.assets, opts.data?.target === 'editor');
     case 'linkCards':
       return renderLinkCards(c);
     case 'accordion':
@@ -288,7 +292,8 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
         `sphs-section--align-${c.align}`,
         `sphs-section--bg-${c.background}`,
         `sphs-section--border-${c.border}`,
-      ].join(' ');
+        ...(c.background === 'image' ? [imageBackgroundClasses(c.backgroundAssetId, 'light', opts.assets) ?? ''] : []),
+      ].filter(Boolean).join(' ');
       const aria = c.title.trim() ? ` aria-label="${escapeHtml(c.title.trim())}"` : '';
       const inner =
         c.children.length === 0 && opts.data?.target === 'editor'
@@ -332,14 +337,14 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
     }
   }
   const hasListLive = listEntries.length > 0;
-  const opts: RenderOptions = { interactive, manifest, listIndex, dataSources: page.dataSources, data, lang, chartPalette: theme.tokens.chartPalette };
+  const opts: RenderOptions = { interactive, manifest, listIndex, dataSources: page.dataSources, data, lang, chartPalette: theme.tokens.chartPalette, assets: assetMap(project) };
   const body = page.components.map((c) => renderComponent(c, ctx, opts)).join('\n');
   const hasSections = all.some((c) => c.type === 'section');
   const hasTimelines = all.some((c) => c.type === 'timeline');
   const visual = visualUse(all);
   const hasIcons = all.some((c) => 'icon' in c && c.icon !== undefined) || all.some((c) => c.type === 'linkCards');
   const extra = themeExtraCss(theme, { data: all.some(isDataComponent), sections: hasSections, timelines: hasTimelines, live: interactive && (hasLive || hasListLive), linkCards: visual.linkCards, accordion: visual.accordion, calloutTones: visual.callout });
-  const vcss = visualCss(visual, hasIcons);
+  const vcss = [visualCss(visual, hasIcons), all.some((c) => c.type === 'image') ? IMAGE_CSS : '', backgroundAssetIds(project).length > 0 ? `${IMAGE_BG_CSS}\n${backgroundCss(project, opts.assets)}` : ''].filter(Boolean).join('\n');
   const cssTemplate =
     CSS +
     (interactive && (hasLive || hasListLive) ? `\n${LIVE_CSS}` : '') +

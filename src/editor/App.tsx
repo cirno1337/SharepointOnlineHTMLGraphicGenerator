@@ -23,6 +23,7 @@ import { StartExperience } from './StartExperience';
 import { historyReducer, initHistory } from './state';
 import { TenantExportPanel } from './TenantExportPanel';
 import { ThemePanel } from './ThemePanel';
+import { AssetsPanel } from './AssetEditors';
 import { ExportProfileControl } from './ExportProfileControl';
 import { WorkbookPanel, type Pick } from './WorkbookPanel';
 
@@ -264,8 +265,10 @@ export function App() {
             }
             onSelect={setSelectedId}
             dispatch={dispatch}
+            assets={project.page.assets ?? []}
             onDataSourceChange={(ds) => dispatch({ type: 'page', patch: { dataSources: project.page.dataSources.map((d) => (d.id === ds.id ? ds : d)) } })}
           />
+          <AssetsPanel project={project} dispatch={dispatch} />
           <DataSourcesPanel
             dataSources={project.page.dataSources}
             dispatch={dispatch}

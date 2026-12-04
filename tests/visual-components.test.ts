@@ -168,6 +168,7 @@ describe('asymmetric section layouts', () => {
     const s = (layout: 'columns-2-1' | 'columns-1-2') => page([{ ...(newComponent('section') as Extract<Component, { type: 'section' }>), layout, children: [{ id: 'a', type: 'text', text: 'a' }] }]);
     const c21 = css(renderPage(s('columns-2-1'), ctx));
     expect(c21).toContain('.sphs-section--columns-2-1{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}');
+    expect(c21).toContain('.sphs-section--columns-2-1,.sphs-section--columns-1-2{align-items:start}');
     expect(c21).toContain('@media (max-width:44rem){.sphs-section--columns-2-1,.sphs-section--columns-1-2{grid-template-columns:minmax(0,1fr)}}');
     expect(body(renderPage(s('columns-1-2'), ctx))).toContain('sphs-section--columns-1-2');
   });
@@ -191,7 +192,10 @@ describe('Phase 1 review fixes (non-classic themes only)', () => {
   it('accent strips are inset shadows over a 1px border (no tapered thick borders on rounded cards); KPI cards have no strip', () => {
     for (const p of ['fluent-light', 'warm', 'slate', 'teal', 'contrast'] as const) {
       const c = css(html(p));
-      expect(c).toMatch(/\.sphs-kpi,\.sphs-callout[^{]*\{border-left-width:1px;border-left-color:var\(--line\);box-shadow:inset 4px 0 0 var\(--sphs-strip,transparent\),var\(--sphs-elev\)\}/);
+      expect(c).toMatch(/\.sphs-kpi,\.sphs-callout[^{]*\{position:relative;overflow:hidden;border-left-width:1px;border-left-color:var\(--line\)\}/);
+      expect(c).toMatch(/\.sphs-kpi::before,\.sphs-callout::before[^{]*\{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var\(--sphs-strip,transparent\)\}/);
+      expect(c).not.toContain('inset 4px');
+      expect(c).toContain('.sphs-section--columns-3>.sphs-kpi');
       expect(c).toContain('.sphs-callout{--sphs-strip:var(--accent)}');
       expect(c).not.toMatch(/\.sphs-kpi\{--sphs-strip/);
     }

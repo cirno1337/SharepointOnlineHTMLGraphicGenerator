@@ -7,6 +7,8 @@ import { compileListManifestEntry } from './livedata/list/provider';
 import { compileManifest } from './livedata/manifest';
 import { flattenComponents, type ExportProfile, type Project } from './project';
 import { percentOfLimit } from './tenant/report';
+import { assetBudget } from './export/renderImage';
+import { MAX_EMBEDDED_ENCODED_BYTES } from './assets/schema';
 import { scanExport, type Issue } from './validate';
 
 export interface ReadinessSourceState {
@@ -44,6 +46,15 @@ export interface ExportReadiness {
   experimentalFeatures: string[];
   sourceStates: ReadinessSourceState[];
   htmlBytes: number;
+  /** v0.6 size breakdown: what the exported HTML is made of (encoded bytes). */
+  sizeBreakdown: {
+    textAndMarkupBytes: number;
+    embeddedImageBytes: number;
+    embeddedImageCount: number;
+    imageLimitBytes: number;
+    images: { id: string; label: string; imageUses: number; background: boolean; bytesEach: number; totalBytes: number }[];
+    unusedImageCount: number;
+  };
   limitBytes: number;
   percentOfLimit: number;
   externalLinkCount: number;
@@ -126,6 +137,8 @@ function componentDisplayLabel(c: ReturnType<typeof flattenComponents>[number]):
       return `Link cards: ${c.title || c.id}`;
     case 'accordion':
       return `Accordion: ${c.title || c.id}`;
+    case 'image':
+      return `Image: ${c.alt || c.caption || c.id}`;
   }
 }
 
@@ -358,6 +371,17 @@ export function computeExportReadiness(
     experimentalFeatures,
     sourceStates,
     htmlBytes,
+    sizeBreakdown: (() => {
+      const budget = assetBudget(project);
+      return {
+        textAndMarkupBytes: Math.max(0, htmlBytes - scan.embeddedImageBytes),
+        embeddedImageBytes: scan.embeddedImageBytes,
+        embeddedImageCount: scan.embeddedImageCount,
+        imageLimitBytes: MAX_EMBEDDED_ENCODED_BYTES,
+        images: budget.entries.map((e) => ({ id: e.id, label: e.label, imageUses: e.imageUses, background: e.background, bytesEach: e.uriBytes, totalBytes: e.embeddedBytes })),
+        unusedImageCount: budget.unused.length,
+      };
+    })(),
     limitBytes: MAX_HTML_BYTES,
     percentOfLimit: percentOfLimit(htmlBytes),
     externalLinkCount: scan.externalLinkCount,

@@ -1,5 +1,5 @@
 import type { ChartPalette } from '../data/binding';
-import { AA_NON_TEXT, AA_TEXT, contrastRatio, ensureContrast, isHex, mix, readableOn } from './contrast';
+import { AA_NON_TEXT, AA_TEXT, contrastRatio, ensureContrast, isHex, LIGHT_SCRIM_WORST, mix, readableOn } from './contrast';
 import { FONT_STACK_CSS, PRESETS } from './presets';
 import type { Theme, ThemePreset } from './schema';
 
@@ -23,6 +23,9 @@ export interface ThemeTokens {
   subtle: string;
   accentSoft: string;
   link: string;
+  /** Link and secondary text inside a light image scrim (guarded against its worst-case composite). */
+  linkOnScrim: string;
+  mutedOnScrim: string;
   focus: string;
   control: string;
   warning: string;
@@ -122,6 +125,9 @@ export function resolveTheme(theme: Theme | undefined, accentIn: string): Resolv
     success = guard('success', p.success, [p.bg, p.canvas ?? p.bg, p.surface, p.subtle], AA_TEXT);
     danger = guard('danger', p.danger, [p.bg, p.canvas ?? p.bg, p.surface, p.subtle], AA_TEXT);
   }
+  // Text placed on the light image scrim: silently darkened when needed (a local variant, not a theme change).
+  const linkOnScrim = ensureContrast(link, [LIGHT_SCRIM_WORST], AA_TEXT).color;
+  const mutedOnScrim = ensureContrast(muted, [LIGHT_SCRIM_WORST], AA_TEXT).color;
   const [r, rl] = RADIUS[radius];
   const [mainPadding, mainGap] = DENSITY[density];
   return {
@@ -142,6 +148,8 @@ export function resolveTheme(theme: Theme | undefined, accentIn: string): Resolv
       subtle: p.subtle,
       accentSoft,
       link,
+      linkOnScrim,
+      mutedOnScrim,
       focus,
       control,
       warning,

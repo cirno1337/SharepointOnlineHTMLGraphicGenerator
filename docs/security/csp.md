@@ -20,7 +20,7 @@ A unit test pins this string, so any change is deliberate and must update this f
 |---|---|---|
 | `default-src 'none'` | Deny-by-default for every fetch directive not listed: scripts, XHR/fetch/WebSocket (`connect-src`), fonts, media, nested frames (`frame-src`), objects, workers. This mirrors the documented platform rules (no external scripts, no outbound calls) so the file is also safe if opened outside SharePoint, e.g. downloaded or attached to email. | Does **not** cover `base-uri`, `form-action`, `frame-ancestors` or navigation. See "What the policy does not do". |
 | `style-src 'unsafe-inline'` | The export has one inline `<style>` element so the file is self-contained. Without it the page would render unstyled. | Allows inline styles only; it does not allow scripts. A hash would be stricter but breaks if the platform re-serialises whitespace in the style element. Revisit after TC-12 shows whether the platform leaves the element byte-identical. |
-| `img-src data:` | The platform documents base64 images as supported. Studio has no image component yet, so this is **currently unused**. | Reserved. Removing it is strictly safer until images exist (see Review items). |
+| `img-src data:` | The platform documents base64 images as supported. Used since v0.6 (D-043) by the image component and image backgrounds. | The validator allows only `data:image/(png|jpeg|webp);base64,` URIs (rule `data-uri-type`) and only Studio-embedded `<img>` sources (`image-source`). Tenant behaviour is V06-T06/T07. |
 
 Fonts: the page uses the system stack (`Segoe UI`, `system-ui`, …) so no `font-src` is needed.
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: v0.6 Visual & UX Studio, Phase 3 images (2026-12-04)
+### Added
+- Images stored once per project (`page.assets`, content hash), compressed in the browser (resize, WebP/JPEG/PNG, metadata removed, brightness measured). Nothing is uploaded anywhere.
+- Image component (alt text or decorative, caption, shape, fit, width) and image backgrounds for Hero (automatic dark/light overlay) and Section (light overlay).
+- Images panel (sizes, usage, remove unused) and an Export Readiness size breakdown.
+- Limits in encoded bytes: 1 MB per image (warning over 300 KB), 5 MB embedded per page (warning over 2.5 MB), warning over 8 MB of HTML.
+### Changed
+- Export validator: only base64 PNG/JPEG/WebP data URIs are allowed; images must be embedded by Studio; embedded images are counted separately from external references; inline-handler detection inspects attribute names only.
+- Non-classic themes: straight accent strips, equal KPI heights in rows, 2:1 / 1:2 columns aligned to the top.
+### Not done
+- No SharePoint compatibility claimed for embedded WebP/JPEG/PNG or CSS image backgrounds: LOCALLY_TESTED, tenant items V06-T06..T08 pending.
+
 ## Unreleased: v0.6 Visual & UX Studio, Phase 2 components (2026-12-04)
 ### Added
 - 80 Lucide icons (ISC; some Feather-derived, MIT) as allow-listed static geometry with a searchable icon picker; projects store only icon names.

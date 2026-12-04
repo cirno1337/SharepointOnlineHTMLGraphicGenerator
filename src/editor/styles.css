@@ -119,3 +119,15 @@ fieldset{border:1px solid var(--line);border-radius:4px;margin:.75rem 0 0;min-wi
 .icon-option input{position:absolute;opacity:0;width:1px;height:1px}
 .icon-option:focus-within{outline:3px solid #005a9e;outline-offset:1px}
 .icon-option--active{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:#eff6fc}
+
+.asset-chooser{padding:.5rem}
+.asset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr));gap:.4rem}
+.asset-option{position:relative;display:flex;flex-direction:column;align-items:center;gap:.2rem;padding:.3rem;border:1px solid var(--line);border-radius:4px;background:var(--card);cursor:pointer;font-size:.75rem;min-width:0}
+.asset-option input{position:absolute;opacity:0;width:1px;height:1px}
+.asset-option:focus-within{outline:3px solid #005a9e;outline-offset:1px}
+.asset-option--active{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:#eff6fc}
+.asset-option img,.asset-list img{max-width:100%;height:auto;border-radius:3px;background:#f3f2f1}
+.asset-option__name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asset-list{list-style:none;margin:.5rem 0 0;padding:0;display:flex;flex-direction:column;gap:.5rem}
+.asset-list li{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.5rem;align-items:start;overflow-wrap:anywhere}
+.asset-list li button{grid-column:1/-1;justify-self:start}

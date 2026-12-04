@@ -12,6 +12,7 @@ const TYPES: { type: SimpleComponentType; label: string }[] = [
   { type: 'hero', label: 'Hero' },
   { type: 'linkCards', label: 'Link cards' },
   { type: 'accordion', label: 'Accordion' },
+  { type: 'image', label: 'Image' },
   { type: 'timeline', label: 'Timeline' },
   { type: 'section', label: 'Section' },
   { type: 'stamp', label: 'Export info' },
@@ -41,6 +42,8 @@ export function summary(c: Component): string {
       return `Hero: ${c.title.slice(0, 30)}`;
     case 'linkCards':
       return `Link cards: ${c.title || 'untitled'} (${c.items.length})`;
+    case 'image':
+      return `Image: ${c.alt.slice(0, 30) || (c.decorative ? 'decorative' : 'no alt text')}`;
     case 'accordion':
       return `Accordion: ${c.title || 'untitled'} (${c.items.length})`;
     case 'section':

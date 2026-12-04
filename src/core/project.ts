@@ -5,6 +5,7 @@ import { DataSourceSchema, MAX_DATA_SOURCES } from './data/types';
 import { defaultLabelAdjacent, LiveSelectorSchema } from './livedata/selector';
 import { LiveSourceSchema } from './livedata/source';
 import { NEW_PROJECT_THEME, ThemeSchema } from './theme/schema';
+import { AssetSchema, MAX_ASSETS } from './assets/schema';
 
 /** A scalar spreadsheet value after sanitising. Dates are ISO strings; formulas are cached results. */
 export const CellValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
@@ -67,7 +68,13 @@ export const LinkCardItemSchema = z.object({ title: text(150), description: text
 export type LinkCardItem = z.infer<typeof LinkCardItemSchema>;
 export const AccordionItemSchema = z.object({ summary: text(200), body: text(4000).optional(), open: z.boolean().optional() });
 export type AccordionItem = z.infer<typeof AccordionItemSchema>;
-export const HERO_BACKGROUNDS = ['gradient', 'accent', 'surface'] as const;
+export const HERO_BACKGROUNDS = ['gradient', 'accent', 'surface', 'image'] as const;
+/** Scrim over an image background: auto picks dark or light from the image's measured luminance. */
+export const IMAGE_OVERLAYS = ['auto', 'dark', 'light'] as const;
+export const IMAGE_ASPECTS = ['auto', '16:9', '4:3', '1:1', '3:1'] as const;
+export const IMAGE_WIDTHS = ['narrow', 'medium', 'full'] as const;
+/** An asset reference; '' means not chosen yet (validation error image-asset-missing). */
+const assetRef = () => z.string().max(20).regex(/^(?:a_[0-9a-f]{16})?$/);
 export const LINK_CARD_COLUMNS = ['auto', '2', '3', '4'] as const;
 export const KPI_TRENDS = ['up', 'down', 'flat'] as const;
 export const CALLOUT_TONES = ['info', 'warning', 'success', 'error', 'neutral'] as const;
@@ -158,6 +165,21 @@ export const LeafComponentSchema = z.discriminatedUnion('type', [
     background: z.enum(HERO_BACKGROUNDS).default('gradient'),
     align: z.enum(['left', 'center']).default('left'),
     icon: icon(),
+    /** v0.6 Phase 3: image background (background === 'image'). */
+    assetId: assetRef().optional().catch(undefined),
+    overlay: z.enum(IMAGE_OVERLAYS).optional().catch(undefined),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('image'),
+    assetId: assetRef().catch(''),
+    alt: text(400).default(''),
+    /** Decorative images get alt="" and no caption requirement. */
+    decorative: z.boolean().optional(),
+    caption: text(300).optional(),
+    aspect: z.enum(IMAGE_ASPECTS).default('auto'),
+    fit: z.enum(['cover', 'contain']).default('cover'),
+    maxWidth: z.enum(IMAGE_WIDTHS).default('full'),
   }),
   z.object({
     ...base,
@@ -184,7 +206,7 @@ export const SECTION_LAYOUTS = ['stack', 'container', 'columns-2', 'columns-3', 
 export const SECTION_GAPS = ['compact', 'normal', 'spacious'] as const;
 export const SECTION_MAX_WIDTHS = ['narrow', 'medium', 'wide', 'full'] as const;
 export const SECTION_ALIGNS = ['left', 'center'] as const;
-export const SECTION_BACKGROUNDS = ['none', 'surface', 'subtle', 'accent'] as const;
+export const SECTION_BACKGROUNDS = ['none', 'surface', 'subtle', 'accent', 'image'] as const;
 export const SECTION_BORDERS = ['none', 'subtle', 'accent'] as const;
 export const SECTION_PADDINGS = ['none', 'compact', 'normal', 'spacious'] as const;
 
@@ -199,6 +221,8 @@ export const SectionComponentSchema = z.object({
   background: z.enum(SECTION_BACKGROUNDS).default('none'),
   border: z.enum(SECTION_BORDERS).default('none'),
   padding: z.enum(SECTION_PADDINGS).default('normal'),
+  /** v0.6 Phase 3: image background (background === 'image'), always under the light scrim so every child keeps its colours. */
+  backgroundAssetId: assetRef().optional().catch(undefined),
   children: z.array(LeafComponentSchema).max(50).default([]),
 });
 export type SectionComponent = z.infer<typeof SectionComponentSchema>;
@@ -223,6 +247,8 @@ export const ProjectSchema = z.object({
     liveSources: z.array(LiveSourceSchema).max(MAX_LIVE_SOURCES).default([]),
     /** Design-time data sources: schema and field choices only, never sample rows. Not used by the exporter. */
     dataSources: z.array(DataSourceSchema).max(MAX_DATA_SOURCES).default([]),
+    /** v0.6 embedded images, stored once (deduplicated by content hash). Absent in older projects. */
+    assets: z.array(AssetSchema).max(MAX_ASSETS).optional(),
     components: z.array(ComponentSchema).max(500),
   }),
 });
@@ -333,6 +359,8 @@ export function newComponent(type: SimpleComponentType): Component {
           { summary: 'How do I request a change?', body: 'Contact the page owner listed at the bottom of the page.' },
         ],
       };
+    case 'image':
+      return { id, type, assetId: '', alt: '', aspect: 'auto', fit: 'cover', maxWidth: 'full' };
     case 'section':
       return {
         id,

@@ -1,6 +1,7 @@
 import { renderIcon } from '../icons/catalog';
 import { isSafeHref, linkKind, type Component } from '../project';
 import { escapeHtml } from './escape';
+import { heroScrim, imageBackgroundClasses, type AssetMap } from './renderImage';
 
 /**
  * v0.6 Phase 2 page-building components: Hero, Link Cards, Accordion and the optional KPI/Callout extras. All are
@@ -17,10 +18,12 @@ type Callout = Extract<Component, { type: 'callout' }>;
 const domId = (id: string) => `sphs-${id.replace(/[^A-Za-z0-9_-]/g, '_')}`;
 const nonEmpty = (s: string | undefined): s is string => typeof s === 'string' && s.trim().length > 0;
 
-export function renderHero(c: Hero): string {
+export function renderHero(c: Hero, assets: AssetMap = new Map()): string {
   const id = domId(c.id);
   const level = c.level === 2 ? 2 : 1;
-  const bg = c.background === 'accent' || c.background === 'surface' ? c.background : 'gradient';
+  const imageClasses = c.background === 'image' ? imageBackgroundClasses(c.assetId, heroScrim(c, assets), assets) : null;
+  // a missing image falls back to the gradient (validation reports hero-image-missing)
+  const bg = imageClasses ? `image ${imageClasses}` : c.background === 'accent' || c.background === 'surface' ? c.background : 'gradient';
   const align = c.align === 'center' ? 'center' : 'left';
   const icon = renderIcon(c.icon);
   const ctas = c.cta
@@ -31,7 +34,7 @@ export function renderHero(c: Hero): string {
       return isSafeHref(a.href) ? `<a class="${cls}" href="${escapeHtml(a.href)}" rel="noopener noreferrer">${escapeHtml(a.text)}</a>` : `<span class="${cls}">${escapeHtml(a.text)}</span>`;
     });
   return (
-    `<section class="sphs-hero sphs-hero--${bg} sphs-hero--${align}" aria-labelledby="${id}-t"><div class="sphs-hero__inner">` +
+    `<section class="${escapeHtml(`sphs-hero sphs-hero--${bg} sphs-hero--${align}`)}" aria-labelledby="${id}-t"><div class="sphs-hero__inner">` +
     (icon ? `<span class="sphs-hero__icon">${icon}</span>` : '') +
     (nonEmpty(c.eyebrow) ? `<p class="sphs-hero__eyebrow">${escapeHtml(c.eyebrow)}</p>` : '') +
     `<h${level} class="sphs-hero__title" id="${id}-t">${escapeHtml(c.title)}</h${level}>` +
@@ -230,6 +233,7 @@ const CALLOUT_CSS = `
 const ASYM_CSS = `
 .sphs-section--columns-2-1{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
 .sphs-section--columns-1-2{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+.sphs-section--columns-2-1,.sphs-section--columns-1-2{align-items:start}
 @media (max-width:44rem){.sphs-section--columns-2-1,.sphs-section--columns-1-2{grid-template-columns:minmax(0,1fr)}}
 `.trim();
 

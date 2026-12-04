@@ -38,6 +38,27 @@ export function ExportReadinessPanel({ readiness: r, onExport, onConfigureDataMo
             {formatBytes(r.htmlBytes)} ({r.percentOfLimit}% of 10 MB limit)
           </dd>
         </div>
+        {r.sizeBreakdown.embeddedImageCount > 0 && (
+          <div data-testid="size-breakdown">
+            <dt>Size breakdown</dt>
+            <dd>
+              <ul className="readiness-list">
+                <li>Text, markup and styles: {formatBytes(r.sizeBreakdown.textAndMarkupBytes)}</li>
+                <li>
+                  Embedded images: {formatBytes(r.sizeBreakdown.embeddedImageBytes)} of {formatBytes(r.sizeBreakdown.imageLimitBytes)} image budget ({r.sizeBreakdown.embeddedImageCount} embedded)
+                </li>
+                {r.sizeBreakdown.images.map((i) => (
+                  <li key={i.id}>
+                    {i.label}: {formatBytes(i.totalBytes)}
+                    {i.imageUses > 1 ? ` (${i.imageUses} × ${formatBytes(i.bytesEach)}: each image component embeds its own copy)` : ''}
+                    {i.background ? ' (background, embedded once)' : ''}
+                  </li>
+                ))}
+                {r.sizeBreakdown.unusedImageCount > 0 && <li>{r.sizeBreakdown.unusedImageCount} unused image(s): not exported</li>}
+              </ul>
+            </dd>
+          </div>
+        )}
         <div>
           <dt>External links</dt>
           <dd>

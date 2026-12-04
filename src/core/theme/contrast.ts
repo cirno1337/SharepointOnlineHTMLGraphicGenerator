@@ -74,3 +74,6 @@ export function ensureContrast(color: string, backgrounds: readonly string[], mi
 export function readableOn(bg: string): string {
   return contrastRatio('#ffffff', bg) >= contrastRatio('#000000', bg) ? '#ffffff' : '#000000';
 }
+
+/** Worst-case composite under the light image scrim (rgba(255,255,255,.9) over black); text is guarded against it. */
+export const LIGHT_SCRIM_WORST = '#e6e6e6';

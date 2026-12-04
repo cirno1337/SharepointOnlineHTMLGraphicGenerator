@@ -15,6 +15,8 @@ import { parseSpItemUrl, validateLiveSourceShape } from './livedata/source';
 import { flattenComponents, LEGACY_CELL_NOTICE, type ExportProfile, type Project } from './project';
 import { resolveTheme } from './theme/tokens';
 import { isIconName } from './icons/catalog';
+import { DATA_IMAGE_URI, formatBytes, MAX_EMBEDDED_ENCODED_BYTES, WARN_ASSET_ENCODED_BYTES, WARN_EMBEDDED_ENCODED_BYTES, WARN_HTML_BYTES } from './assets/schema';
+import { assetBudget } from './export/renderImage';
 
 export type Severity = 'error' | 'warning';
 export interface Issue {
@@ -70,6 +72,17 @@ export function validateProject(project: Project, opts: ValidateProjectOptions =
       ...(c.type === 'linkCards' ? c.items.flatMap((it) => (it.icon ? [it.icon] : [])) : []),
     ];
     const unknown = icons.filter((n) => !isIconName(n));
+    const assetIds = new Set((project.page.assets ?? []).map((a) => a.id));
+    if (c.type === 'image') {
+      if (!c.assetId || !assetIds.has(c.assetId)) issues.push({ severity: 'error', code: 'image-asset-missing', message: 'Choose or upload an image for this image component.', componentId: c.id });
+      if (!c.decorative && !c.alt.trim()) issues.push({ severity: 'error', code: 'image-alt', message: 'Describe the image in its alternative text, or mark it as decorative.', componentId: c.id });
+    }
+    if (c.type === 'hero' && c.background === 'image' && (!c.assetId || !assetIds.has(c.assetId))) {
+      issues.push({ severity: 'error', code: 'hero-image-missing', message: 'The hero background is set to an image, but no image is chosen.', componentId: c.id });
+    }
+    if (c.type === 'section' && c.background === 'image' && (!c.backgroundAssetId || !assetIds.has(c.backgroundAssetId))) {
+      issues.push({ severity: 'error', code: 'section-image-missing', message: 'The section background is set to an image, but no image is chosen.', componentId: c.id });
+    }
     if (unknown.length > 0) issues.push({ severity: 'error', code: 'icon-unknown', message: `Unknown icon "${unknown[0]}". Choose an icon from the Studio icon picker.`, componentId: c.id });
     if (c.type === 'heading') {
       if (!c.text.trim()) issues.push({ severity: 'error', code: 'empty-heading', message: 'Heading is empty.', componentId: c.id });
@@ -97,8 +110,29 @@ export function validateProject(project: Project, opts: ValidateProjectOptions =
       issues.push({ severity: 'error', code: 'timeline-step-title', message: 'Every timeline step needs a title.', componentId: c.id });
     }
   }
+  issues.push(...validateAssets(project));
   issues.push(...validateData(project, opts));
   issues.push(...validateLive(project, opts));
+  return issues;
+}
+
+/** Image budget (D-044): encoded bytes, each <img> usage counts, a CSS background once. */
+function validateAssets(project: Project): Issue[] {
+  const issues: Issue[] = [];
+  const assets = project.page.assets ?? [];
+  if (new Set(assets.map((a) => a.id)).size !== assets.length) issues.push({ severity: 'error', code: 'asset-duplicate', message: 'The project contains the same image id twice.' });
+  const budget = assetBudget(project);
+  for (const e of budget.entries) {
+    if (e.uriBytes > WARN_ASSET_ENCODED_BYTES) issues.push({ severity: 'warning', code: 'asset-large', message: `Image "${e.label}" is ${formatBytes(e.uriBytes)} encoded (recommended at most ${formatBytes(WARN_ASSET_ENCODED_BYTES)}). Re-upload it smaller to keep the page fast.` });
+  }
+  if (budget.embeddedBytes > MAX_EMBEDDED_ENCODED_BYTES) {
+    issues.push({ severity: 'error', code: 'asset-budget', message: `Embedded images total ${formatBytes(budget.embeddedBytes)} (limit ${formatBytes(MAX_EMBEDDED_ENCODED_BYTES)}). Remove or shrink images; each image component embeds its own copy.` });
+  } else if (budget.embeddedBytes > WARN_EMBEDDED_ENCODED_BYTES) {
+    issues.push({ severity: 'warning', code: 'asset-budget-warning', message: `Embedded images total ${formatBytes(budget.embeddedBytes)} (recommended at most ${formatBytes(WARN_EMBEDDED_ENCODED_BYTES)}).` });
+  }
+  if (budget.unused.length > 0) {
+    issues.push({ severity: 'warning', code: 'asset-unused', message: `${budget.unused.length} uploaded image(s) are not used on the page. They stay in the project file but are not exported.` });
+  }
   return issues;
 }
 
@@ -208,7 +242,6 @@ function validateLive(project: Project, opts: ValidateProjectOptions): Issue[] {
 
 // Resource-loading attributes only. <a href> is navigation, handled separately below.
 const EXTERNAL_ATTR = /\b(?:src|action|formaction|poster|data|srcset)\s*=\s*["']?\s*(?:https?:)?\/\//i;
-const RESOURCE_ATTR = /\s(?:src|srcset|action|formaction|poster|data)\s*=/gi;
 const FORBIDDEN_SCRIPT_APIS: [RegExp, string][] = [
   [/\bfetch\s*\(/, 'fetch()'],
   [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
@@ -282,6 +315,22 @@ export function validateHtml(html: string, opts: ValidateHtmlOptions = {}): Issu
 
   const bytes = new TextEncoder().encode(html).length;
   if (bytes > MAX_HTML_BYTES) add('error', 'size', `HTML is ${(bytes / 1048576).toFixed(1)} MB; the limit is 10 MB.`);
+  else if (bytes > WARN_HTML_BYTES) add('warning', 'size-warning', `HTML is ${(bytes / 1048576).toFixed(1)} MB, close to the 10 MB limit.`);
+  // D-043: the only data: URIs allowed anywhere in markup or CSS are base64 PNG/JPEG/WebP images
+  const outside = `${stripTextNodesAndStyle(html)}\n${(html.match(/<style[\s\S]*?<\/style>/gi) ?? []).join('\n')}`;
+  for (const m of outside.matchAll(/(?:=\s*["']?|url\(\s*["']?)(data:[^"')\s>]*)/gi)) {
+    if (!DATA_IMAGE_URI.test(m[1] ?? '')) {
+      add('error', 'data-uri-type', `Only base64 PNG, JPEG or WebP data URIs are allowed (found "${(m[1] ?? '').slice(0, 40)}").`);
+      break;
+    }
+  }
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const src = /\ssrc\s*=\s*"([^"]*)"/i.exec(m[0])?.[1] ?? '';
+    if (!DATA_IMAGE_URI.test(src)) {
+      add('error', 'image-source', 'Images must be embedded by Studio (base64 PNG, JPEG or WebP).');
+      break;
+    }
+  }
 
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
   let manifestCount = 0;
@@ -360,7 +409,8 @@ export function validateHtml(html: string, opts: ValidateHtmlOptions = {}): Issu
     if (!meta || meta[1] !== expected) add('error', 'csp-profile', 'The Content-Security-Policy meta does not match the selected export profile.');
   }
 
-  if (/\son[a-z]+\s*=/i.test(stripTextNodesAndStyle(html))) add('error', 'inline-handler', 'Inline event handler attributes are not allowed.');
+  // attribute names only: escaped author text inside a quoted value (e.g. alt text mentioning "onerror=") is not a handler
+  if (/(?:\s|["'/])on[a-z]+\s*=/i.test(stripTextNodesAndStyle(html).replace(/"[^"]*"/g, '""'))) add('error', 'inline-handler', 'Inline event handler attributes are not allowed.');
   if (/javascript:/i.test(stripTextNodesAndStyle(html))) add('error', 'javascript-url', 'javascript: URLs are not allowed.');
   if (EXTERNAL_ATTR.test(stripTextNodesAndStyle(html))) add('error', 'external-resource', 'External resources are not confirmed to load in SharePoint HTML Pages.');
   for (const m of html.matchAll(/<a\b[^>]*>/gi)) {
@@ -393,8 +443,12 @@ function stripTextNodesAndStyle(html: string): string {
 
 export interface ExportScan {
   scriptCount: number;
-  /** Elements/attributes that would load a resource: src, srcset, poster, data, action, <link>, url(), @import. */
+  /** Elements/attributes that would load a resource: src, srcset, poster, data, action, <link>, url(), @import. Allowed embedded images (D-043) are counted separately. */
   resourceReferenceCount: number;
+  /** <img> sources and CSS url() values that are allow-listed base64 PNG/JPEG/WebP data URIs. */
+  embeddedImageCount: number;
+  /** Encoded bytes of those data URIs. */
+  embeddedImageBytes: number;
   linkTagCount: number;
   inlineHandlerCount: number;
   sameSiteLinkCount: number;
@@ -408,10 +462,29 @@ export function scanExport(html: string): ExportScan {
   const css = (html.match(/<style[\s\S]*?<\/style>/gi) ?? []).join('\n');
   const markup = `${body}\n${css}`;
   const anchors = [...html.matchAll(/<a\b[^>]*>/gi)].map((m) => /\shref\s*=\s*"([^"]*)"/i.exec(m[0])?.[1] ?? '');
+  let embeddedImageCount = 0;
+  let embeddedImageBytes = 0;
+  const embedded = (uri: string) => {
+    if (!DATA_IMAGE_URI.test(uri)) return false;
+    embeddedImageCount += 1;
+    embeddedImageBytes += uri.length;
+    return true;
+  };
+  let attrRefs = 0;
+  for (const m of body.matchAll(/\s(src|srcset|action|formaction|poster|data)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*))/gi)) {
+    const value = m[2] ?? m[3] ?? m[4] ?? '';
+    if (!((m[1] ?? '').toLowerCase() === 'src' && embedded(value))) attrRefs += 1;
+  }
+  let urlRefs = 0;
+  for (const m of markup.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)?/gi)) {
+    const value = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (!embedded(value)) urlRefs += 1;
+  }
   return {
+    embeddedImageCount,
+    embeddedImageBytes,
     scriptCount: (body.match(/<script\b/gi) ?? []).length,
-    resourceReferenceCount:
-      (body.match(RESOURCE_ATTR) ?? []).length + (markup.match(/url\(/gi) ?? []).length + (markup.match(/@import/gi) ?? []).length + (body.match(/<link\b/gi) ?? []).length,
+    resourceReferenceCount: attrRefs + urlRefs + (markup.match(/@import/gi) ?? []).length + (body.match(/<link\b/gi) ?? []).length,
     linkTagCount: (body.match(/<link\b/gi) ?? []).length,
     inlineHandlerCount: (body.match(/\son[a-z]+\s*=/gi) ?? []).length,
     sameSiteLinkCount: anchors.filter((h) => h.startsWith('/')).length,
