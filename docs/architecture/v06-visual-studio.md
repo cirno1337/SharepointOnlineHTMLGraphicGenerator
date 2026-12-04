@@ -1,0 +1,219 @@
+# v0.6 Visual & UX Studio Upgrade: architecture and implementation spec
+
+Status: **PROPOSED (Phase 0)**. No application code changed. Implementation starts only after the project owner approves this document and the proposed ADRs (D-039..D-045).
+
+Branch: `feature/v06-visual-studio`, cut from `feature/data-foundation` at `1aaaf7e` (v0.5 `TECHNICAL_PREVIEW_VALIDATED_ONCE`, clean tree, equal to `origin/feature/data-foundation`).
+
+Input: `docs/architecture/ux-ui-improvement.md` (owner's phase plan) and the v0.6 kick-off brief.
+
+## 1. Goal and non-goals
+
+Turn Studio from a clean dashboard generator into a visual page builder for SharePoint Online HTML Pages: themes, typography stacks, a curated inline SVG icon set, Hero / Link Cards / Accordion / Image components, asymmetric section layouts and a friendlier editor, **without weakening any v0.5 invariant**.
+
+Not in scope: free CSS editing, raw HTML/SVG input, web fonts, external images, new scripts in Static Safe, new Bridge operations, any change to LiveData contracts or ZERO_DATA_AT_REST.
+
+## 2. Track invariants (each phase must keep them green)
+
+| Invariant | Enforced by (today) | v0.6 addition |
+|---|---|---|
+| Editor never leaks into exports | `tests/data-boundary.test.ts` (connector/bridge imports only), `validateHtml` `editor-runtime` check | Add an import-graph test: nothing under `src/core/export`, `src/core/theme`, `src/core/icons`, `src/core/assets` imports `src/editor` or React |
+| Static Safe = zero JavaScript | `validateHtml` `script-in-static`, `scanExport().scriptCount` | Every new component is rendered and scanned in Static Safe in unit tests |
+| Zero external resources | `EXTERNAL_ATTR`, `external-css`, `link-tag`, `scanExport().resourceReferenceCount === 0` (4 tests) | `scanExport` split, see §4 |
+| Backward compatibility | Zod defaults, `migrateLegacyLiveKpis` | Frozen legacy project fixtures + byte-identical "classic" export golden test |
+| No raw SVG/HTML from users | All text through `escapeHtml` | Icons by catalog name only; assets raster only (PNG/JPEG/WebP), re-encoded |
+| URL allow-list | `HrefSchema` / `isSafeHref` / validator | Reused unchanged by Hero CTA and Link Cards |
+| ZERO_DATA_AT_REST | `tests/zero-data-at-rest.test.ts` | Unchanged; extended to projects that also contain assets and themes |
+| a11y + 320 px | axe in `e2e/components.spec.ts`, `bridge.spec.ts`; layout tests | New components and every theme in the axe sweep and the 320 px overflow check |
+| Evidence discipline | `capabilities.ts`, research docs | New constructs registered as `LOCALLY_TESTED` + `TENANT_TEST_REQUIRED` (§8) |
+
+## 3. Current state (read-only inspection, 2026-12-04)
+
+- **Model** (`src/core/project.ts`): `ProjectSchema` `schemaVersion: 1`; `page = { title, lang, accent (#rrggbb, default #0f6cbd), exportProfile, liveSources, dataSources, components }`. Leaf types: heading, text, callout (info/warning/success), link, stamp, kpi, table, liveKpi, timeline, dataTable, dataKpi, dataCards, dataChart. `section` holds up to 50 leaf children (no nested sections). Layouts: stack, container, columns-2, columns-3, grid; plus gap, maxWidth, align, background (none/surface/subtle/accent), border, padding enums.
+- **Renderer** (`src/core/export/render.ts`): one inline `<style>`; base `CSS` uses custom properties `--accent --ink --muted --line --surface`, many hard-coded hex values (`#0a4f8f` links, `#005a9e` focus, `#faf9f8`, `#eff6fc`, tone colors). CSS blocks are appended only when used (`LIVE_CSS`, `DATA_CSS`, `LAYOUT_CSS`, `TIMELINE_CSS`). Font stack is system (`"Segoe UI",system-ui,-apple-system,Arial,sans-serif`).
+- **Charts** (`renderChart.ts`): four fixed palettes (`default`, `ocean`, `earth`, `high-contrast`), per-component `palette` option.
+- **Validator** (`src/core/validate.ts`): `validateHtml` errors on external `src/srcset/poster/data/action` with `//`, `<link>`, `@import`, external `url(`, `javascript:`, inline handlers, unexpected scripts, CSP mismatch, size over 10 MB. `scanExport` counts **every** `src=` attribute and **every** CSS `url(` as a resource reference, including `data:`.
+- **Editor**: React 19, `App.tsx` with StartExperience, Outline (Add buttons), Inspector (806 lines), Preview (sandboxed `srcdoc` iframe, viewport 320/768/1024), ExportReadinessPanel. Plain CSS (`styles.css`, 99 lines).
+- **Templates**: 8 entries in `templates/catalog.ts` + `baseline.ts`, synthetic data only.
+
+### Baseline gates at `1aaaf7e` (run 2026-12-04 on the owner's machine, Playwright with `PW_CHROMIUM_PATH` = Edge)
+
+| Gate | Result |
+|---|---|
+| `npm run typecheck` | pass |
+| `npm run lint` | pass (0 problems) |
+| `npm test` | 43 files, **616 passed** |
+| `npm run bridge:test` | 7 files, **78 passed** |
+| `npm run build` | pass; known warning: `exceljs` chunk 929 kB (TP-016), main 259 kB |
+| `npm run test:e2e` | **57 passed** (1.1 min) |
+
+Gap found: `tests/data-boundary.test.ts` checks connector/bridge/companion imports only; it does not yet assert that exporter modules never import `src/editor` or React. Phase 1 adds that check.
+
+### EXPORT_CSP and `img-src data:`
+
+`EXPORT_CSP = STATIC_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"`; `INTERACTIVE_CSP` adds only `script-src 'unsafe-inline'`. Pinned by `tests/livedata-export.test.ts` and `tests/tenant.test.ts`; justified in `docs/security/csp.md`; D-012 left `img-src data:` as **reserved/unused** with an open review item.
+
+Conclusion: **no CSP change is needed for v0.6.** `img-src data:` already allows base64 images in `<img>` and CSS `url(data:…)`. Inline `<svg>` markup is not a resource load and is not governed by `img-src`. Gradients need no CSP. The open D-012 item is resolved by use (D-043), not by changing the string. What **does** need a deliberate update is `scanExport` and the four tests that assert `resourceReferenceCount === 0`, because a data URI would be counted as a resource (§4).
+
+## 4. Schema additions (Zod, all additive, `schemaVersion` stays `1`)
+
+Projects without the new keys parse to the current behaviour. Unknown icon names or missing assets never fail parsing; they become validation issues (so a project is never lost on load).
+
+```ts
+// src/core/theme/schema.ts
+export const THEME_PRESETS = ['classic', 'fluent', 'slate', 'teal', 'warm', 'contrast'] as const;
+export const FONT_STACKS = ['segoe', 'system', 'humanist', 'serif', 'mono-accents'] as const; // system fonts only, 0 KB
+export const ThemeSchema = z.object({
+  preset: z.enum(THEME_PRESETS).default('classic'),
+  font: z.enum(FONT_STACKS).default('segoe'),
+  headingFont: z.enum(FONT_STACKS).optional(),          // defaults to `font`
+  radius: z.enum(['none', 'small', 'medium', 'large']).default('small'),
+  surfaceStyle: z.enum(['flat', 'outlined', 'elevated']).default('outlined'),
+  density: z.enum(['compact', 'comfortable', 'spacious']).default('comfortable'),
+  chartPalette: z.enum(['theme', ...CHART_PALETTES]).default('theme'),
+});
+// page.accent stays the single brand colour (no duplicate field).
+page.theme: ThemeSchema.default({})   // => classic: byte-identical to v0.5 output
+
+// src/core/assets/schema.ts
+export const ASSET_MIME = ['image/png', 'image/jpeg', 'image/webp'] as const; // no SVG, no GIF
+export const AssetSchema = z.object({
+  id: z.string().regex(/^a_[0-9a-f]{16}$/),            // a_ + first 16 hex of SHA-256 of the bytes (dedup key)
+  mime: z.enum(ASSET_MIME),
+  width: z.number().int().min(1).max(4096),
+  height: z.number().int().min(1).max(4096),
+  bytes: z.number().int().min(1).max(MAX_ASSET_BYTES),  // 1.5 MB per asset after compression
+  base64: z.string().max(Math.ceil(MAX_ASSET_BYTES * 4 / 3) + 4).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  label: text(200).default(''),                          // editor name only, never exported
+  luminance: z.number().min(0).max(1).optional(),        // average luminance for the overlay choice
+});
+page.assets: z.array(AssetSchema).max(40).default([])   // total cap 6 MB raw, checked in validateProject
+
+// section (extended enums only)
+SECTION_LAYOUTS += 'columns-2-1', 'columns-1-2'
+SECTION_BACKGROUNDS += 'gradient', 'image'
+section.backgroundAssetId: z.string().max(20).optional()      // when background === 'image'
+section.overlay: z.enum(['auto', 'dark', 'light']).default('auto')
+
+// shared
+const IconName = z.string().regex(/^[a-z0-9-]{1,40}$/);       // must exist in ICON_CATALOG (validated, not parsed)
+
+// new leaf components
+hero:      { title text(300), level 1|2 (default 1), eyebrow text(100)='', subtitle text(600)='',
+             cta: [{ text(100), href: HrefSchema }].max(2) default [],
+             background: 'accent'|'gradient'|'surface'|'image' = 'gradient', assetId?, icon?: IconName,
+             align: 'left'|'center' = 'left' }
+linkCards: { title text(200)='', columns 'auto'|2|3|4 = 'auto',
+             items: [{ title text(150), description text(400)='', href: HrefSchema, icon?: IconName }].min(1).max(12) }
+accordion: { title text(200)='', items: [{ summary text(200), body text(4000), open: boolean=false }].min(1).max(20) }
+image:     { assetId, alt text(400), decorative boolean=false, caption text(300)='',
+             aspect: 'auto'|'16:9'|'4:3'|'1:1'|'3:1' = 'auto', fit: 'cover'|'contain' = 'cover',
+             maxWidth: 'narrow'|'medium'|'full' = 'full' }
+
+// extended existing components (optional fields, defaults keep old output)
+kpi:     icon?: IconName, badge: text(40)='', progress?: number 0..100, trend?: 'up'|'down'|'flat'
+callout: tone += 'error' | 'neutral', icon?: IconName | 'auto', title: text(150)=''
+```
+
+Validation rules (new codes): `image-alt` (error: non-decorative image without alt), `asset-missing` (error), `asset-total-budget` (error over 6 MB raw / warning over 4 MB), `asset-unused` (warning, asset pruned on export of the project file is **not** automatic), `icon-unknown` (error), `hero-h1` (hero level 1 counts in `no-h1`/`multi-h1`), `accordion-empty` (error), `link-cards-empty-title` (error), `theme-contrast-adjusted` (info-level warning when the guard darkened the accent).
+
+## 5. Module map
+
+```
+src/core/
+  theme/
+    schema.ts        ThemeSchema, presets, enums                     (Phase 1)
+    presets.ts       token tables per preset (plain hex only)         (Phase 1)
+    tokens.ts        resolveTheme(page) -> ThemeTokens; derives hover/soft/on-accent colours in TS (no color-mix())
+    contrast.ts      WCAG relative luminance, ratio, ensureContrast() (Phase 1)
+    css.ts           themeCss(tokens) -> ":root{...}" + font/radius/density rules
+  icons/
+    catalog.ts       ICON_CATALOG: name -> { paths: string[], keywords } (60-100 icons, 24x24)  (Phase 2)
+    render.ts        renderIcon(name, { label? }) -> fixed <svg> template; path data re-checked by regex
+    LICENSE-NOTE     origin of path data (see D-041)
+  assets/
+    schema.ts        AssetSchema, limits                              (Phase 3)
+    budget.ts        exportBudget(project, html) -> per-asset / total / text bytes
+    dataUri.ts       toDataUri(asset) with mime + base64 re-validation
+  export/
+    render.ts        uses theme css + new component renderers (existing file)
+    renderVisual.ts  hero, linkCards, accordion, image, kpi/callout extras   (Phase 2/3)
+  project.ts         schema wiring, newComponent() for new types
+  validate.ts        new issue codes; scanExport split (Phase 3)
+  exportReadiness.ts size budget breakdown (Phase 3)
+  templates/         refreshed templates + section presets (Phase 4)
+
+src/editor/
+  ThemePanel.tsx        preset swatches, font, radius, density, live contrast report      (Phase 1 basic, Phase 4 polish)
+  IconPicker.tsx        searchable grid, keyboard listbox pattern                          (Phase 2)
+  Inspector.tsx         fields for new components (split into per-component files as it grows)
+  AssetsPanel.tsx       upload, list, usage, delete, budget bar                            (Phase 3)
+  imageCompress.ts      Canvas/createImageBitmap resize + encode WebP/JPEG; editor only    (Phase 3)
+  SectionPresets.tsx    insert pre-built sections                                          (Phase 4)
+  canvasFocus           layout mode in App.tsx/styles.css (hide side panels, wider preview) (Phase 4)
+```
+
+The compressor lives in `src/editor` because it needs DOM/Canvas; `src/core/assets` stays pure (schema, budget, data URI) so the exporter never imports browser APIs.
+
+## 6. Key design decisions
+
+1. **Theme = tokens computed in TS, emitted as plain CSS custom properties.** Presets define neutrals, surfaces, heading weight, radius and density scales; `page.accent` stays the brand colour for every preset. Derived colours (link, focus ring, soft accent background, on-accent text) are computed in `src/core/theme/tokens.ts` and written as hex, so the export depends on custom properties (already used in v0.5) but **not** on `color-mix()`, `oklch()` or `@layer`.
+2. **Contrast guard in core.** `ensureContrast()` darkens/lightens a derived colour until text pairs reach 4.5:1 (3:1 for large text and UI borders). The guard runs in the renderer, so an author can never export a failing pair from a preset + accent combination; the inspector shows when it adjusted something. Chart palette `theme` is derived from the accent and checked for 3:1 against the surface.
+3. **`classic` reproduces v0.5 byte-for-byte.** All hard-coded hex values in `CSS`/`LAYOUT_CSS`/`TIMELINE_CSS`/`DATA_CSS` move to tokens whose `classic` values equal today's literals. A golden test renders every v0.5 template and the legacy fixtures and compares with snapshots captured at `1aaaf7e`. Any v0.6 visual change is opt-in.
+4. **Icons are data, not markup.** Projects store only a name. `renderIcon` emits a fixed template `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" ... aria-hidden="true" focusable="false"><path d="…"/></svg>`; path data comes only from the catalog and is re-checked against `/^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]+$/`. Meaningful icons get a visually hidden text label, decorative ones stay `aria-hidden`. No `<use>`, no `xlink:href`, no `<style>` inside SVG, no IDs.
+5. **Accordion = native `<details>/<summary>`** (TP-008): zero JS, keyboard support from the browser, `prefers-reduced-motion` respected (no animation at all by default). Tabs (TP-009) stay deferred: they need script or the CSS-only radio hack, which is not accessible enough.
+6. **Images are re-encoded raster data URIs.** Upload accepts PNG/JPEG/WebP only, decodes with `createImageBitmap`, resizes to max 1920 px on the long edge (hero) / 1280 px (content), re-encodes to WebP (fallback JPEG if the browser cannot encode WebP), quality 0.82. Re-encoding strips EXIF/GPS metadata and any payload hidden in the original file. SVG upload is refused. The exporter emits `<img src="data:image/webp;base64,…" alt width height loading="lazy" decoding="async">` inside `<figure>`.
+7. **Budget is per usage, not per asset.** `page.assets` deduplicates storage in the project, but a static HTML file cannot reference one data URI twice from `<img>` without script, so each usage is counted in the export budget. Section/hero image backgrounds use one CSS class per asset (`.sphs-bg-a_xxx{background-image:url(data:…)}`), so repeated backgrounds are emitted once. Limits: 1.5 MB per asset, 6 MB raw total in a project, hard error when the final HTML is over 10 MB (already enforced), warning over 8 MB. Export Readiness shows text/CSS/runtime/each image.
+8. **Image backgrounds always get an overlay.** `overlay: auto` chooses a dark (rgba black 0.55) or light scrim from the image's average luminance, computed once at upload time and stored on the asset as an optional `luminance: number 0..1` field (no pixel data), and the text colour is chosen so contrast against the scrim's worst case passes 4.5:1. A solid `background-color` fallback is always set, so text stays readable if the image is stripped.
+9. **`scanExport` split.** `resourceReferenceCount` becomes "external or non-data references" (still asserted `0`); new fields `embeddedImageCount` and `embeddedImageBytes` report data URIs. `validateHtml` adds `data-uri-type` (error unless `data:image/(png|jpeg|webp);base64,`), so `data:text/html`, `data:image/svg+xml` and non-base64 forms are rejected everywhere.
+10. **Gradients** use `linear-gradient()` with two token colours only, no `url()`.
+
+## 7. Implementation phases
+
+Each phase: own commits on `feature/v06-visual-studio`, all gates green (`typecheck`, `lint`, `test`, `bridge:test`, `build`, `test:e2e`), report, stop for review of the UI before the next phase.
+
+### Phase 1: Theme engine and typography (no new components)
+- `src/core/theme/*`, `page.theme` with default `classic`; refactor hard-coded colours into tokens; 6 presets; 5 system font stacks; radius/surface/density; chart palette `theme`.
+- Editor: basic Theme panel (preset select with swatches, font, radius, density, surface) and contrast notes.
+- Tests: `theme.test.ts` (schema defaults, legacy projects parse to `classic`, every preset x 6 sample accents passes contrast pairs, `ensureContrast` maths against known WCAG pairs), `theme-golden.test.ts` (classic byte-identical for all templates + legacy fixtures), CSS contains no `url(`, `@import`, `color-mix`, `@font-face`; e2e: theme switch updates preview, axe run per preset on the demo template, 320 px overflow per preset.
+
+### Phase 2: icons, layouts and new components
+- `src/core/icons` (60-100 icons), `columns-2-1` / `columns-1-2`, `hero`, `linkCards`, `accordion`, kpi icon/badge/progress/trend, callout title/icon/new tones. Outline Add buttons, Inspector forms, IconPicker.
+- Tests: icon catalog integrity (every path matches the regex, no forbidden tokens, unique names, licence note present), XSS suite (malicious titles/summaries/hrefs/icon names in every new component; `javascript:`, `data:`, `//host`, `"><svg onload>`), Static Safe scan of every component (`scriptCount 0`, `inlineHandlerCount 0`), heading validation with hero, `<details>` keyboard open/close in e2e, axe on all new components, 320 px overflow for the 2:1 layouts and link card grid, schema round-trip.
+
+### Phase 3: asset store and images
+- `page.assets`, `src/core/assets`, `src/editor/imageCompress.ts`, AssetsPanel, `image` component, section/hero image and gradient backgrounds with overlay, `scanExport` split, `data-uri-type` rule, Export Readiness budget breakdown.
+- Tests: schema limits (oversize, bad base64, SVG mime refused), dedup by hash, budget maths (per usage, CSS background emitted once), validator accepts only `data:image/(png|jpeg|webp);base64`, `<img>` without alt blocked unless decorative, export of a project at 9.9 MB / 10.1 MB, `zero-data-at-rest` and `data-boundary` with assets present, compressor tested in Playwright (real Canvas): output mime, max dimension, EXIF removed, size reduction; e2e upload > image > export > hash/size match.
+
+### Phase 4: editor UX, templates, audit
+- Theme panel polish (visual swatches, preview chips), Section Presets library (hero band, KPI row, link card hub, FAQ accordion, image + text 2:1), Canvas Focus mode, refreshed templates using the new components, editor visual refresh in `styles.css`.
+- Update `capabilities.ts`, `docs/research/sharepoint-html-pages.md`, `docs/testing/real-tenant-baseline.md` with the v0.6 tenant checklist, CHANGELOG, IMPLEMENTATION_STATUS, release checklist `docs/testing/v0.6-visual-studio-checklist.md`.
+- Tests: templates export-valid in both profiles, axe over editor (Theme panel, Icon picker, Assets panel, presets dialog) and every template export, keyboard-only path for the new panels, 320/768/1024/1440 sweep, adversarial security pass, performance check that a 6 MB-asset project keeps editor typing responsive.
+
+## 8. Evidence classification (nothing claimed as SharePoint compatible)
+
+| Construct | Local status after phase | Tenant item |
+|---|---|---|
+| CSS custom properties with theme tokens | LOCALLY_TESTED | Already used in v0.5 exports (`--accent`); re-check per theme: TENANT_TEST_REQUIRED (V06-T01) |
+| System font stacks other than Segoe UI | LOCALLY_TESTED | TENANT_TEST_REQUIRED (V06-T02, fonts may fall back) |
+| Inline `<svg>` icons | LOCALLY_TESTED | v0.5 charts already use inline SVG (T05 passes); icons still TENANT_TEST_REQUIRED (V06-T03) |
+| `<details>/<summary>` | LOCALLY_TESTED | TENANT_TEST_REQUIRED (V06-T04: sanitizer, edit mode, keyboard) |
+| CSS grid `2fr 1fr`, `aspect-ratio`, `object-fit`, `linear-gradient` | LOCALLY_TESTED | TENANT_TEST_REQUIRED (V06-T05) |
+| `<img src="data:image/webp|jpeg|png;base64">` | LOCALLY_TESTED; Microsoft states Base64 images are supported | TENANT_TEST_REQUIRED (V06-T06, incl. WebP, edit-mode image editing) |
+| CSS `background-image:url(data:…)` | LOCALLY_TESTED | TENANT_TEST_REQUIRED (V06-T07) |
+| HTML size close to 10 MB with images | LOCALLY_TESTED | TENANT_TEST_REQUIRED (V06-T08) |
+
+## 9. Proposed ADRs (to append to `DECISIONS.md` on approval)
+
+- **D-039 v0.6 visual track keeps every v0.5 invariant.** Additive schema with defaults, `schemaVersion` stays 1, `classic` theme is byte-identical to v0.5, legacy fixtures frozen. Older Studio builds drop unknown keys when opening a v0.6 project (documented, not supported).
+- **D-040 Theme tokens are computed in core and emitted as plain CSS.** No `color-mix()`/`oklch()`/web fonts; contrast guard in the renderer; `page.accent` remains the brand colour.
+- **D-041 Curated icon catalog, names only.** Icons are rendered from a static catalog through a fixed SVG template; no user SVG ever. Path data source: either drawn for the project or copied from an ISC/MIT set with the licence recorded in `THIRD_PARTY_NOTICES.md` (owner to choose; recommendation: Lucide, ISC).
+- **D-042 Accordion uses native `<details>/<summary>`; Tabs stay deferred.**
+- **D-043 Embedded raster images via `img-src data:` (resolves the D-012 review item).** CSP string unchanged. Only re-encoded PNG/JPEG/WebP data URIs; SVG and other `data:` types rejected by the validator; `scanExport` separates embedded images from external references.
+- **D-044 Image budget and privacy.** 1.5 MB per asset, 6 MB per project, usage-based HTML budget, EXIF stripped by re-encoding, authors warned that images are page content visible to every viewer; assets are not list rows and do not change ZERO_DATA_AT_REST.
+- **D-045 New components follow the existing URL allow-list and escaping rules** (Hero CTA, Link Cards use `HrefSchema`; external https links stay warnings).
+
+## 10. Open questions for the owner
+
+1. Icon source: draw our own (slower, no licence) or Lucide (ISC, notice in `THIRD_PARTY_NOTICES.md`)? Recommendation: Lucide subset.
+2. Asset limits 1.5 MB / 6 MB: acceptable, or stricter (e.g. 1 MB / 4 MB) to keep pages fast inside SharePoint?
+3. Should the default for **new** projects become a modern preset (`fluent`) while old projects stay `classic`? Recommendation: yes, it is safe because old projects keep `classic` by default parsing.
