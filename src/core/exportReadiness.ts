@@ -120,6 +120,12 @@ function componentDisplayLabel(c: ReturnType<typeof flattenComponents>[number]):
       return `Section: ${c.title || c.layout}`;
     case 'stamp':
       return 'Export info';
+    case 'hero':
+      return `Hero: ${c.title || c.id}`;
+    case 'linkCards':
+      return `Link cards: ${c.title || c.id}`;
+    case 'accordion':
+      return `Accordion: ${c.title || c.id}`;
   }
 }
 

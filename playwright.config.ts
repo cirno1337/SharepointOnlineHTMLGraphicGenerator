@@ -11,6 +11,7 @@ export default defineConfig({
     { name: 'components', testMatch: /(^|[\\/])components\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'bridge', testMatch: /(^|[\\/])bridge\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'listlive', testMatch: /(^|[\\/])listlive\.spec\.ts$/, use: { baseURL: 'http://localhost:4174' } },
+    { name: 'visual', testMatch: /(^|[\\/])visual\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'theme', testMatch: /(^|[\\/])theme\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'listonly', testMatch: /(^|[\\/])listonly\.spec\.ts$/, use: { baseURL: 'http://localhost:4175' } },
   ],

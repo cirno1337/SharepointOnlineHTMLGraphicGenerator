@@ -28,6 +28,12 @@ export interface PresetDef {
   density: 'compact' | 'comfortable' | 'spacious';
   chartPalette: ChartPalette;
   headingWeight: 600 | 700;
+  /** Heading font when the author does not pick one (defaults to the body font). */
+  headingFont?: FontStack;
+  /** Page background behind the content; a light tint lets white elevated cards stand out. Defaults to bg. */
+  canvas?: string;
+  /** Heavy accent rule under the h1 (v0.5 look). Modern presets drop it. */
+  h1Rule: boolean;
 }
 
 export const PRESETS: Record<ThemePreset, PresetDef> = {
@@ -54,6 +60,7 @@ export const PRESETS: Record<ThemePreset, PresetDef> = {
     density: 'comfortable',
     chartPalette: 'default',
     headingWeight: 600,
+    h1Rule: true,
   },
   'fluent-light': {
     label: 'Fluent Light',
@@ -64,7 +71,7 @@ export const PRESETS: Record<ThemePreset, PresetDef> = {
     muted: '#5c5c5c',
     line: '#d1d1d1',
     surface: '#f5f5f5',
-    subtle: '#fafafa',
+    subtle: '#ffffff',
     accentSoft: null,
     link: null,
     focus: null,
@@ -78,6 +85,8 @@ export const PRESETS: Record<ThemePreset, PresetDef> = {
     density: 'comfortable',
     chartPalette: 'default',
     headingWeight: 600,
+    canvas: '#f3f3f3',
+    h1Rule: false,
   },
   slate: {
     label: 'Slate',
@@ -87,8 +96,8 @@ export const PRESETS: Record<ThemePreset, PresetDef> = {
     ink: '#1f2933',
     muted: '#52606d',
     line: '#cbd2d9',
-    surface: '#f0f4f8',
-    subtle: '#f8fafc',
+    surface: '#eaeff5',
+    subtle: '#ffffff',
     accentSoft: null,
     link: null,
     focus: null,
@@ -102,6 +111,8 @@ export const PRESETS: Record<ThemePreset, PresetDef> = {
     density: 'comfortable',
     chartPalette: 'ocean',
     headingWeight: 700,
+    canvas: '#f4f6f9',
+    h1Rule: false,
   },
   teal: {
     label: 'Teal',
@@ -126,6 +137,7 @@ export const PRESETS: Record<ThemePreset, PresetDef> = {
     density: 'comfortable',
     chartPalette: 'ocean',
     headingWeight: 600,
+    h1Rule: false,
   },
   warm: {
     label: 'Warm',
@@ -144,12 +156,14 @@ export const PRESETS: Record<ThemePreset, PresetDef> = {
     warning: '#7a5000',
     success: '#2f6b0b',
     danger: '#a4262c',
-    font: 'serif',
+    font: 'humanist',
     radius: 'large',
     surfaceStyle: 'flat',
     density: 'spacious',
     chartPalette: 'earth',
     headingWeight: 700,
+    headingFont: 'serif',
+    h1Rule: true,
   },
   contrast: {
     label: 'High contrast',
@@ -174,6 +188,7 @@ export const PRESETS: Record<ThemePreset, PresetDef> = {
     density: 'comfortable',
     chartPalette: 'high-contrast',
     headingWeight: 700,
+    h1Rule: true,
   },
 };
 

@@ -108,3 +108,14 @@ fieldset{border:1px solid var(--line);border-radius:4px;margin:.75rem 0 0;min-wi
 .theme-contrast{margin-top:.5rem;font-size:.9rem}
 .theme-contrast p{margin:.25rem 0}
 .theme-adjustments{margin:.25rem 0;padding-left:1.2rem}
+
+.icon-picker{padding:.5rem}
+.icon-picker__current{align-items:center}
+.icon-glyph{display:inline-flex;width:1.5rem;height:1.5rem}
+.icon-glyph svg{width:100%;height:100%}
+.icon-picker__choose summary{cursor:pointer;margin:.35rem 0}
+.icon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(2.6rem,1fr));gap:.3rem;max-height:14rem;overflow:auto;padding:.2rem}
+.icon-option{position:relative;display:flex;align-items:center;justify-content:center;height:2.6rem;border:1px solid var(--line);border-radius:4px;background:var(--card);cursor:pointer}
+.icon-option input{position:absolute;opacity:0;width:1px;height:1px}
+.icon-option:focus-within{outline:3px solid #005a9e;outline-offset:1px}
+.icon-option--active{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:#eff6fc}

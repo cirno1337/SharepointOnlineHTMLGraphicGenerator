@@ -81,7 +81,7 @@ export function ThemePanel({ page, dispatch }: Props) {
       <label className="field">
         Heading font
         <select value={theme.headingFont ?? ''} onChange={(e) => set({ headingFont: opt(e.target.value, FONT_STACKS) })}>
-          <option value="">Same as body</option>
+          <option value="">{preset.headingFont ? `Preset default (${FONT_LABELS[preset.headingFont]})` : 'Same as body'}</option>
           {FONT_STACKS.map((f) => (
             <option key={f} value={f}>
               {FONT_LABELS[f]}

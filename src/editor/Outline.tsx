@@ -9,6 +9,9 @@ const TYPES: { type: SimpleComponentType; label: string }[] = [
   { type: 'kpi', label: 'KPI' },
   { type: 'table', label: 'Table' },
   { type: 'link', label: 'Link' },
+  { type: 'hero', label: 'Hero' },
+  { type: 'linkCards', label: 'Link cards' },
+  { type: 'accordion', label: 'Accordion' },
   { type: 'timeline', label: 'Timeline' },
   { type: 'section', label: 'Section' },
   { type: 'stamp', label: 'Export info' },
@@ -34,6 +37,12 @@ export function summary(c: Component): string {
       return `Table: ${c.caption}${c.binding ? ' (bound)' : ''}`;
     case 'timeline':
       return `Timeline: ${c.caption || 'Process steps'} (${c.steps.length})`;
+    case 'hero':
+      return `Hero: ${c.title.slice(0, 30)}`;
+    case 'linkCards':
+      return `Link cards: ${c.title || 'untitled'} (${c.items.length})`;
+    case 'accordion':
+      return `Accordion: ${c.title || 'untitled'} (${c.items.length})`;
     case 'section':
       return `Section (${c.layout}): ${c.title || 'untitled'} [${c.children.length}]`;
     case 'dataTable':

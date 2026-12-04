@@ -121,7 +121,7 @@ test.describe('tenant test export', () => {
 
   test('link inspector rejects unsafe targets', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('button', { name: 'Add Link' }).click();
+    await page.getByRole('button', { name: 'Add Link', exact: true }).click();
     await page.getByRole('button', { name: /^Link:/ }).click();
     await page.getByLabel(/^Target/).fill('javascript:alert(1)');
     await expect(page.getByRole('alert').filter({ hasText: 'Not a valid target' })).toBeVisible();

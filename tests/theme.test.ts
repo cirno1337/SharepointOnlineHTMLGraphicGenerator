@@ -72,14 +72,17 @@ describe('theme schema and backward compatibility', () => {
 describe.each(THEME_PRESETS)('preset "%s"', (preset) => {
   it.each(ACCENTS)('with accent %s keeps every text pair at 4.5:1 and every UI colour at 3:1', (accent) => {
     const { tokens: t } = resolveTheme({ preset }, accent);
-    const surfaces = [t.bg, t.surface, t.subtle, t.accentSoft];
+    const surfaces = [t.bg, t.canvas, t.surface, t.subtle, t.accentSoft];
     for (const s of surfaces) {
       expect(contrastRatio(t.ink, s), `ink on ${s}`).toBeGreaterThanOrEqual(AA_TEXT);
       expect(contrastRatio(t.muted, s), `muted on ${s}`).toBeGreaterThanOrEqual(AA_TEXT);
       expect(contrastRatio(t.link, s), `link on ${s}`).toBeGreaterThanOrEqual(AA_TEXT);
     }
     for (const s of [t.bg, t.surface, t.subtle]) expect(contrastRatio(t.focus, s), `focus on ${s}`).toBeGreaterThanOrEqual(AA_NON_TEXT);
-    for (const c of [t.control, t.warning, t.success, t.danger]) for (const s of [t.bg, t.surface]) expect(contrastRatio(c, s)).toBeGreaterThanOrEqual(AA_NON_TEXT);
+    for (const s of [t.bg, t.surface]) expect(contrastRatio(t.control, s)).toBeGreaterThanOrEqual(AA_NON_TEXT);
+    // status colours are also text (KPI trend): 4.5:1 on every card surface
+    for (const c of [t.warning, t.success, t.danger]) for (const s of [t.bg, t.canvas, t.surface, t.subtle]) expect(contrastRatio(c, s), `${c} on ${s}`).toBeGreaterThanOrEqual(AA_TEXT);
+    expect(contrastRatio(t.onAccent, t.accentEnd)).toBeGreaterThanOrEqual(AA_TEXT);
     expect(contrastRatio(t.onAccent, t.accent)).toBeGreaterThanOrEqual(AA_LARGE_TEXT_OR_BEST(t.accent));
   });
 
@@ -117,8 +120,8 @@ describe('theme overrides and chart palettes', () => {
     expect(html).toContain('font-family:Charter');
     expect(html).toContain('h1,h2,h3{font-family:Avenir');
     expect(html).toContain('padding:1rem .75rem 2rem');
-    expect(html).toContain('border-top-color:transparent');
-    expect(html).not.toContain('box-shadow');
+    expect(html).toMatch(/.sphs-kpi,[^{]*{border-color:transparent}/);
+    expect(html).not.toContain('rgba(0,0,0,.08)');
   });
   it('classic with an override is no longer byte-identical but still uses v0.5 colours', () => {
     const html = renderPage(withTheme({ preset: 'classic', radius: 'large' }), ctx);

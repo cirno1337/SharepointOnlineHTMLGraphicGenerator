@@ -14,6 +14,7 @@ import { DATA_CSS, renderDataComponent, unapprovedLiveFields } from './renderDat
 import { resolveTheme } from '../theme/tokens';
 import { applyTokens, themeExtraCss } from '../theme/css';
 import type { ChartPalette } from '../data/binding';
+import { isRichCallout, isRichKpi, renderAccordion, renderHero, renderLinkCards, renderRichCallout, renderRichKpi, visualCss, visualUse } from './renderVisual';
 
 /**
  * Content-Security-Policy delivered via <meta http-equiv>. Every directive is justified in
@@ -31,6 +32,9 @@ export const STATIC_CSP = EXPORT_CSP;
  * claimed to work in other tenants. No connect-src, frame-src, external script/style or unsafe-eval.
  */
 export const INTERACTIVE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:";
+
+/** Attribution for embedded icon geometry (Lucide ISC; Feather-derived icons MIT). Emitted only when a page has icons. */
+export const ICON_NOTICE = '<!-- Icons: Lucide (ISC License, https://lucide.dev/license); some icons derived from Feather (MIT). -->';
 
 /** Values only known at export time. The editor preview renders without them. */
 export interface RenderContext {
@@ -228,6 +232,7 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
     case 'text':
       return `<p>${escapeHtml(c.text)}</p>`;
     case 'callout':
+      if (isRichCallout(c)) return renderRichCallout(c);
       return `<aside class="sphs-callout sphs-callout--${c.tone}" role="note"><p>${escapeHtml(c.text)}</p></aside>`;
     case 'link':
       // Defense in depth: the schema already rejects unsafe hrefs; never emit one as a link.
@@ -239,7 +244,14 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
       const build = ctx ? escapeHtml(ctx.studioBuild) : '(set at export time)';
       return `<dl class="sphs-stamp"><div><dt>Exported:</dt><dd>${when}</dd></div><div><dt>Studio build:</dt><dd>${build}</dd></div></dl>`;
     }
+    case 'hero':
+      return renderHero(c);
+    case 'linkCards':
+      return renderLinkCards(c);
+    case 'accordion':
+      return renderAccordion(c);
     case 'kpi':
+      if (isRichKpi(c)) return renderRichKpi(c, c.prefix + kpiValue(c) + c.suffix);
       return `<div class="sphs-kpi"><span class="sphs-kpi__label">${escapeHtml(c.label)}</span><strong class="sphs-kpi__value">${escapeHtml(c.prefix + kpiValue(c) + c.suffix)}</strong></div>`;
     case 'table': {
       const { columns, rows } = tableData(c);
@@ -324,7 +336,10 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
   const body = page.components.map((c) => renderComponent(c, ctx, opts)).join('\n');
   const hasSections = all.some((c) => c.type === 'section');
   const hasTimelines = all.some((c) => c.type === 'timeline');
-  const extra = themeExtraCss(theme, { data: all.some(isDataComponent), sections: hasSections, timelines: hasTimelines });
+  const visual = visualUse(all);
+  const hasIcons = all.some((c) => 'icon' in c && c.icon !== undefined) || all.some((c) => c.type === 'linkCards');
+  const extra = themeExtraCss(theme, { data: all.some(isDataComponent), sections: hasSections, timelines: hasTimelines, live: interactive && (hasLive || hasListLive), linkCards: visual.linkCards, accordion: visual.accordion, calloutTones: visual.callout });
+  const vcss = visualCss(visual, hasIcons);
   const cssTemplate =
     CSS +
     (interactive && (hasLive || hasListLive) ? `\n${LIVE_CSS}` : '') +
@@ -332,6 +347,7 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
     (hasSections ? `\n${LAYOUT_CSS}` : '') +
     (hasSections && data?.target === 'editor' ? `\n${EDITOR_SECTION_CSS}` : '') +
     (hasTimelines ? `\n${TIMELINE_CSS}` : '') +
+    (vcss ? `\n${vcss}` : '') +
     (extra ? `\n${extra}` : '');
   const css = applyTokens(cssTemplate, theme.tokens);
   let manifestTag = manifest?.scriptTag ?? '';
@@ -347,7 +363,7 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${interactive ? INTERACTIVE_CSP : STATIC_CSP}">
-<meta name="generator" content="SharePoint HTML Studio">
+<meta name="generator" content="SharePoint HTML Studio">${body.includes('<svg class="sphs-icon') ? `\n${ICON_NOTICE}` : ''}
 <title>${escapeHtml(page.title)}</title>
 <style>
 ${css}

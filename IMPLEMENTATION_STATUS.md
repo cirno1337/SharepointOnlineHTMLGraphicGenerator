@@ -122,4 +122,5 @@ v0.5 = `TECHNICAL_PREVIEW_VALIDATED_ONCE` (one tenant, one test site, one synthe
 ## v0.6 Visual & UX Studio (branch feature/v06-visual-studio, from 1aaaf7e)
 Baseline at 1aaaf7e (2026-12-04): unit 616, bridge 78, Playwright 57, all green. Spec `docs/architecture/v06-visual-studio.md` approved 2026-12-04 (D-039..D-045).
 - **Phase 1 themes: LOCALLY_TESTED.** Theme engine, typography, contrast guard, Theme panel, classic byte-identical golden tests. TENANT_TEST_REQUIRED: V06-T01 (theme CSS in a SharePoint HTML Page), V06-T02 (system font fallbacks).
-- Phase 2 (icons, 2:1 layouts, Hero, Link Cards, Accordion), Phase 3 (assets and images), Phase 4 (editor UX, templates, audit): not started.
+- **Phase 2 components: LOCALLY_TESTED.** 80 Lucide icons, Hero, Link Cards, Accordion, KPI/callout extras, 2:1 and 1:2 layouts, Phase 1 review fixes for non-classic themes. TENANT_TEST_REQUIRED: V06-T03 (inline SVG icons), V06-T04 (details/summary incl. edit mode), V06-T05 (2fr/1fr grid, inset-shadow strips, gradients).
+- Phase 3 (assets and images), Phase 4 (editor UX, templates, audit): not started.

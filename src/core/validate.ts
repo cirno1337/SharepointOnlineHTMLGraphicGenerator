@@ -14,6 +14,7 @@ import { LIST_RUNTIME_SOURCE } from './livedata/list/runtime';
 import { parseSpItemUrl, validateLiveSourceShape } from './livedata/source';
 import { flattenComponents, LEGACY_CELL_NOTICE, type ExportProfile, type Project } from './project';
 import { resolveTheme } from './theme/tokens';
+import { isIconName } from './icons/catalog';
 
 export type Severity = 'error' | 'warning';
 export interface Issue {
@@ -37,7 +38,7 @@ export function validateProject(project: Project, opts: ValidateProjectOptions =
   if (project.page.components.length === 0) issues.push({ severity: 'error', code: 'empty-page', message: 'The page has no components.' });
   if (!project.page.title.trim()) issues.push({ severity: 'error', code: 'no-title', message: 'The page needs a title.' });
 
-  const h1s = comps.filter((c) => c.type === 'heading' && c.level === 1);
+  const h1s = comps.filter((c) => (c.type === 'heading' || c.type === 'hero') && c.level === 1);
   if (h1s.length === 0) issues.push({ severity: 'warning', code: 'no-h1', message: 'Add one level-1 heading for the page.' });
   if (h1s.length > 1) issues.push({ severity: 'warning', code: 'multi-h1', message: 'Use only one level-1 heading.' });
 
@@ -52,6 +53,24 @@ export function validateProject(project: Project, opts: ValidateProjectOptions =
 
   let lastLevel = 0;
   for (const c of comps) {
+    if (c.type === 'hero') {
+      if (!c.title.trim()) issues.push({ severity: 'error', code: 'hero-title', message: 'Hero needs a title (it is the page heading).', componentId: c.id });
+      if (c.cta.some((a) => !a.text.trim())) issues.push({ severity: 'error', code: 'hero-cta-text', message: 'Every hero button needs visible text.', componentId: c.id });
+      if (lastLevel && c.level > lastLevel + 1) issues.push({ severity: 'warning', code: 'heading-skip', message: `Heading level jumps from h${lastLevel} to h${c.level}.`, componentId: c.id });
+      lastLevel = c.level;
+    }
+    if (c.type === 'linkCards' && c.items.some((it) => !it.title.trim())) {
+      issues.push({ severity: 'error', code: 'link-cards-title', message: 'Every link card needs a title (it is the link text).', componentId: c.id });
+    }
+    if (c.type === 'accordion' && c.items.some((it) => !it.summary.trim())) {
+      issues.push({ severity: 'error', code: 'accordion-summary', message: 'Every accordion item needs a question or summary.', componentId: c.id });
+    }
+    const icons = [
+      ...('icon' in c && typeof c.icon === 'string' ? [c.icon] : []),
+      ...(c.type === 'linkCards' ? c.items.flatMap((it) => (it.icon ? [it.icon] : [])) : []),
+    ];
+    const unknown = icons.filter((n) => !isIconName(n));
+    if (unknown.length > 0) issues.push({ severity: 'error', code: 'icon-unknown', message: `Unknown icon "${unknown[0]}". Choose an icon from the Studio icon picker.`, componentId: c.id });
     if (c.type === 'heading') {
       if (!c.text.trim()) issues.push({ severity: 'error', code: 'empty-heading', message: 'Heading is empty.', componentId: c.id });
       if (lastLevel && c.level > lastLevel + 1) {

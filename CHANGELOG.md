@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: v0.6 Visual & UX Studio, Phase 2 components (2026-12-04)
+### Added
+- 80 Lucide icons (ISC; some Feather-derived, MIT) as allow-listed static geometry with a searchable icon picker; projects store only icon names.
+- Components: Hero (eyebrow, title as h1 or h2, subtitle, icon, up to two buttons: primary filled, secondary outlined; gradient, solid or soft accent background), Link Cards (up to 12, icons, 2/3/4/auto columns), Accordion (native details/summary, no script).
+- KPI extras (icon, badge, trend with text, progress bar with text) and callout extras (title, icon, Error and Neutral tones).
+- Section layouts 2:1 and 1:2 (stack on narrow screens).
+### Changed
+- Non-classic themes: accent strips drawn as inset shadows (no tapered corners on rounded cards), no strip on KPI cards; Fluent Light and Slate use a tinted page canvas and no h1 rule; Warm uses serif headings with a sans-serif body. Classic and every v0.5 export are unchanged.
+### Not done
+- No SharePoint compatibility claimed for details/summary, inline SVG icons or the new CSS: LOCALLY_TESTED, tenant items V06-T03..T05 pending.
+
 ## Unreleased: v0.6 Visual & UX Studio, Phase 1 themes (2026-12-04)
 ### Added
 - Theme engine (`page.theme`, D-040): six presets (Classic, Fluent Light, Slate, Teal, Warm, High contrast), five system font stacks plus a separate heading font, corners, surfaces (flat, outlined, soft shadow), spacing and a default chart palette. No web fonts, no external resources, CSP unchanged.

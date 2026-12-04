@@ -7,8 +7,10 @@ import type { ResolvedTheme, ThemeTokens } from './tokens';
 export function applyTokens(template: string, t: ThemeTokens): string {
   const map: Record<string, string> = {
     __ACCENT__: t.accent,
+    __ACCENT_END__: t.accentEnd,
     __ON_ACCENT__: t.onAccent,
     __BG__: t.bg,
+    __CANVAS__: t.canvas,
     __INK__: t.ink,
     __MUTED__: t.muted,
     __LINE__: t.line,
@@ -35,25 +37,54 @@ export interface ThemeCssUse {
   data: boolean;
   sections: boolean;
   timelines: boolean;
+  live?: boolean;
+  linkCards?: boolean;
+  accordion?: boolean;
+  calloutTones?: boolean;
 }
+
+/** The categorical status colours of data cards (`.sphs-accent-N` in DATA_CSS), repeated as strip colours. */
+const CARD_ACCENTS = ['#0f6cbd', '#0b6a0b', '#8a5a00', '#a4262c', '#5c2e91', '#005b70', '#4a4a4a'];
+const ELEVATION = '0 1px 2px rgba(0,0,0,.08),0 2px 8px rgba(0,0,0,.06)';
 
 /**
  * Rules added only for non-classic themes (appended last so they win over the base rules with equal specificity).
  * Constants only: no url(), no @import, no @font-face, no colour functions.
+ *
+ * Accent strips: a thick border-left on a rounded box tapers into hook-shaped corners. Non-classic themes draw the
+ * strip as an inset shadow over a uniform 1px border instead; KPI cards drop the strip entirely (clean card + icon).
  */
 export function themeExtraCss(theme: ResolvedTheme, use: ThemeCssUse): string {
   if (theme.pureClassic) return '';
   const t = theme.tokens;
-  const cardLike = ['.sphs-kpi', '.sphs-callout', ...(use.data ? ['.sphs-card', '.sphs-data-state'] : []), ...(use.timelines ? ['.sphs-timeline__step'] : [])].join(',');
-  const framedSections = use.sections ? ',.sphs-section--border-subtle,.sphs-section--border-accent' : '';
-  const rules = [`h1,h2,h3{font-family:${t.headingFont};font-weight:${t.headingWeight}}`, `a:hover{color:${t.ink}}`];
-  if (use.sections) rules.push(`.sphs-section--bg-accent{color:${t.ink}}`);
-  const CARD_LIKE = cardLike;
-  if (t.surfaceStyle === 'elevated') {
-    rules.push(`${CARD_LIKE}${framedSections}{box-shadow:0 1px 2px rgba(0,0,0,.08),0 2px 8px rgba(0,0,0,.06)}`);
-    rules.push(`.sphs-kpi,.sphs-callout{background:${t.bg}}`);
-  } else if (t.surfaceStyle === 'flat') {
-    rules.push(`${CARD_LIKE}{border-top-color:transparent;border-right-color:transparent;border-bottom-color:transparent}`);
+  const striped = ['.sphs-kpi', '.sphs-callout', ...(use.data ? ['.sphs-card'] : []), ...(use.timelines ? ['.sphs-timeline__step'] : [])].join(',');
+  const raised = [striped, ...(use.data ? ['.sphs-data-state'] : []), ...(use.linkCards ? ['.sphs-linkcard'] : []), ...(use.accordion ? ['.sphs-accordion__item'] : [])].join(',');
+  const elevation = t.surfaceStyle === 'elevated' ? ELEVATION : '0 0 0 transparent';
+  const rules = [
+    `:root{--sphs-elev:${elevation}}`,
+    `h1,h2,h3{font-family:${t.headingFont};font-weight:${t.headingWeight}}`,
+    `a:hover{color:${t.ink}}`,
+  ];
+  if (t.canvas !== t.bg) rules.push(`body{background:${t.canvas}}`, `table{background:${t.bg}}`);
+  if (!t.h1Rule) rules.push('h1{border-bottom:0;padding-bottom:0}');
+  rules.push(`${striped}{border-left-width:1px;border-left-color:var(--line);box-shadow:inset 4px 0 0 var(--sphs-strip,transparent),var(--sphs-elev)}`);
+  if (raised !== striped) rules.push(`${raised.slice(striped.length + 1)}{box-shadow:var(--sphs-elev)}`);
+  rules.push(`.sphs-callout{--sphs-strip:var(--accent)}.sphs-callout--warning{--sphs-strip:${t.warning}}.sphs-callout--success{--sphs-strip:${t.success}}`);
+  if (use.calloutTones) rules.push(`.sphs-callout--error{--sphs-strip:${t.danger}}.sphs-callout--neutral{--sphs-strip:var(--line)}`);
+  if (use.live) rules.push(`.sphs-live--warning{--sphs-strip:${t.warning}}.sphs-live--critical{--sphs-strip:${t.danger}}`);
+  if (use.data) rules.push(CARD_ACCENTS.map((c, i) => `.sphs-card.sphs-accent-${i}{--sphs-strip:${c}}`).join(''));
+  if (use.timelines) rules.push(`.sphs-timeline__step--complete{--sphs-strip:${t.success}}.sphs-timeline__step--in-progress{--sphs-strip:var(--accent)}.sphs-timeline__step--blocked{--sphs-strip:${t.danger}}`);
+  if (use.sections) {
+    rules.push(`.sphs-section--border-subtle{box-shadow:var(--sphs-elev)}`);
+    rules.push(`.sphs-section--border-accent{border-top-width:1px;border-top-color:var(--line);box-shadow:inset 0 4px 0 var(--accent),var(--sphs-elev)}`);
+    if (t.canvas !== t.bg) rules.push(`.sphs-section--bg-none.sphs-section--border-subtle,.sphs-section--bg-none.sphs-section--border-accent{background:${t.bg}}`);
+  }
+  if (t.surfaceStyle === 'elevated') rules.push(`.sphs-kpi,.sphs-callout{background:${t.bg}}`);
+  else if (t.surfaceStyle === 'flat') {
+    rules.push(`${raised}{border-color:transparent}`);
+    // without borders, cards that default to the page background need a fill to stay distinguishable
+    const filled = [...(use.linkCards ? ['.sphs-linkcard'] : []), ...(use.accordion ? ['.sphs-accordion__item'] : [])];
+    if (filled.length) rules.push(`${filled.join(',')}{background:${t.surface}}`);
   }
   if (t.preset === 'contrast') rules.push('a{text-decoration-thickness:2px;text-underline-offset:2px}');
   return rules.join('\n');

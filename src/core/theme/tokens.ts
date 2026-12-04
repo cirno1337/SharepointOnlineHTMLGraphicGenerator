@@ -7,9 +7,15 @@ import type { Theme, ThemePreset } from './schema';
 export interface ThemeTokens {
   preset: ThemePreset;
   accent: string;
-  /** Text colour on an accent fill (for hero/badges, v0.6 Phase 2). */
+  /** Text colour on an accent fill (hero, primary buttons). Black or white, whichever reaches at least 4.58:1. */
   onAccent: string;
+  /** Second gradient stop: darker than the accent under white text, lighter under black text. */
+  accentEnd: string;
   bg: string;
+  /** Page background (a light tint in some modern presets); equals bg otherwise. */
+  canvas: string;
+  /** Keep the v0.5 accent rule under h1. */
+  h1Rule: boolean;
   ink: string;
   muted: string;
   line: string;
@@ -72,13 +78,13 @@ export function resolveTheme(theme: Theme | undefined, accentIn: string): Resolv
   const p = PRESETS[preset];
   const accent = isHex(accentIn) && accentIn.length === 7 ? accentIn : DEFAULT_ACCENT;
   const font = theme?.font ?? p.font;
-  const headingFont = theme?.headingFont ?? font;
+  const headingFont = theme?.headingFont ?? p.headingFont ?? font;
   const radius = theme?.radius ?? p.radius;
   const density = theme?.density ?? p.density;
   const surfaceStyle = theme?.surfaceStyle ?? p.surfaceStyle;
   const chartPalette = theme?.chartPalette ?? p.chartPalette;
   const pureClassic =
-    preset === 'classic' && font === p.font && headingFont === p.font && radius === p.radius && density === p.density && surfaceStyle === p.surfaceStyle && chartPalette === p.chartPalette;
+    preset === 'classic' && font === p.font && headingFont === p.font && theme?.headingFont === undefined && radius === p.radius && density === p.density && surfaceStyle === p.surfaceStyle && chartPalette === p.chartPalette;
 
   const adjustments: ThemeAdjustment[] = [];
   const guard = (token: ThemeAdjustment['token'], color: string, bgs: string[], min: number): string => {
@@ -105,15 +111,16 @@ export function resolveTheme(theme: Theme | undefined, accentIn: string): Resolv
     // A soft accent wash that keeps muted text readable: lighten until muted reaches 4.5:1, never darker than 90 % bg.
     accentSoft = mix(accent, p.bg, 0.9);
     for (let t = 0.9; t < 0.99 && contrastRatio(p.muted, accentSoft) < AA_TEXT; t += 0.01) accentSoft = mix(accent, p.bg, t);
-    const surfaces = [p.bg, p.surface, p.subtle, accentSoft];
+    const surfaces = [p.bg, p.canvas ?? p.bg, p.surface, p.subtle, accentSoft];
     ink = guard('ink', p.ink, surfaces, AA_TEXT);
     muted = guard('muted', p.muted, surfaces, AA_TEXT);
     link = guard('link', accent, surfaces, AA_TEXT);
-    focus = guard('focus', accent, [p.bg, p.surface, p.subtle], AA_NON_TEXT);
+    focus = guard('focus', accent, [p.bg, p.canvas ?? p.bg, p.surface, p.subtle], AA_NON_TEXT);
     control = guard('control', p.control, [p.bg, p.surface], AA_NON_TEXT);
-    warning = guard('warning', p.warning, [p.bg, p.surface], AA_NON_TEXT);
-    success = guard('success', p.success, [p.bg, p.surface], AA_NON_TEXT);
-    danger = guard('danger', p.danger, [p.bg, p.surface], AA_NON_TEXT);
+    // status colours are also used as text (KPI trend, badges): text contrast on every card surface
+    warning = guard('warning', p.warning, [p.bg, p.canvas ?? p.bg, p.surface, p.subtle], AA_TEXT);
+    success = guard('success', p.success, [p.bg, p.canvas ?? p.bg, p.surface, p.subtle], AA_TEXT);
+    danger = guard('danger', p.danger, [p.bg, p.canvas ?? p.bg, p.surface, p.subtle], AA_TEXT);
   }
   const [r, rl] = RADIUS[radius];
   const [mainPadding, mainGap] = DENSITY[density];
@@ -124,7 +131,10 @@ export function resolveTheme(theme: Theme | undefined, accentIn: string): Resolv
       preset,
       accent,
       onAccent: readableOn(accent),
+      accentEnd: readableOn(accent) === '#ffffff' ? mix(accent, '#000000', 0.35) : mix(accent, '#ffffff', 0.45),
       bg: p.bg,
+      canvas: p.canvas ?? p.bg,
+      h1Rule: p.h1Rule,
       ink,
       muted,
       line: p.line,

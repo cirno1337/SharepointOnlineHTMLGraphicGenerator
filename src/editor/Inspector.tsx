@@ -1,3 +1,4 @@
+import { AccordionEditor, CalloutExtras, HeroEditor, KpiExtras, LinkCardsEditor } from './VisualEditors';
 import { useState } from 'react';
 import { normalizeAddress } from '../core/excel/address';
 import { makeBinding } from '../core/excel/resolve';
@@ -371,6 +372,12 @@ function componentSummaryLabel(c: Component): string {
       return c.caption || 'Timeline';
     case 'section':
       return c.title || c.layout;
+    case 'hero':
+      return c.title || 'Hero';
+    case 'linkCards':
+      return c.title || 'Link cards';
+    case 'accordion':
+      return c.title || 'Accordion';
     case 'dataTable':
       return c.caption || 'Data table';
     case 'dataKpi':
@@ -486,12 +493,15 @@ export function Inspector({
               <option value="info">Info</option>
               <option value="warning">Warning</option>
               <option value="success">Success</option>
+              <option value="error">Error</option>
+              <option value="neutral">Neutral</option>
             </select>
           </label>
           <label className="field">
             Text
             <textarea rows={3} value={c.text} onChange={(e) => onChange({ ...c, text: e.target.value })} />
           </label>
+          <CalloutExtras c={c} onChange={onChange} />
         </>
       )}
       {c.type === 'link' && (
@@ -535,6 +545,7 @@ export function Inspector({
             Suffix
             <input value={c.suffix} onChange={(e) => onChange({ ...c, suffix: e.target.value })} />
           </label>
+          <KpiExtras c={c} onChange={onChange} />
           <BindingEditor key={c.id} component={c} workbook={workbook} pick={pick} onChange={onChange} />
         </>
       )}
@@ -615,6 +626,9 @@ export function Inspector({
           </fieldset>
         </>
       )}
+      {c.type === 'hero' && <HeroEditor key={c.id} c={c} onChange={onChange} />}
+      {c.type === 'linkCards' && <LinkCardsEditor key={c.id} c={c} onChange={onChange} />}
+      {c.type === 'accordion' && <AccordionEditor key={c.id} c={c} onChange={onChange} />}
       {c.type === 'section' && (
         <>
           <label className="field">
@@ -626,7 +640,7 @@ export function Inspector({
             <select aria-label="Layout" value={c.layout} onChange={(e) => onChange({ ...c, layout: e.target.value as typeof c.layout })}>
               {SECTION_LAYOUTS.map((v) => (
                 <option key={v} value={v}>
-                  {v === 'columns-2' ? '2 columns (stacks on mobile)' : v === 'columns-3' ? '3 columns (stacks on mobile)' : v === 'grid' ? 'Responsive grid' : v === 'container' ? 'Container' : 'Stack'}
+                  {v === 'columns-2-1' ? 'Wide + narrow (2:1, stacks on mobile)' : v === 'columns-1-2' ? 'Narrow + wide (1:2, stacks on mobile)' : v === 'columns-2' ? '2 columns (stacks on mobile)' : v === 'columns-3' ? '3 columns (stacks on mobile)' : v === 'grid' ? 'Responsive grid' : v === 'container' ? 'Container' : 'Stack'}
                 </option>
               ))}
             </select>
