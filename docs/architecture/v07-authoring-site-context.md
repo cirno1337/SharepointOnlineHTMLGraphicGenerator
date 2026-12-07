@@ -36,7 +36,7 @@ Proposed ADRs: D-047 (editor preview selection), D-048 (template-marker cleanup 
 **Editor — new `src/editor/previewSelection.ts`**
 - `selectionScript(nonce: string): string` — self-contained `<script>`: capture-phase `click` → `closest('[data-sphs-editor-id]')` → `parent.postMessage({ kind: 'sphs-select', nonce, id }, '*')`. `preventDefault()` only for `<a>` navigation and `<summary>` toggles; clicks on `<input>`, `<select>`, `<textarea>`, `<button>` and `<label>` (Interactive Safe LiveData search, sort, pagination) are **never** prevented; they still select the parent block. Reads nothing else from the document; no storage, no network.
 - `selectedCss(id: string): string` — `<style>` outlining `[data-sphs-editor-id="<CSS-escaped id>"]` (validated against `/^[A-Za-z0-9_-]{1,64}$/`, otherwise omitted).
-- `injectEditorHead(html, parts[])` — inserts before Studio's `<meta>` CSP, the same mechanism `injectMockScript` already uses for the MOCK LiveData preview (a meta CSP governs only content after it).
+- `injectEditorHead(html, parts[])` — inserts at the start of `<head>` (exports carry no `<meta>` CSP since D-051), the same mechanism `injectMockScript` already uses for the MOCK LiveData preview (a meta CSP governs only content after it).
 
 **Editor — `src/editor/Preview.tsx`**
 - New props `selectedId?: string | null`, `onSelect?: (id: string) => void`. A per-mount random nonce (`crypto.getRandomValues`).

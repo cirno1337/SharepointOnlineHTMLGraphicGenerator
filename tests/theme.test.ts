@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { renderPage, STATIC_CSP } from '../src/core/export/render';
+import { renderPage } from '../src/core/export/render';
 import { emptyProject, parseProject, type Project } from '../src/core/project';
 import { buildTemplateProject } from '../src/core/templates/catalog';
 import { AA_NON_TEXT, AA_TEXT, contrastRatio, ensureContrast, luminance, mix, readableOn } from '../src/core/theme/contrast';
@@ -88,13 +88,13 @@ describe.each(THEME_PRESETS)('preset "%s"', (preset) => {
     expect(contrastRatio(t.onAccent, t.accent)).toBeGreaterThanOrEqual(AA_LARGE_TEXT_OR_BEST(t.accent));
   });
 
-  it('exports valid Static Safe HTML: no script, no external resource, unchanged CSP, no unresolved token', () => {
+  it('exports valid Static Safe HTML: no script, no external resource, no CSP meta, no unresolved token', () => {
     const p = withTheme({ preset });
     const html = renderPage(p, ctx);
     expect(validateHtml(html, { profile: 'static-safe' }).filter((i) => i.severity === 'error')).toEqual([]);
     expect(validateProject(p).filter((i) => i.severity === 'error')).toEqual([]);
     expect(scanExport(html)).toMatchObject({ scriptCount: 0, resourceReferenceCount: 0, linkTagCount: 0, inlineHandlerCount: 0 });
-    expect(html).toContain(`content="${STATIC_CSP}"`);
+    expect(html).not.toContain('Content-Security-Policy');
     const css = /<style>([\s\S]*?)<\/style>/.exec(html)?.[1] ?? '';
     expect(css).not.toMatch(/__[A-Z_]+__|url\(|@import|@font-face|color-mix|oklch|var\(--undefined/);
   });

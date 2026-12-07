@@ -164,3 +164,24 @@ Authors select a block by clicking it in the preview. Decision (owner-approved O
 1. **SITE_PAGES.** A seventh read-only Bridge operation: `GET /_api/web/lists(guid'<GUID>')/items?$select=Title,FileRef,FSObjType&$top=200`, anchored in `src/core/bridge/allowlist.ts`, planned only for a visible Site Pages library (`BaseTemplate === 119`) from the `LISTS` result. The tab keeps files (`FSObjType === 0`) with a safe server-relative `.aspx` or `.html` `FileRef` (case-insensitive) and their `Title`; nothing about people leaves the tab, and strict schemas re-validate in the companion and Studio. Libraries for links come from `LISTS`: only visible Document Libraries (`BaseTemplate === 101`), linked as `<RootFolder.ServerRelativeUrl>/Forms/AllItems.aspx`; the Site Pages library root (119) is not suggested because its pages are listed individually. Suggestions are a `<datalist>` in memory only; chosen values pass `isSafeHref` like typed ones. No manifest change (M5-RB-10). Evidence: `TENANT_OBSERVED_ONCE` (`docs/testing/v0.7-tenant-validation.md`).
 2. **SITE_THEME (proposed D-050) is dropped.** No documented GET returns a modern site's `themePrimary` (ThemeInfo has no colours; GetThemeShadeByName answers 405 to GET; `_api/thememanager` is POST and stays out of policy). The undocumented `web.ThemeData` string is not used. The accent stays a manual hex entry.
 3. **Owner decisions on the V07-T01/T03 findings (2026-12-07).** (a) `.html` pages are allowed next to `.aspx` (Studio's own exports live in Site Pages as `.html`); every other minimization check is unchanged (`FSObjType === 0`, leading `/`, no `..`, no `//`, at most 400 characters, at most 200 items). (b) Library root URLs are never suggested: a root link clicked inside the HTML page viewer opened the site home (`?web=1`) once, so Document Library links point at the default view `/Forms/AllItems.aspx`. V07-T03 is re-checked manually with one `.html` page link and one `/Forms/AllItems.aspx` link.
+
+## D-051 No Content-Security-Policy meta in any export (supersedes D-012, simplifies D-046; 2026-12-07)
+Real-tenant evidence, each `TENANT_OBSERVED_ONCE`:
+- **`F-V06-1`.** Studio's meta `img-src data:` blocked the Site Assets URLs SharePoint rewrites extracted images to (D-046).
+- **`V07-T03`.** SharePoint renders an HTML page in a `blob:` iframe with `sandbox="allow-scripts"` and injects nonce'd scripts. A trusted, user-activated link click becomes a `ka-html-viewer-link-click` message, and the host page opens same-tenant URLs in the same tab.
+  - Studio's meta `default-src 'none'` blocked those scripts, so no link in a zero-image export did anything.
+  - The same file with only the meta line removed (D-012 "variant B") navigated a `.html` Site Page link and a `/Forms/AllItems.aspx` library link correctly.
+
+Decision (owner, 2026-12-07):
+1. `renderPage` emits no `<meta http-equiv="Content-Security-Policy">` in either profile, with or without images or links. The LiveData probe page has none either. The constants `EXPORT_CSP`, `STATIC_CSP` and `INTERACTIVE_CSP` are removed.
+2. `validateHtml` refuses any CSP meta (`csp-meta-present`). `scanExport().cspMetaPresent` must be false. `ValidationReport.html.csp` is pinned to `null` (schema `z.null()`), and `cspOmittedReason` always carries `CSP_OMITTED_REASON`. Export Readiness shows the same reason.
+3. Safety rests on SharePoint's platform CSP and sandbox (no `connect-src`, `frame-src`, `form-action`, workers or objects) and on Studio's export validator, which is unchanged:
+   - no script in Static Safe, and only Studio's byte-exact runtime in Interactive Safe;
+   - no inline handlers, `javascript:` URLs, external resources, `<link>` or `<base>`;
+   - only `data:image/(png|jpeg);base64,` data URIs;
+   - root-relative or `https://` links;
+   - escaped text;
+   - zero data at rest.
+4. No legacy flag. The frozen v0.1–v0.5 goldens (`tests/fixtures/golden-v05`) and the pinned baseline hash were edited once, intentionally: only the CSP meta line was removed, because those templates contain links that the old meta broke in SharePoint.
+
+`docs/security/csp.md` is rewritten accordingly. D-012's open review items are closed. D-046 point 2 (conditional omission) is replaced by this rule. Its JPEG/PNG-only rule and its author notices stay.

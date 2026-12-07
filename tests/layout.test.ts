@@ -13,8 +13,8 @@ describe('Responsive layout system (TP-007) and Timeline', () => {
     const p = buildBaselineProject();
     for (const c of p.page.components) if (c.type === 'link' && c.id === 'b-link-same') c.href = '/sites/example-site/SitePages/Home.aspx';
     const html = renderPage(p, { exportedAt: '2026-01-02T03:04:05.000Z', studioBuild: '0.2.0+golden' });
-    expect(new TextEncoder().encode(html).length).toBe(6556);
-    expect(sha(html)).toBe('ed7510608803f96849dddc45cc8924303cd96e69de400539f42f8952aed9bb2d');
+    expect(new TextEncoder().encode(html).length).toBe(6441); // D-051: 6556 minus the removed CSP meta line (115 bytes)
+    expect(sha(html)).toBe('6b77e8aa21c861dd41207f561606063918e84ec65bdff32b8ecb9995ecc91d7d');
   });
 
   it('supports section layouts (stack, container, 2-column, 3-column, grid) with responsive stacking and deterministic export', () => {

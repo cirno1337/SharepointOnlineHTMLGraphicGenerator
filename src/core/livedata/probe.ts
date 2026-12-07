@@ -1,4 +1,3 @@
-import { INTERACTIVE_CSP } from '../export/render';
 import { escapeHtml } from '../export/escape';
 import type { CompiledManifest } from './manifest';
 
@@ -58,7 +57,6 @@ export function renderProbePage(manifest: CompiledManifest): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="${INTERACTIVE_CSP}">
 <meta name="generator" content="SharePoint HTML Studio LiveData probe">
 <title>LiveData probe</title>
 <style>body{font-family:"Segoe UI",system-ui,Arial,sans-serif;margin:1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>

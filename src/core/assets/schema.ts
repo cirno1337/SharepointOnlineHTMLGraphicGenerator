@@ -16,10 +16,10 @@ export function isExportableAssetMime(mime: AssetMime): boolean {
 }
 
 export const SITE_ASSETS_NOTICE =
-  'SharePoint Online extracts embedded images into the site’s Site Assets library as separate files on upload; deleting the page later does not automatically delete the extracted asset folder. Studio’s <meta> CSP tag is omitted for pages with images so SharePoint can serve those extracted assets (SharePoint’s platform CSP still applies).';
+  'SharePoint Online extracts embedded images into the site’s Site Assets library as separate files on upload; deleting the page later does not automatically delete the extracted asset folder. Studio exports carry no <meta> CSP tag, so SharePoint can serve those extracted assets and run its own link handling (SharePoint’s platform CSP still applies).';
 
 export const CSP_OMITTED_REASON =
-  'Omitted because the page embeds images; SharePoint Online extracts base64 images to Site Assets and serves rewritten URLs blocked by img-src data: (SharePoint platform CSP still applies).';
+  'No <meta> CSP in any Studio export (D-051): a Studio meta CSP blocked SharePoint’s extracted Site Assets images (F-V06-1) and its injected link-click scripts (V07-T03). SharePoint’s platform CSP applies; the export validator keeps scripts, inline handlers and external resources out.';
 
 const MB = 1024 * 1024;
 /** Per asset, encoded bytes: hard limit and soft warning (owner decision 2026-12-04). */

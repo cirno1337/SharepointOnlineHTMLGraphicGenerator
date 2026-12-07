@@ -1,7 +1,6 @@
 import { MAX_HTML_BYTES } from './capabilities';
 import { isDataComponent } from './data/binding';
 import { resolveData } from './data/viewModel';
-import { INTERACTIVE_CSP, STATIC_CSP } from './export/render';
 import { LIVEDATA_WARNING, MAX_LIVE_SOURCES, PERMISSION_BLOCKER_NOTICE, SELECTOR_SEMANTICS_NOTICE } from './livedata/constants';
 import { validateSelector } from './livedata/selector';
 import { RUNTIME_SOURCE } from './livedata/runtime';
@@ -419,18 +418,9 @@ export function validateHtml(html: string, opts: ValidateHtmlOptions = {}): Issu
     if (opts.profile === 'static-safe') add('error', 'script-in-static', 'Static Safe exports must not contain any script.');
     else add('warning', 'inline-script', 'Page contains inline script; review manually (Studio itself exports none).');
   }
-  if (opts.profile) {
-    const hasEmbeddedImages = scanExport(html).embeddedImageCount > 0;
-    const metaTag = /<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"Content-Security-Policy"|'Content-Security-Policy'|Content-Security-Policy\b)[^>]*>/i.exec(stripTextNodesAndStyle(html));
-    if (hasEmbeddedImages) {
-      if (metaTag) {
-        add('error', 'csp-profile', 'Pages with embedded images must omit the Content-Security-Policy meta so SharePoint Online can serve extracted Site Assets.');
-      }
-    } else {
-      const expected = opts.profile === 'interactive-safe' ? INTERACTIVE_CSP : STATIC_CSP;
-      const content = metaTag ? /\bcontent\s*=\s*"([^"]*)"/i.exec(metaTag[0])?.[1] : undefined;
-      if (content !== expected) add('error', 'csp-profile', 'The Content-Security-Policy meta does not match the selected export profile.');
-    }
+  // D-051: a Studio meta CSP blocks SharePoint's injected link handling and extracted Site Assets images.
+  if (opts.profile && scanExport(html).cspMetaPresent) {
+    add('error', 'csp-meta-present', 'Exports must not contain a Content-Security-Policy meta: it blocks SharePoint Online link handling and Site Assets images (SharePoint applies its own CSP).');
   }
 
   // attribute names only: escaped author text inside a quoted value (e.g. alt text mentioning "onerror=") is not a handler

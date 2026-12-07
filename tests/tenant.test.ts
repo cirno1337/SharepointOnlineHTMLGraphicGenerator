@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { MAX_HTML_BYTES } from '../src/core/capabilities';
-import { EXPORT_CSP, renderPage, type RenderContext } from '../src/core/export/render';
+import { renderPage, type RenderContext } from '../src/core/export/render';
+import { CSP_OMITTED_REASON } from '../src/core/assets/schema';
 import { parseProject, type Project } from '../src/core/project';
 import {
   BASELINE_TEMPLATE_NAME,
@@ -192,7 +193,8 @@ describe('Tenant Test Export', () => {
     expect(ValidationReportSchema.safeParse(JSON.parse(t.reportJson)).success).toBe(true);
     expect(t.report.html.sha256).toBe(createHash('sha256').update(t.html, 'utf8').digest('hex'));
     expect(t.report.html.utf8Bytes).toBe(Buffer.byteLength(t.html, 'utf8'));
-    expect(t.report.html.csp).toBe(EXPORT_CSP);
+    expect(t.report.html.csp).toBeNull();
+    expect(t.report.html.cspOmittedReason).toBe(CSP_OMITTED_REASON);
     expect(t.report.checks).toMatchObject({ scriptCount: 0, resourceReferenceCount: 0, sameSiteLinkCount: 1, externalLinkCount: 1 });
     expect(t.report.validation.errorCount).toBe(0);
     expect(t.report.project).toEqual({ componentCount: project.page.components.length, boundComponentCount: 3 });
@@ -210,21 +212,17 @@ describe('Tenant Test Export', () => {
   });
 });
 
-describe('CSP is pinned', () => {
-  it('has exactly the reviewed directives and appears once, first in <head>', () => {
-    expect(EXPORT_CSP).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+describe('No Studio CSP meta (D-051)', () => {
+  it('the export has no Content-Security-Policy meta and the validator refuses one', () => {
     const html = baselineHtml();
-    expect(html.match(/Content-Security-Policy/g)?.length).toBe(1);
-    const doc = parse(html);
-    const metas = [...doc.head.children];
-    expect(metas.findIndex((e) => e.getAttribute('http-equiv') === 'Content-Security-Policy')).toBeLessThanOrEqual(2);
-    expect(doc.head.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content')).toBe(EXPORT_CSP);
-    expect(html.indexOf('Content-Security-Policy')).toBeLessThan(html.indexOf('<style>'));
+    expect(html).not.toContain('Content-Security-Policy');
+    expect(parse(html).head.querySelector('meta[http-equiv]')).toBeNull();
+    const withMeta = html.replace('<meta name="generator"', '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'">\n<meta name="generator"');
+    expect(validateHtml(withMeta, { profile: 'static-safe' }).map((i) => i.code)).toContain('csp-meta-present');
   });
-  it('is documented directive by directive', () => {
+  it('is documented with the tenant evidence', () => {
     const doc = readFileSync('docs/security/csp.md', 'utf8');
-    for (const d of EXPORT_CSP.split(';').map((x) => x.trim())) expect(doc).toContain(`\`${d}\``);
-    expect(doc).toContain(EXPORT_CSP);
+    for (const s of ['D-051', 'V07-T03', 'F-V06-1', 'ka-html-viewer-link-click', 'csp-meta-present']) expect(doc).toContain(s);
   });
 });
 

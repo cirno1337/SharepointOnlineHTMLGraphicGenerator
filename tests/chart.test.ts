@@ -10,7 +10,7 @@ const rec = (i: number, Status: string | null, Amount: number | null): StudioRec
 const rows = [rec(1, 'Open', 10), rec(2, 'Open', 5), rec(3, 'Done', 2), rec(4, null, 1), rec(5, 'Waiting', null)];
 
 function page(svg: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>t</title></head><body><main>${svg}</main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main>${svg}</main></body></html>`;
 }
 
 describe('chart foundation (static SVG, no script, no CDN)', () => {

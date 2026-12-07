@@ -149,7 +149,7 @@ test('configure a Live KPI through the UI: row label, adjacent value, mock previ
   // valid export is available
   await expect(page.getByRole('button', { name: 'Export HTML' })).toBeEnabled();
   const { path, html } = await exportHtml(page);
-  expect(html).toContain("script-src 'unsafe-inline'");
+  expect(html).not.toContain('Content-Security-Policy'); // D-051: no Studio meta CSP in any export
   expect(html).toContain('data-sphs-selector="label-adjacent"');
   expect(html).not.toContain('data-sphs-cell');
   expect(html).not.toMatch(/fetch\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage|eval\(|sendBeacon/);

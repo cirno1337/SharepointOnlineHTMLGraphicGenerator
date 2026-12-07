@@ -1,7 +1,6 @@
 import { MAX_HTML_BYTES } from './capabilities';
 import { isDataComponent } from './data/binding';
 import type { DataContext } from './data/viewModel';
-import { INTERACTIVE_CSP, STATIC_CSP } from './export/render';
 import { unapprovedLiveFields } from './export/renderData';
 import { compileListManifestEntry } from './livedata/list/provider';
 import { compileManifest } from './livedata/manifest';
@@ -396,7 +395,7 @@ export function computeExportReadiness(
         errors.length > 0
           ? 'Blocked by local validation errors. Resolve errors before testing in SharePoint.'
           : 'Local checks pass; real SharePoint tenant upload is not verified locally.',
-      cspSummary: scan.embeddedImageCount > 0 ? CSP_OMITTED_REASON : interactive ? INTERACTIVE_CSP : STATIC_CSP,
+      cspSummary: CSP_OMITTED_REASON,
     },
     dataAtRest: {
       rowsEmbeddedInHtml,

@@ -50,7 +50,7 @@ npm run build
 Open-source visual editor exporting constrained, accessible, single-file HTML for **SharePoint Online HTML Pages** (10 MB limit, Static Safe default with zero JS, optional Interactive Safe for experimental LiveData).
 
 Read before planning or editing:
-- `DECISIONS.md` (ADRs `D-001`–`D-049` — every constraint is backed by automated gates)
+- `DECISIONS.md` (ADRs `D-001`–`D-051` — every constraint is backed by automated gates)
 - `IMPLEMENTATION_STATUS.md` and `docs/testing/v0.6-visual-studio-checklist.md`
 - `docs/security/csp.md`
 
@@ -63,13 +63,14 @@ Never break these 4 automated isolation boundaries:
 1. **Core/Editor separation** (`tests/theme.test.ts`): `src/core/*` NEVER imports `src/editor/*` or React.
 2. **Connector/Exporter separation** (`tests/data-boundary.test.ts`): Connectors, CLI companion, and Browser Bridge NEVER leak into `src/core/export`, `src/core/livedata`, or `src/core/validate.ts`.
 3. **Zero data at rest** (`tests/zero-data-at-rest.test.ts`, release-blocking): Live SharePoint List components NEVER persist or export list rows; preview rows stay memory-only.
-4. **Backward compatibility** (`tests/theme-golden.test.ts`): Frozen v0.1–v0.5 fixtures and `classic` theme exports MUST remain byte-identical. All schema additions must be additive with safe defaults.
+4. **Backward compatibility** (`tests/theme-golden.test.ts`): Frozen v0.1–v0.5 fixtures and `classic` theme exports MUST remain byte-identical (the only sanctioned edit was D-051 removing the CSP meta line). All schema additions must be additive with safe defaults.
 
 ## 3. Verified SharePoint Online Quirks & Security Rules
 - **Static Safe first**: Visual components, themes, Lucide icons, and `<details>/<summary>` accordions MUST work with zero JavaScript (`scriptCount === 0`, `inlineHandlerCount === 0`, `resourceReferenceCount === 0`).
 - **No external resources**: No Google Fonts, no external CDN assets, no external `<img src="https://...">`. Links allow root-relative paths and `https://` only.
 - **No raw SVG/HTML from users**: Icons come strictly from the allow-listed Lucide path catalog in `src/core/icons/`. `image/svg+xml` data URIs are forbidden everywhere.
-- **Images & CSP (`D-046`)**: SharePoint extracts embedded base64 images into `Site Assets` and does **not** support WebP. Always re-encode uploads client-side to **JPEG** (opaque) or **PNG** (when transparency exists), stripping EXIF. Zero-image exports keep `EXPORT_CSP` unchanged; image-bearing exports omit `<meta>` CSP so SharePoint's rewritten `Site Assets` cache URLs load (SharePoint platform CSP still applies). Encoded base64 caps: 1 MB hard / 300 KB warning per asset; 5 MB hard / 2.5 MB warning total.
+- **No `<meta>` CSP (`D-051`)**: Exports carry **no** `<meta http-equiv="Content-Security-Policy">` in any profile (the validator refuses one: `csp-meta-present`). A Studio meta CSP blocked SharePoint's extracted `Site Assets` images (`F-V06-1`) and its injected link-click scripts (`V07-T03`, `ka-html-viewer-link-click`). Security rests on SharePoint's platform CSP plus the export validator. Never reintroduce a meta CSP without a new ADR and tenant evidence.
+- **Images (`D-046`)**: SharePoint extracts embedded base64 images into `Site Assets` and does **not** support WebP. Always re-encode uploads client-side to **JPEG** (opaque) or **PNG** (when transparency exists), stripping EXIF. Encoded base64 caps: 1 MB hard / 300 KB warning per asset; 5 MB hard / 2.5 MB warning total.
 - **Edit-mode quirk (`V06-T04`)**: Native `<details>/<summary>` works in SharePoint view mode, but direct canvas text editing did not activate Undo in Edit mode. Always test new interactive constructs in both view and Edit modes.
 - **Browser Bridge boundary (`M5-RB-10`)**: Keep Browser Bridge strictly **read-only `GET`** against allow-listed same-origin endpoints. Never add write verbs, `contextinfo`, `$batch`, token/cookie extraction, or permission endpoints without an explicit owner ADR.
 - **Accessibility & mobile**: 0 `axe-core` WCAG 2.1 AA violations and 0 horizontal overflow (`scrollWidth <= clientWidth`) at 320, 768, 1024, and 1440 px.

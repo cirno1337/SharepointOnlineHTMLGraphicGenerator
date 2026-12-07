@@ -49,16 +49,11 @@
           "pattern": "^[0-9a-f]{64}$"
         },
         "csp": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "null"
         },
         "cspOmittedReason": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [

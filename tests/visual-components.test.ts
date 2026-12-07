@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ICON_NOTICE, renderPage, STATIC_CSP } from '../src/core/export/render';
+import { ICON_NOTICE, renderPage } from '../src/core/export/render';
 import { ICON_NAMES, isIconName, renderIcon } from '../src/core/icons/catalog';
 import { LUCIDE_ICONS, LUCIDE_VERSION } from '../src/core/icons/lucide.generated';
 import { newComponent, parseProject, type Component, type Project } from '../src/core/project';
@@ -175,13 +175,13 @@ describe('asymmetric section layouts', () => {
 });
 
 describe.each(THEME_PRESETS)('showcase page in the "%s" theme', (preset) => {
-  it('is a valid Static Safe export: no script, no external resource, no unresolved token, CSP unchanged, icon notice present', () => {
+  it('is a valid Static Safe export: no script, no external resource, no unresolved token, no CSP meta, icon notice present', () => {
     const p = visualShowcase({ preset });
     const html = renderPage(p, ctx);
     expect(validateProject(p).filter((i) => i.severity === 'error')).toEqual([]);
     expect(validateHtml(html, { profile: 'static-safe' }).filter((i) => i.severity === 'error')).toEqual([]);
     expect(scanExport(html)).toMatchObject({ scriptCount: 0, resourceReferenceCount: 0, inlineHandlerCount: 0, linkTagCount: 0 });
-    expect(html).toContain(`content="${STATIC_CSP}"`);
+    expect(html).not.toContain('Content-Security-Policy');
     expect(css(html)).not.toMatch(/__[A-Z_]+__|url\(|@import|@font-face|color-mix|oklch/);
     expect(html).toContain(ICON_NOTICE);
   });

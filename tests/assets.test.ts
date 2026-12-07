@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AssetSchema, CSP_OMITTED_REASON, MAX_ASSET_ENCODED_BYTES, sniffMime, type Asset } from '../src/core/assets/schema';
-import { INTERACTIVE_CSP, renderPage, STATIC_CSP } from '../src/core/export/render';
+import { renderPage } from '../src/core/export/render';
+const LEGACY_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"; // a Studio meta CSP up to v0.7 (now refused, D-051)
 import { assetBudget } from '../src/core/export/renderImage';
 import { computeExportReadiness } from '../src/core/exportReadiness';
 import { parseProject, type Component, type Project } from '../src/core/project';
@@ -61,7 +62,7 @@ describe('asset schema (D-043/D-044)', () => {
 });
 
 describe('image component', () => {
-  it('renders a figure with an embedded data URI, escaped alt text, intrinsic size, and omits Studio CSP meta (D-046)', () => {
+  it('renders a figure with an embedded data URI, escaped alt text, intrinsic size, and has no Studio CSP meta (D-051)', () => {
     const a = asset('1');
     const html = renderPage(page([img(a.id, { alt: XSS, caption: XSS, aspect: '16:9', maxWidth: 'medium' })], [a]), ctx);
     expect(html).toContain(`<figure class="sphs-figure sphs-figure--mw-medium"><img class="sphs-img sphs-img--cover sphs-img--r-16-9" src="data:image/png;base64,${PNG_1PX}" alt="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;" width="800" height="450" decoding="async"><figcaption>&quot;`);
@@ -70,11 +71,11 @@ describe('image component', () => {
     const cleanHtml = renderPage(page([img(a.id, { alt: 'Team photo', aspect: '16:9', maxWidth: 'medium' })], [a]), ctx);
     expect(scanExport(cleanHtml)).toMatchObject({ cspMetaPresent: false, embeddedImageCount: 1, scriptCount: 0, resourceReferenceCount: 0 });
   });
-  it('keeps STATIC_CSP / INTERACTIVE_CSP when zero images are embedded, and reports csp: null on image-bearing exports', async () => {
+  it('emits no CSP meta with or without images, in both profiles, and reports csp: null (D-051)', async () => {
     const noImg = page([]);
     const noImgHtml = renderPage(noImg, ctx);
-    expect(noImgHtml).toContain(`content="${STATIC_CSP}"`);
-    expect(scanExport(noImgHtml).cspMetaPresent).toBe(true);
+    expect(noImgHtml).not.toContain('Content-Security-Policy');
+    expect(scanExport(noImgHtml).cspMetaPresent).toBe(false);
     expect(validateHtml(noImgHtml, { profile: 'static-safe' }).filter((i) => i.severity === 'error')).toEqual([]);
 
     const a = asset('1', JPEG_1PX);
@@ -86,7 +87,7 @@ describe('image component', () => {
     expect(report.report.validation.errorCount).toBe(0);
 
     const interactiveNoImg = { ...noImg, page: { ...noImg.page, exportProfile: 'interactive-safe' as const } };
-    expect(renderPage(interactiveNoImg, ctx)).toContain(`content="${INTERACTIVE_CSP}"`);
+    expect(renderPage(interactiveNoImg, ctx)).not.toContain('Content-Security-Policy');
   });
   it('legacy draft projects with image/webp load without crashing, block export with asset-unsupported-format, and never emit data:image/webp', () => {
     const webp = asset('1', WEBP_1PX, { label: 'legacy.webp' });
@@ -167,8 +168,8 @@ describe('budget: encoded bytes, per usage (D-044)', () => {
 });
 
 describe('export validator and scanExport with images (D-043, D-046)', () => {
-  const shell = (bodyHtml: string, css = '', withCsp = true) =>
-    `<!doctype html><html lang="en"><head><meta charset="utf-8">${withCsp ? `<meta http-equiv="Content-Security-Policy" content="${STATIC_CSP}">` : ''}<title>t</title><style>${css}</style></head><body><main>${bodyHtml}</main></body></html>`;
+  const shell = (bodyHtml: string, css = '', withCsp = false) =>
+    `<!doctype html><html lang="en"><head><meta charset="utf-8">${withCsp ? `<meta http-equiv="Content-Security-Policy" content="${LEGACY_CSP}">` : ''}<title>t</title><style>${css}</style></head><body><main>${bodyHtml}</main></body></html>`;
   it.each([
     ['svg data URI in <img>', shell('<img src="data:image/svg+xml;base64,PHN2Zz4=" alt="x">')],
     ['webp data URI in <img>', shell(`<img src="data:image/webp;base64,${WEBP_1PX}" alt="x">`, '', false)],
@@ -193,12 +194,13 @@ describe('export validator and scanExport with images (D-043, D-046)', () => {
     expect(scanExport(html)).toMatchObject({ resourceReferenceCount: 1, embeddedImageCount: 0 });
     expect(scanExport(shell('', '.x{background:url(https://evil.example/a.png)}')).resourceReferenceCount).toBe(1);
   });
-  it('accepts allow-listed PNG/JPEG images without CSP meta, rejects CSP meta on image-bearing exports, and warns above 8 MB of HTML', () => {
+  it('accepts allow-listed PNG/JPEG images without CSP meta, rejects any CSP meta (D-051), and warns above 8 MB of HTML', () => {
     const ok = shell(`<img src="data:image/png;base64,${PNG_1PX}" alt="x">`, `.b{background-image:url("data:image/jpeg;base64,${JPEG_1PX}")}`, false);
     expect(validateHtml(ok, { profile: 'static-safe' }).filter((i) => i.severity === 'error')).toEqual([]);
     expect(scanExport(ok)).toMatchObject({ resourceReferenceCount: 0, embeddedImageCount: 2, cspMetaPresent: false });
     const withCsp = shell(`<img src="data:image/png;base64,${PNG_1PX}" alt="x">`, `.b{background-image:url("data:image/jpeg;base64,${JPEG_1PX}")}`, true);
-    expect(validateHtml(withCsp, { profile: 'static-safe' }).map((i) => i.code)).toContain('csp-profile');
+    expect(validateHtml(withCsp, { profile: 'static-safe' }).map((i) => i.code)).toContain('csp-meta-present');
+    expect(validateHtml(shell('<p>x</p>', '', true), { profile: 'static-safe' }).map((i) => i.code)).toContain('csp-meta-present');
     const huge = shell(`<p>${'x'.repeat(8.2 * 1024 * 1024)}</p>`);
     expect(validateHtml(huge).map((i) => `${i.severity}:${i.code}`)).toContain('warning:size-warning');
   });

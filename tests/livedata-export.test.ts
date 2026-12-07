@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { EXPORT_CSP, INTERACTIVE_CSP, STATIC_CSP, renderPage } from '../src/core/export/render';
+import { renderPage } from '../src/core/export/render';
+import { CSP_OMITTED_REASON } from '../src/core/assets/schema';
+const LEGACY_STATIC_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"; // Studio meta CSP up to v0.7 (refused since D-051)
 import { LIVEDATA_CONTRACT_REVISION } from '../src/core/livedata/constants';
 import { compileManifest } from '../src/core/livedata/manifest';
 import { PROBE_SOURCE, renderProbePage } from '../src/core/livedata/probe';
@@ -22,14 +24,12 @@ describe('Static Safe profile is unchanged', () => {
     const p = buildBaselineProject();
     for (const c of p.page.components) if (c.type === 'link' && c.id === 'b-link-same') c.href = '/sites/example-site/SitePages/Home.aspx';
     const html = renderPage(p, { exportedAt: CTX.exportedAt, studioBuild: '0.2.0+golden' });
-    expect(new TextEncoder().encode(html).length).toBe(6556);
-    expect(sha(html)).toBe('ed7510608803f96849dddc45cc8924303cd96e69de400539f42f8952aed9bb2d');
+    expect(new TextEncoder().encode(html).length).toBe(6441); // D-051: 6556 minus the removed CSP meta line (115 bytes)
+    expect(sha(html)).toBe('6b77e8aa21c861dd41207f561606063918e84ec65bdff32b8ecb9995ecc91d7d');
   });
-  it('keeps its CSP, contains no script and no runtime, and works with snapshot components', () => {
+  it('has no CSP meta (D-051), contains no script and no runtime, and works with snapshot components', () => {
     const html = renderPage(buildBaselineProject(), CTX);
-    expect(STATIC_CSP).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data:");
-    expect(EXPORT_CSP).toBe(STATIC_CSP);
-    expect(html).toContain(`content="${STATIC_CSP}"`);
+    expect(html).not.toContain('Content-Security-Policy');
     expect(html).not.toMatch(/<script/i);
     expect(html).not.toContain('sphs-live');
     expect(html).not.toContain('__LD_RESULTS__');
@@ -58,12 +58,8 @@ describe('Interactive Safe profile', () => {
   const p = liveProject({ sources: [fixtureSource({ filePath: '/sites/x/y.xlsx', label: 'L', cslViewLink: 'https://h.example/:x:/s/p' })] });
   const html = renderPage(p, CTX);
 
-  it('uses the evidence-based CSP: only script-src unsafe-inline differs from Static Safe', () => {
-    expect(INTERACTIVE_CSP).toBe("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:");
-    expect(html).toContain(`content="${INTERACTIVE_CSP}"`);
-    expect(INTERACTIVE_CSP.replace("script-src 'unsafe-inline'; ", '')).toBe(STATIC_CSP);
-    expect(INTERACTIVE_CSP).toContain("default-src 'none'");
-    for (const banned of ['connect-src', 'frame-src', 'unsafe-eval', 'http', '*']) expect(INTERACTIVE_CSP).not.toContain(banned);
+  it('has no Studio CSP meta: the SharePoint platform CSP governs the runtime (D-051)', () => {
+    expect(html).not.toContain('Content-Security-Policy');
   });
   it('contains exactly Studio\'s runtime and one manifest, nothing else executable', () => {
     const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
@@ -147,7 +143,7 @@ describe('export validator for LiveData', () => {
 
   it('rejects any extra script, in either profile', () => {
     expect(errorCodes(tamper((s) => s.replace('</main>', '</main><script>var x=1</script>')), 'interactive-safe')).toContain('unexpected-script');
-    expect(errorCodes(html, 'static-safe')).toEqual(expect.arrayContaining(['script-in-static', 'csp-profile']));
+    expect(errorCodes(html, 'static-safe')).toEqual(expect.arrayContaining(['script-in-static']));
   });
   it('rejects a modified runtime and forbidden APIs inside it', () => {
     const bad = tamper((s) => s.replace("'use strict';", "'use strict'; fetch('x'); eval('1');"));
@@ -158,10 +154,11 @@ describe('export validator for LiveData', () => {
       expect(errorCodes(tamper((s) => s.replace("'use strict';", `'use strict'; ${api};`)), 'interactive-safe'), api).toContain('forbidden-api');
     }
   });
-  it('requires the CSP to match the selected profile', () => {
-    expect(errorCodes(tamper((s) => s.replace(INTERACTIVE_CSP, STATIC_CSP)), 'interactive-safe')).toContain('csp-profile');
-    expect(errorCodes(tamper((s) => s.replace(INTERACTIVE_CSP, `${INTERACTIVE_CSP}; connect-src *`)), 'interactive-safe')).toContain('csp-profile');
-    expect(errorCodes(tamper((s) => s.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '')), 'interactive-safe')).toContain('csp-profile');
+  it('refuses any CSP meta in either profile (D-051)', () => {
+    const withMeta = tamper((s) => s.replace('<meta name="generator"', `<meta http-equiv="Content-Security-Policy" content="${LEGACY_STATIC_CSP}">\n<meta name="generator"`));
+    expect(errorCodes(withMeta, 'interactive-safe')).toContain('csp-meta-present');
+    expect(errorCodes(withMeta, 'static-safe')).toContain('csp-meta-present');
+    expect(errorCodes(html, 'interactive-safe')).not.toContain('csp-meta-present');
   });
   it('validates the manifest strictly', () => {
     const swap = (json: string) => tamper((s) => s.replace(/(ka-livedata-manifest">)[\s\S]*?(<\/script>)/, `$1${json}$2`));
@@ -227,7 +224,8 @@ describe('tenant test export report for LiveData', () => {
     expect(ValidationReportSchema.safeParse(t.report).success).toBe(true);
     expect(t.report.validation.errorCount).toBe(0);
     expect(t.report.exportProfile).toBe('interactive-safe');
-    expect(t.report.html.csp).toBe(INTERACTIVE_CSP);
+    expect(t.report.html.csp).toBeNull();
+    expect(t.report.html.cspOmittedReason).toBe(CSP_OMITTED_REASON);
     expect(t.report.liveData).toMatchObject({
       experimentalFeatureUsed: true,
       contractRevision: LIVEDATA_CONTRACT_REVISION,
@@ -246,7 +244,7 @@ describe('tenant test export report for LiveData', () => {
   it('reports a static export as not using the experimental feature', async () => {
     const t = await createTenantTestExport(buildBaselineProject(), CTX);
     expect(t.report.exportProfile).toBe('static-safe');
-    expect(t.report.html.csp).toBe(STATIC_CSP);
+    expect(t.report.html.csp).toBeNull();
     expect(t.report.liveData).toMatchObject({ experimentalFeatureUsed: false, contractRevision: null, manifestSourceCount: 0, identifiersInExport: false, explicitSharingDecisionRequired: false });
     expect(t.report.checks.scriptCount).toBe(0);
   });
@@ -306,8 +304,8 @@ describe('SharePointExcelLive provider', () => {
 
 describe('LD-09 probe page', () => {
   const html = renderProbePage(compileManifest([fixtureSource()]));
-  it('uses the interactive CSP, carries the manifest, and never prints the item URL', () => {
-    expect(html).toContain(`content="${INTERACTIVE_CSP}"`);
+  it('has no CSP meta, carries the manifest, and never prints the item URL', () => {
+    expect(html).not.toContain('Content-Security-Policy');
     expect(html).toContain('ka-livedata-manifest');
     expect(PROBE_SOURCE).not.toContain(FIXTURE_ITEM_URL);
     expect(PROBE_SOURCE).toContain('textContent');

@@ -7,6 +7,8 @@ import { parseProject } from '../src/core/project';
 /**
  * D-039 contract: projects saved before v0.6 (no `theme`) render exactly as v0.5 did. The fixtures and the expected
  * HTML were captured from commit 1aaaf7e (v0.5 TECHNICAL_PREVIEW_VALIDATED_ONCE) and must never be regenerated.
+ * The single intentional, owner-approved edit: D-051 removed the Content-Security-Policy <meta> line from every
+ * golden file (nothing else changed); a Studio meta CSP blocked SharePoint link handling (V07-T03).
  */
 const PROJECTS = 'tests/fixtures/projects';
 const GOLDEN = 'tests/fixtures/golden-v05';

@@ -7,12 +7,12 @@ Last audit: milestone M2 (real-tenant validation preparation). Gates: `npm run t
 ## Complete (verified by automated tests in this repo)
 - Typed project model with Zod validation; components: heading, text, callout, KPI, table, link, export info.
 - Local `.xlsx` import (never uploaded), snapshot bindings (cell, single-cell named range, table), refresh-with-preview.
-- Static export: single self-contained HTML, zero scripts, zero resource references, escaped values, pinned CSP meta, UTF-8 without BOM.
+- Static export: single self-contained HTML, zero scripts, zero resource references, escaped values, no Studio CSP meta (D-051; SharePoint's platform CSP applies), UTF-8 without BOM.
 - Export validator and `scanExport` counters (scripts, resource references, `<link>`, inline handlers, same-site/external links).
 - **SharePoint Compatibility Baseline** template with every diagnostic element (tests/tenant.test.ts).
 - **Tenant Test Export**: exact UTF-8 size, % of 10 MB, SHA-256 (Web Crypto), validation report JSON (Zod-validated), stale-result detection. Downloaded bytes verified equal to the displayed hash and size in e2e; downloaded file verified in a real browser to make zero requests, show no CSP violations and keep its styles.
 - Tenant result schema, generated JSON Schemas + example, secret-pattern guard, `npm run validate-result`; drift tests.
-- CSP review (`docs/security/csp.md`) and a test pinning the policy and its documentation.
+- CSP review (`docs/security/csp.md`, D-051) and tests pinning that no export carries a CSP meta.
 
 ## Partially complete
 - Accessibility: semantic structure, labelled controls, focus styles, live regions. No axe or screen-reader audit yet; the baseline's TC-18 covers keyboard/zoom in the tenant only.
@@ -28,7 +28,7 @@ Last audit: milestone M2 (real-tenant validation preparation). Gates: `npm run t
 - Live Excel: disabled stub (`excel-live`, `available: false`). Unchanged.
 
 ## Blocked by undocumented SharePoint behavior / awaiting tenant evidence
-- Whether the meta CSP is kept, stripped, or conflicts with platform-injected content (TC-12/13/14/19).
+- ~~Whether the meta CSP is kept, stripped, or conflicts with platform-injected content (TC-12/13/14/19).~~ Resolved: it conflicted (images F-V06-1, link handling V07-T03); removed from all exports (D-051).
 - Iframe `sandbox` tokens and `src`/`srcdoc` form; link behavior inside the frame (TC-08/09, D-008).
 - Sanitisation/transformation of markup and attributes; retrieved-file equality (TC-12/17).
 - Versioning, Copilot edit side effects, direct canvas edit, responsive behavior in the real frame (TC-06/07/16/19).
@@ -130,4 +130,5 @@ Phases 1-4 implemented and locally tested (`docs/architecture/v06-visual-studio.
 Spec `docs/architecture/v07-authoring-site-context.md` approved 2026-12-07 (OD-1..OD-3). Baseline `9a76540` (v0.6 closure; `feature/data-foundation` fast-forwarded).
 - **Phase 1: `LOCALLY_TESTED`.** Click-to-select (D-047), Inspector split into `src/editor/editors/`, undo coalescing, `beforeunload` dirty guard. Gates: typecheck, lint, unit 846, bridge 78, build, Playwright 89 (new project `select`).
 - **Phase 2: `LOCALLY_TESTED`** (SharePoint rendering `TENANT_TEST_REQUIRED`). Replace image + 1-click WebP conversion, Split Hero, Section overlay/focal point, template markers removed on rebind (D-048). Gates: typecheck, lint, unit 859, bridge 78, build, Playwright 92 (new project `authoring`; axe 0 and no overflow at 320/768/1024/1440).
-- **Phase 3: `LOCALLY_TESTED`, tenant `TENANT_OBSERVED_ONCE`.** Bridge `SITE_PAGES` (D-049) + same-site link suggestions; `SITE_THEME` dropped (no clean GET); V07-T01/T02/T04/T05 PASS once, V07-T03 PARTIAL (library-root link from the HTML page viewer), fixed per D-049 §3 (`.html` pages allowed, library links via `/Forms/AllItems.aspx`), manual re-check pending; see `docs/testing/v0.7-tenant-validation.md`.
+- **Phase 3: `LOCALLY_TESTED`, tenant `TENANT_OBSERVED_ONCE`.** Bridge `SITE_PAGES` (D-049) + same-site link suggestions; `SITE_THEME` dropped (no clean GET); V07-T01/T02/T05 PASS once, V07-T04 closed (not added), V07-T03 **PASS** in run 2 after D-049 §3 (`.html` pages allowed, library links via `/Forms/AllItems.aspx`) and D-051 (Studio's meta CSP blocked SharePoint's injected link-click scripts; removed from all exports); see `docs/testing/v0.7-tenant-validation.md`.
+- **v0.7 overall readiness:** **`TENANT_VALIDATED_ONCE`** (one tenant, one synthetic test site; not production-ready).

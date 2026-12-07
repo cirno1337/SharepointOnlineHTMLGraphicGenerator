@@ -8,6 +8,7 @@
 - No "use site colour" button: SharePoint offers no documented read-only GET for a modern site's theme colour (D-050 dropped). Accent stays a manual hex value.
 ### Fixed
 - Short tables inside dark-overlay section panels no longer clip at 320 px.
+- Links in exported pages now work in SharePoint Online (V07-T03, `TENANT_OBSERVED_ONCE`). Exports no longer carry Studio's `<meta>` Content-Security-Policy in any profile (D-051): it blocked SharePoint's injected link-click scripts (and, before D-046, its extracted images). The validator refuses a CSP meta (`csp-meta-present`); `ValidationReport.html.csp` is always `null`. The frozen v0.1–v0.5 goldens changed by exactly that line.
 
 ## Unreleased: v0.7 Phase 2 — Images, layouts & template labels (2026-12-07, `LOCALLY_TESTED`)
 ### Added (D-048)

@@ -4,7 +4,7 @@ import { buildSnapshot } from '../src/core/data/snapshot';
 import type { DataSource } from '../src/core/data/types';
 import { CSP_OMITTED_REASON } from '../src/core/assets/schema';
 import { computeExportReadiness } from '../src/core/exportReadiness';
-import { renderPage, STATIC_CSP } from '../src/core/export/render';
+import { renderPage } from '../src/core/export/render';
 import { listSpItemUrl } from '../src/core/livedata/list/provider';
 import { emptyProject, type Project } from '../src/core/project';
 import { validateHtml, validateProject } from '../src/core/validate';
@@ -42,7 +42,7 @@ describe('computeExportReadiness (TP-005)', () => {
     expect(r.dataAtRest.sourceIdentifiersEmbedded).toBe(false);
     expect(r.sharePointCompatibility.status).toBe('unverified-local-pass');
     expect(r.sharePointCompatibility.summary).not.toMatch(/production|verified in sharepoint/i);
-    expect(r.sharePointCompatibility.cspSummary).toBe(STATIC_CSP);
+    expect(r.sharePointCompatibility.cspSummary).toBe(CSP_OMITTED_REASON);
   });
 
   it('reports omitted CSP summary when the page embeds images', () => {

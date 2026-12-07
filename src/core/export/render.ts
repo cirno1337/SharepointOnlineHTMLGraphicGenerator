@@ -17,22 +17,13 @@ import type { ChartPalette } from '../data/binding';
 import { assetMap, backgroundAssetIds, backgroundCss, IMAGE_BG_CSS, IMAGE_CSS, imageBackgroundClasses, imageBackgroundExtraCss, renderImage, sectionScrim, type AssetMap } from './renderImage';
 import { isRichCallout, isRichKpi, renderAccordion, renderHero, renderLinkCards, renderRichCallout, renderRichKpi, visualCss, visualUse } from './renderVisual';
 
-/**
- * Content-Security-Policy delivered via <meta http-equiv>. Every directive is justified in
- * docs/security/csp.md. Changing this string is a security decision: update that document,
- * DECISIONS.md and the pinned test in tests/tenant.test.ts together.
+/*
+ * No Content-Security-Policy <meta> is emitted (D-051, supersedes D-012 and the conditional rule of D-046).
+ * SharePoint Online renders HTML pages in a sandboxed iframe under its own platform CSP and injects nonce'd
+ * scripts that handle link clicks; a Studio meta CSP blocked those scripts (V07-T03) and the extracted
+ * Site Assets images (F-V06-1). Safety comes from the export validator (no script in Static Safe, no inline
+ * handlers, no external resources, URL allow-list) and the platform CSP. See docs/security/csp.md.
  */
-export const EXPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
-/** Static Safe profile: no script of any kind. Identical to the original policy. */
-export const STATIC_CSP = EXPORT_CSP;
-/**
- * Interactive Safe profile (experimental). The only change from Static Safe is `script-src 'unsafe-inline'`,
- * the smallest change found to let the LiveData runtime run in one tenant (lab LD-04: Studio's static policy
- * blocked the inline script; adding this directive fixed it). `unsafe-inline` allows ANY inline script in the
- * document, so the export validator requires the only executable script to be Studio's own runtime. Not
- * claimed to work in other tenants. No connect-src, frame-src, external script/style or unsafe-eval.
- */
-export const INTERACTIVE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:";
 
 /** Attribution for embedded icon geometry (Lucide ISC; Feather-derived icons MIT). Emitted only when a page has icons. */
 export const ICON_NOTICE = '<!-- Icons: Lucide (ISC License, https://lucide.dev/license); some icons derived from Feather (MIT). -->';
@@ -380,7 +371,6 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
   const hasIcons = all.some((c) => 'icon' in c && c.icon !== undefined) || all.some((c) => c.type === 'linkCards');
   const extra = themeExtraCss(theme, { data: all.some(isDataComponent), sections: hasSections, timelines: hasTimelines, live: interactive && (hasLive || hasListLive), linkCards: visual.linkCards, accordion: visual.accordion, calloutTones: visual.callout });
   const bgCss = backgroundAssetIds(project).length > 0 ? backgroundCss(project, opts.assets) : '';
-  const hasEmbeddedImages = bgCss.length > 0 || body.includes('src="data:image/');
   const vcss = [visualCss(visual, hasIcons), all.some((c) => c.type === 'image') ? IMAGE_CSS : '', bgCss ? [IMAGE_BG_CSS, bgCss, imageBackgroundExtraCss(project)].filter(Boolean).join('\n') : ''].filter(Boolean).join('\n');
   const cssTemplate =
     CSS +
@@ -400,12 +390,11 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
   }
   const runtimes = [interactive && hasLive ? `<script>\n${RUNTIME_SOURCE}\n</script>` : '', hasListLive ? `<script>\n${LIST_RUNTIME_SOURCE}\n</script>` : ''].filter(Boolean);
   const scripts = runtimes.length > 0 ? `\n${manifestTag}\n${runtimes.join('\n')}` : '';
-  const cspMeta = hasEmbeddedImages ? '' : `\n<meta http-equiv="Content-Security-Policy" content="${interactive ? INTERACTIVE_CSP : STATIC_CSP}">`;
   return `<!doctype html>
 <html lang="${escapeHtml(lang)}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">${cspMeta}
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="SharePoint HTML Studio">${body.includes('<svg class="sphs-icon') ? `\n${ICON_NOTICE}` : ''}
 <title>${escapeHtml(page.title)}</title>
 <style>

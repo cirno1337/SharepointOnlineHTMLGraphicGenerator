@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { MAX_HTML_BYTES } from '../capabilities';
-import { INTERACTIVE_CSP, STATIC_CSP, exportContext, renderPage, type RenderContext } from '../export/render';
+import { exportContext, renderPage, type RenderContext } from '../export/render';
 import { safeFileName } from '../export/fileName';
 import { LIVEDATA_CONTRACT_REVISION, LIVEDATA_PROVIDER_EVIDENCE, PERMISSION_BLOCKER_NOTICE } from '../livedata/constants';
 import { compileManifest } from '../livedata/manifest';
@@ -20,8 +20,9 @@ export const ValidationReportSchema = z.object({
     limitBytes: z.literal(MAX_HTML_BYTES),
     percentOfLimit: z.number().nonnegative(),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
-    csp: z.string().nullable(),
-    cspOmittedReason: z.string().nullable(),
+    /** Always null: Studio emits no <meta> CSP (D-051). */
+    csp: z.null(),
+    cspOmittedReason: z.string().min(1),
   }),
   checks: z.object({
     scriptCount: z.number().int().nonnegative(),
@@ -104,7 +105,6 @@ export async function createTenantTestExport(project: Project, ctx: RenderContex
   const liveUsed = profile === 'interactive-safe' && liveKpis.length > 0;
   const scan = scanExport(html);
   const bytes = utf8ByteLength(html);
-  const hasEmbeddedImages = scan.embeddedImageCount > 0;
   const report: ValidationReport = {
     reportVersion: 1,
     kind: 'studio-export-validation-report',
@@ -116,8 +116,8 @@ export async function createTenantTestExport(project: Project, ctx: RenderContex
       limitBytes: MAX_HTML_BYTES,
       percentOfLimit: percentOfLimit(bytes),
       sha256: await sha256Hex(html),
-      csp: hasEmbeddedImages ? null : profile === 'interactive-safe' ? INTERACTIVE_CSP : STATIC_CSP,
-      cspOmittedReason: hasEmbeddedImages ? CSP_OMITTED_REASON : null,
+      csp: null,
+      cspOmittedReason: CSP_OMITTED_REASON,
     },
     checks: {
       scriptCount: scan.scriptCount,
@@ -142,7 +142,7 @@ export async function createTenantTestExport(project: Project, ctx: RenderContex
       contractRevision: liveUsed ? LIVEDATA_CONTRACT_REVISION : null,
       evidenceLevel: liveUsed ? LIVEDATA_PROVIDER_EVIDENCE : null,
       manifestSourceCount: manifest?.entries.length ?? 0,
-      cspStatus: profile === 'interactive-safe' ? 'interactive-safe: script-src unsafe-inline (evidence: one tenant, LD-04); default-src none' : 'static-safe: no script',
+      cspStatus: profile === 'interactive-safe' ? 'interactive-safe: no Studio meta CSP (D-051); SharePoint platform CSP applies' : 'static-safe: no script; no Studio meta CSP (D-051)',
       refreshSupported: liveUsed && liveKpis.some((c) => c.type === 'liveKpi' && c.showRefresh),
       permissionWarning: liveUsed ? PERMISSION_BLOCKER_NOTICE : null,
       identifiersInExport: (manifest?.entries.length ?? 0) > 0,
