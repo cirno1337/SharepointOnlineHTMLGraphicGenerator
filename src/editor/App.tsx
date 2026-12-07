@@ -15,6 +15,7 @@ import { downloadText, safeFileName } from './download';
 import { LIST_LIVE_ENABLED, LIVE_ENABLED } from './flags';
 import { ExportReadinessPanel } from './ExportReadinessPanel';
 import { Inspector } from './Inspector';
+import { DashboardWizard } from './DashboardWizard';
 import { DataSourcesPanel } from './DataSourcesPanel';
 import { SiteLinkList } from './siteLinkList';
 import type { SiteLink } from '../core/sharepoint/siteLinks';
@@ -58,6 +59,8 @@ export function App() {
 
   const [scenario, setScenario] = useState<MockScenario>('ok');
   const [showStart, setShowStart] = useState(true);
+  /** v0.8 (D-054): Dashboard Generation Wizard, open for a source id ("" = first usable source). */
+  const [dashboardWizard, setDashboardWizard] = useState<string | null>(null);
   // v0.6 editor layout: left sidebar tabs and Canvas Focus (side panels hidden, preview full width)
   // ?panel=data|theme|images|all opens a tab directly (also used by the end-to-end tests)
   const [tab, setTab] = useState<SideTab>(() => {
@@ -308,9 +311,28 @@ export function App() {
             onSelectTemplate={loadTemplate}
             onConnectList={() => focusElement('ds-url', 'data')}
             onImportWorkbook={() => focusElement('wb-import', 'data')}
+            onCreateDashboard={() => setDashboardWizard('')}
             liveEnabled={LIVE_ENABLED}
             listLiveEnabled={LIST_LIVE_ENABLED}
           />
+          {dashboardWizard !== null && (
+            <DashboardWizard
+              dataSources={project.page.dataSources}
+              dataCtx={dataCtx}
+              theme={project.page.theme}
+              accent={project.page.accent}
+              hasH1={allComponents.some((c) => (c.type === 'heading' || c.type === 'hero') && c.level === 1)}
+              {...(dashboardWizard ? { initialSourceId: dashboardWizard } : {})}
+              onClose={() => setDashboardWizard(null)}
+              onInsert={(cs) => {
+                // one undo step, after the selected section (or at the end of the page)
+                dispatch({ type: 'insert-many', components: cs, ...(selectedSectionId ? { afterId: selectedSectionId } : {}) });
+                if (cs[0]) setSelectedId(cs[0].id);
+                setDashboardWizard(null);
+                setMessage({ kind: 'ok', text: `Inserted a dashboard with ${cs.length} top-level component${cs.length === 1 ? '' : 's'}. Data components are in design preview: choose Snapshot or Live for each before exporting.` });
+              }}
+            />
+          )}
         </div>
         <div className={`layout${focusMode ? ' layout--focus' : ''}`}>
         <div className="col sidebar" hidden={focusMode} onBlur={() => dispatch({ type: 'end-typing' })}>
@@ -365,6 +387,7 @@ export function App() {
               dispatch({ type: 'insert', component: c, ...(selectedSectionId ? { sectionId: selectedSectionId } : {}) });
               setSelectedId(c.id);
             }}
+            onOpenDashboardWizard={(id) => setDashboardWizard(id)}
             onAddComponents={(cs) => {
               for (const c of cs) dispatch({ type: 'insert', component: c });
               if (cs[0]) setSelectedId(cs[0].id);

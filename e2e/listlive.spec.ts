@@ -297,3 +297,22 @@ test('flagged build: source-level Apply Live mode switches compatible components
   });
   expect(v).toEqual([]);
 });
+
+test('V08-T15: live dataKpi extras (icon, badge, target progress) render from delivered rows, no network, axe clean, no overflow at 320 px', async ({ page, browser }) => {
+  const rich: DataKpiComponent = { ...kpi, icon: 'list-checks', badge: 'Live', target: { value: 20, label: 'goal' } };
+  const path = writePage([rich, { ...kpi, id: 'k2', label: 'Open items (plain)' }]);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const requests = await openAsHost(page, path, ok());
+  const k = page.locator('[data-sphs-list-live="kpi"]').first();
+  await expect(k).toHaveAttribute('data-sphs-state', 'LIVE');
+  await expect(k.locator('.sphs-kpi__badge')).toHaveText('Live');
+  await expect(k.locator('.sphs-kpi__icon svg')).toHaveCount(1);
+  await expect(k.locator('.sphs-kpi__progress-text')).toHaveText(/^\d+(\.\d)?% of goal$/);
+  await expect(k.locator('.sphs-kpi__bar')).toHaveAttribute('aria-hidden', 'true');
+  expect(await k.locator('.sphs-kpi__fill').evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(0);
+  await expect(page.locator('[data-sphs-list-live="kpi"]').nth(1).locator('.sphs-kpi__progress')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
+  expect(requests.filter((u) => !u.startsWith('file:'))).toEqual([]);
+  expect(await page.evaluate(() => (window as unknown as { __storageTouched: boolean }).__storageTouched)).toBe(false);
+  expect(await axeViolations(browser, path, ok())).toEqual([]);
+});

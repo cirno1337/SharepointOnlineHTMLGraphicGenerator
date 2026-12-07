@@ -8,6 +8,8 @@ export type Action =
   | { type: 'page'; patch: Partial<Pick<Project['page'], 'title' | 'lang' | 'accent' | 'theme' | 'assets' | 'exportProfile' | 'liveSources' | 'dataSources'>> }
   | { type: 'add'; component: SimpleComponentType; sectionId?: string }
   | { type: 'insert'; component: Component; sectionId?: string }
+  /** v0.8 (D-054): several top-level components in one undo step, at the end or after a top-level component. */
+  | { type: 'insert-many'; components: Component[]; afterId?: string }
   | { type: 'update'; component: Component; /** typing group (see textEditKey) */ coalesceKey?: string | null; /** ms timestamp, passed in so the reducer stays pure */ at?: number }
   | { type: 'remove'; id: string }
   | { type: 'duplicate'; id: string }
@@ -82,6 +84,12 @@ export function reducer(state: Project, action: Action): Project {
         );
       }
       return withComps([...comps, action.component]);
+    }
+    case 'insert-many': {
+      if (action.components.length === 0) return state;
+      const at = action.afterId ? comps.findIndex((c) => c.id === action.afterId) : -1;
+      if (at < 0) return withComps([...comps, ...action.components]);
+      return withComps([...comps.slice(0, at + 1), ...action.components, ...comps.slice(at + 1)]);
     }
     case 'update':
       return withComps(mapComponents(comps, (c) => (c.id === action.component.id ? action.component : c)));

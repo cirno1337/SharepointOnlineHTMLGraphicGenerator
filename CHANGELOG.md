@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: v0.8 Phase 3 — Dashboard wizard & data KPI extras (2026-12-07, `LOCALLY_TESTED`, tenant `TENANT_OBSERVED_ONCE`)
+### Added (D-054)
+- "Create dashboard from data…" (Data tab and Start): pick a source and columns, review the planned KPIs, charts, table and cards (each with the reason it was suggested and a column picker), choose one of three layouts, see a preview, then insert everything as one undo step. Only columns ticked for reading are used; every component starts in design preview.
+### Added (D-055)
+- Data KPIs can show an icon, a badge and progress towards a target ("75% of goal"), in Snapshot and Live SharePoint List exports.
+- Data cards follow the theme's accent, success, warning and danger colours on non-classic themes.
+### Fixed
+- A live KPI's description no longer runs into a short value on the same line.
+
 ## Unreleased: v0.8 Phase 2 — More SharePoint column types (2026-12-07, `LOCALLY_TESTED`, tenant `TENANT_OBSERVED_ONCE`)
 ### Changed (D-053)
 - List LiveData now reads date-only columns (`DD/MM/YYYY`), currency with its symbol (`£9,999.99`, `-£9.99`), percentages (`99%` = 0.99), lookups shown as display text, and Hyperlink/Picture URLs (as text).

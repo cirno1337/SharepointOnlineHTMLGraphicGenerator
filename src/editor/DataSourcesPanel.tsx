@@ -42,6 +42,8 @@ interface Props {
   onAddComponent: (c: DataComponent) => void;
   /** Adds several components at once (the dashboard template); falls back to nothing when absent. */
   onAddComponents?: (cs: Component[]) => void;
+  /** v0.8 (D-054): opens the Dashboard Generation Wizard for a source. */
+  onOpenDashboardWizard?: (sourceId: string) => void;
   /** Page components, for the status panel (counts only). */
   components?: readonly Component[];
   /** Set when a page component asks for a preview of this source (opens the confirmation, never reads by itself). */
@@ -279,7 +281,7 @@ function SourceModesSection({ selected, components, dataSources, sample, listLiv
  * only in this component's memory and are discarded when replaced, cleared or when the page closes. Nothing here is
  * ever exported.
  */
-export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, onExpireAll, onConnectedChange, dataCtx, onAddComponent, onAddComponents, components = [], previewRequest, onPreviewRequestDone, listLiveEnabled = false, modeRequest, onModeRequestDone, onSiteLinks }: Props) {
+export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, onExpireAll, onConnectedChange, dataCtx, onAddComponent, onAddComponents, onOpenDashboardWizard, components = [], previewRequest, onPreviewRequestDone, listLiveEnabled = false, modeRequest, onModeRequestDone, onSiteLinks }: Props) {
   const [url, setUrl] = useState('');
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(dataSources[0]?.id ?? null);
@@ -1472,6 +1474,11 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
               <button type="button" onClick={() => { const cs = listDashboardTemplate(selected); onAddComponents(cs); setMessage({ kind: 'ok', text: `Added the SharePoint List Dashboard (${cs.length} components).` }); }}>
                 Create SharePoint List Dashboard
               </button>
+              {onOpenDashboardWizard && (
+                <button type="button" className="primary" onClick={() => onOpenDashboardWizard(selected.id)}>
+                  Create dashboard from data…
+                </button>
+              )}
             </>
           )}
 

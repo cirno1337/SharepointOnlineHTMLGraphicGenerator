@@ -7,6 +7,7 @@ import { cardsViewModel, kpiViewModel, resolveData, tableViewModel, type DataCon
 import { runtimeRegionalProfile } from '../livedata/list/regional';
 import { escapeHtml } from './escape';
 import { renderChart } from './renderChart';
+import { isRichDataKpi, kpiProgressHtml, kpiTopHtml } from './renderVisual';
 
 /**
  * HTML for data-bound components. Every value is escaped text: no innerHTML, no links from list values, no script.
@@ -56,9 +57,11 @@ function renderListLivePlaceholder(c: DataComponent, source: DataSource, index: 
   const id = domId(c.id);
   const title = c.type === 'dataKpi' ? c.label : c.caption || 'Data';
   const kind = c.type === 'dataTable' ? 'table' : c.type === 'dataKpi' ? 'kpi' : c.type === 'dataChart' ? 'chart' : 'cards';
-  const head = c.type === 'dataKpi' ? `<span class="sphs-kpi__label" id="${id}-label">${escapeHtml(title)}</span>` : `<h2 class="sphs-list-live__title" id="${id}-label">${escapeHtml(title)}</h2>`;
+  const rich = c.type === 'dataKpi' && isRichDataKpi(c);
+  // icon and badge are configuration: rendered statically; the progress is computed by the list runtime
+  const head = c.type === 'dataKpi' ? `${rich ? kpiTopHtml(c.icon, c.badge) : ''}<span class="sphs-kpi__label" id="${id}-label">${escapeHtml(title)}</span>` : `<h2 class="sphs-list-live__title" id="${id}-label">${escapeHtml(title)}</h2>`;
   return (
-    `<section class="sphs-list-live${c.type === 'dataKpi' ? ' sphs-kpi sphs-data-kpi' : ''}" role="group" aria-labelledby="${id}-label" data-sphs-list-live="${kind}" data-sphs-state="LOADING" data-sphs-cfg="${escapeHtml(JSON.stringify(cfg))}">` +
+    `<section class="sphs-list-live${c.type === 'dataKpi' ? ` sphs-kpi${rich ? ' sphs-kpi--rich' : ''} sphs-data-kpi` : ''}" role="group" aria-labelledby="${id}-label" data-sphs-list-live="${kind}" data-sphs-state="LOADING" data-sphs-cfg="${escapeHtml(JSON.stringify(cfg))}">` +
     head +
     `<div class="sphs-list-live__body" role="status" aria-live="polite">Loading live data…</div>` +
     `<p class="sphs-list-live__meta sphs-data-note" hidden></p>` +
@@ -106,10 +109,13 @@ export function renderDataComponent(c: DataComponent, dataSources: DataSource[],
     const vm = kpiViewModel(c, resolved, lang);
     if (vm.state !== 'ready') return stateBlock(title, vm.message, c.id);
     const id = domId(c.id);
+    const rich = isRichDataKpi(c);
     return (
-      `<section class="sphs-kpi sphs-data-kpi" role="group" aria-labelledby="${id}-label" aria-describedby="${id}-desc" data-sphs-data="kpi">` +
+      `<section class="sphs-kpi${rich ? ' sphs-kpi--rich' : ''} sphs-data-kpi" role="group" aria-labelledby="${id}-label" aria-describedby="${id}-desc" data-sphs-data="kpi">` +
+      (rich ? kpiTopHtml(c.icon, c.badge) : '') +
       `<span class="sphs-kpi__label" id="${id}-label">${escapeHtml(vm.label)}</span>` +
       `<strong class="sphs-kpi__value">${escapeHtml(vm.value)}</strong>` +
+      (vm.progress !== undefined && vm.progressText ? kpiProgressHtml(vm.progress, vm.progressText) : '') +
       `<span class="sphs-data-note" id="${id}-desc">${escapeHtml(vm.description)}</span></section>`
     );
   }

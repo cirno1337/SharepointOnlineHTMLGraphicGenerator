@@ -116,6 +116,25 @@ export function renderRichKpi(c: Kpi, value: string): string {
   );
 }
 
+type DataKpi = Extract<Component, { type: 'dataKpi' }>;
+
+/** v0.8 (D-055): a data KPI with an icon, a badge or a target uses the rich KPI structure; otherwise today's markup. */
+export function isRichDataKpi(c: DataKpi): boolean {
+  return c.icon !== undefined || nonEmpty(c.badge) || c.target !== undefined;
+}
+
+/** The icon and badge row of a rich KPI ('' when it has neither). Configuration only, never data. */
+export function kpiTopHtml(iconName: string | undefined, badge: string | undefined): string {
+  const icon = renderIcon(iconName);
+  return icon || nonEmpty(badge) ? `<span class="sphs-kpi__top">${icon ? `<span class="sphs-kpi__icon">${icon}</span>` : ''}${nonEmpty(badge) ? `<span class="sphs-kpi__badge">${escapeHtml(badge)}</span>` : ''}</span>` : '';
+}
+
+/** A progress bar (decorative, hidden from assistive technology) plus its visible text. `p` is clamped to 0–100. */
+export function kpiProgressHtml(p: number, text: string): string {
+  const step = Math.round(Math.min(100, Math.max(0, p)) / 5) * 5;
+  return `<span class="sphs-kpi__progress"><span class="sphs-kpi__bar" aria-hidden="true"><span class="sphs-kpi__fill sphs-p-${step}"></span></span><span class="sphs-kpi__progress-text">${escapeHtml(text)}</span></span>`;
+}
+
 export function isRichCallout(c: Callout): boolean {
   return nonEmpty(c.title) || c.icon !== undefined;
 }
@@ -152,7 +171,7 @@ export function visualUse(all: readonly Component[], assets: AssetMap = new Map(
     heroSplit: all.some((c) => c.type === 'hero' && heroSplitMedia(c, assets) !== null),
     linkCards: all.some((c) => c.type === 'linkCards'),
     accordion: all.some((c) => c.type === 'accordion'),
-    richKpi: all.some((c) => c.type === 'kpi' && isRichKpi(c)),
+    richKpi: all.some((c) => (c.type === 'kpi' && isRichKpi(c)) || (c.type === 'dataKpi' && isRichDataKpi(c))),
     callout: all.some((c) => c.type === 'callout' && (isRichCallout(c) || c.tone === 'error' || c.tone === 'neutral')),
     asymmetric: all.some((c) => c.type === 'section' && (c.layout === 'columns-2-1' || c.layout === 'columns-1-2')),
   };

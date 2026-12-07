@@ -45,7 +45,7 @@ export interface ThemeCssUse {
   calloutTones?: boolean;
 }
 
-/** The categorical status colours of data cards (`.sphs-accent-N` in DATA_CSS), repeated as strip colours. */
+/** The categorical status colours of data cards (`.sphs-accent-N` in DATA_CSS); non-classic themes use tokens for the first four. */
 const CARD_ACCENTS = ['#0f6cbd', '#0b6a0b', '#8a5a00', '#a4262c', '#5c2e91', '#005b70', '#4a4a4a'];
 const ELEVATION = '0 1px 2px rgba(0,0,0,.08),0 2px 8px rgba(0,0,0,.06)';
 
@@ -79,7 +79,14 @@ export function themeExtraCss(theme: ResolvedTheme, use: ThemeCssUse): string {
   rules.push(`.sphs-callout{--sphs-strip:var(--accent)}.sphs-callout--warning{--sphs-strip:${t.warning}}.sphs-callout--success{--sphs-strip:${t.success}}`);
   if (use.calloutTones) rules.push(`.sphs-callout--error{--sphs-strip:${t.danger}}.sphs-callout--neutral{--sphs-strip:var(--line)}`);
   if (use.live) rules.push(`.sphs-live--warning{--sphs-strip:${t.warning}}.sphs-live--critical{--sphs-strip:${t.danger}}`);
-  if (use.data) rules.push(CARD_ACCENTS.map((c, i) => `.sphs-card.sphs-accent-${i}{--sphs-strip:${c}}`).join(''));
+  if (use.data) {
+    // v0.8 (D-055): status strips follow the theme tokens (accent, success, warning, danger) instead of fixed colours;
+    // the classic theme never reaches this function, so its DATA_CSS stays byte-identical
+    const accents = [t.accent, t.success, t.warning, t.danger, CARD_ACCENTS[4], CARD_ACCENTS[5], t.muted];
+    rules.push(accents.map((c, i) => `.sphs-card.sphs-accent-${i}{--sphs-strip:${c}}`).join(''));
+    // the status pill uses the KPI badge tokens
+    rules.push(`.sphs-card__status{color:${t.muted}}`);
+  }
   if (use.timelines) rules.push(`.sphs-timeline__step--complete{--sphs-strip:${t.success}}.sphs-timeline__step--in-progress{--sphs-strip:var(--accent)}.sphs-timeline__step--blocked{--sphs-strip:${t.danger}}`);
   if (use.sections) {
     rules.push(`.sphs-section--border-subtle{box-shadow:var(--sphs-elev)}`);

@@ -8,6 +8,15 @@ import { createPairing } from '../src/core/bridge/protocol';
 import type { CliOperation, CliOperationRunner } from '../src/core/connectors/cli/operations';
 import { createSchemaFile, serializeSchemaFile } from '../src/core/data/schemaFile';
 import { createDataSource } from '../src/core/data/source';
+import { createRequire } from 'node:module';
+import type { DataComponent } from '../src/core/data/binding';
+import { buildDashboard, planDashboard } from '../src/core/data/dashboardPlan';
+import { buildSnapshot } from '../src/core/data/snapshot';
+import type { StudioRecord, StudioValue } from '../src/core/data/types';
+import type { PreviewSample } from '../src/core/data/viewModel';
+import { renderPage } from '../src/core/export/render';
+import { emptyProject, type Component, type Project } from '../src/core/project';
+import { THEME_PRESETS } from '../src/core/theme/schema';
 import { normalizeListSchema } from '../src/core/sharepoint/native';
 import { FIXTURE_HOST, FIXTURE_LIST_ID, FIXTURE_LIST_URL, fixtureItems, fixtureNativeSchema } from '../tests/dataFixtures';
 
@@ -271,4 +280,76 @@ test('CLI companion: a wrong pairing code, a wrong port and a missing URL are re
 test('Excel snapshot controls remain next to the data sources', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Export HTML' })).toBeVisible();
   await expect(page.getByTestId('import-workbook')).toHaveCount(1);
+});
+
+// ---- v0.8 Phase 3 (D-054 / D-055): Dashboard Generation Wizard (V08-T13) ----
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+test('dashboard wizard: keyboard, preview, one-step insert and undo, no axe violations', async ({ page }) => {
+  await importSchema(page);
+  await page.getByRole('button', { name: 'Create dashboard from data…' }).click();
+  const wiz = page.getByTestId('dashboard-wizard');
+  await expect(wiz.getByRole('heading', { name: 'Create dashboard from data' })).toBeVisible();
+  await expect(page.getByTestId('dw-items')).toContainText('KPI: Rows');
+  await expect(page.getByTestId('dw-items')).not.toContainText('Version'); // system fields never planned
+  await expect.poll(() => page.getByTestId('dw-preview').getAttribute('srcdoc')).toContain('Issues dashboard');
+  // keyboard: switch the layout with the arrow keys, turn an item off with Space
+  await wiz.getByRole('radio', { name: /Stacked/ }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(wiz.getByRole('radio', { name: /main and side/ })).toBeChecked();
+  const insert = wiz.getByRole('button', { name: /^Insert dashboard \(\d+ items\)$/ });
+  const before = Number((await insert.textContent())!.match(/\((\d+)/)![1]);
+  await wiz.getByRole('checkbox', { name: /KPI: Rows/ }).focus();
+  await page.keyboard.press('Space');
+  await expect(insert).toHaveText(`Insert dashboard (${before - 1} items)`);
+  await page.addScriptTag({ content: AXE });
+  const v = await page.evaluate(async (tags) => {
+    const w = window as unknown as { axe: { run: (c: Element, o: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
+    return (await w.axe.run(document.querySelector('[data-testid="dashboard-wizard"]') as Element, { runOnly: { type: 'tag', values: tags } })).violations.map((x) => `${x.id}: ${x.nodes[0]?.html.slice(0, 120)}`);
+  }, AXE_TAGS);
+  expect(v).toEqual([]);
+  const canvas = page.locator('iframe[title="Exported page preview"]');
+  await insert.click();
+  await expect(wiz).toHaveCount(0);
+  await expect.poll(() => canvas.getAttribute('srcdoc')).toContain('Issues dashboard');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => canvas.getAttribute('srcdoc')).not.toContain('Issues dashboard');
+});
+
+test('wizard-built dashboards with KPI extras: snapshot export under every theme has no axe violation and no overflow', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const schema = normalizeListSchema(fixtureNativeSchema(), { connectionAlias: 'file', now: () => '2026-11-27T00:00:00.000Z' });
+  const ds = createDataSource({ id: 'dw', schema, connector: 'schema-import', profileAlias: 'file', siteAlias: 'Projects', listTitle: 'Issues', listId: FIXTURE_LIST_ID });
+  const sample = (t: string, i: number): StudioValue => (['number', 'currency'].includes(t) ? (i % 7) * 10 + 5 : t === 'boolean' ? i % 3 === 0 : t === 'choice' ? ['New', 'Active', 'Blocked', 'Done'][i % 4]! : t === 'date' ? `2026-0${(i % 9) + 1}-15` : t === 'datetime' ? `2026-0${(i % 9) + 1}-15T08:00:00Z` : t === 'text' ? `Synthetic item ${i} with a longer title to test wrapping` : null);
+  const records: StudioRecord[] = Array.from({ length: 20 }, (_, i) => ({ id: String(i + 1), values: Object.fromEntries(schema.fields.map((f) => [f.internalName, sample(f.type, i)])) }));
+  const preview: PreviewSample = { rows: records, partial: false, at: '2026-12-01T06:00:00.000Z' };
+  let n = 0;
+  const built = buildDashboard(planDashboard(ds), 'kpi-row-2-1', { hasH1: true, idGen: () => `e${++n}` });
+  const confirm = (c: Component): Component => {
+    if (c.type === 'section') return { ...c, children: c.children.map((x) => confirm(x) as typeof x) };
+    if (!('binding' in c)) return c;
+    const d = c.type === 'dataKpi' && c.calc.fn === 'count' && c.binding.filters.length === 0 ? { ...c, icon: 'list-checks', badge: 'Q4', target: { value: 25, label: 'plan' } } : c;
+    return { ...d, binding: { ...d.binding, mode: 'snapshot', snapshot: buildSnapshot(d as DataComponent, ds, preview) } } as Component;
+  };
+  const base = emptyProject();
+  for (const preset of THEME_PRESETS) {
+    const p: Project = { ...base, page: { ...base.page, theme: { preset }, dataSources: [ds], components: [...base.page.components, ...built.map(confirm)] } };
+    const html = renderPage(p, { exportedAt: '2026-12-07T09:00:00.000Z', studioBuild: '0.8.0+e2e' });
+    expect(html).toContain('sphs-kpi__progress-text');
+    for (const width of [320, 768, 1024, 1440]) {
+      const ctx = await browser.newContext({ bypassCSP: true });
+      const pg = await ctx.newPage();
+      await pg.setViewportSize({ width, height: 900 });
+      await pg.setContent(html);
+      expect(await pg.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), `overflow ${preset} @${width}`).toBe(false);
+      await pg.addScriptTag({ content: AXE });
+      const v = await pg.evaluate(async (tags) => {
+        const w = window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
+        return (await w.axe.run(document, { runOnly: { type: 'tag', values: tags } })).violations.map((x) => `${x.id}: ${x.nodes[0]?.html.slice(0, 120)}`);
+      }, AXE_TAGS);
+      expect(v, `axe ${preset} @${width}`).toEqual([]);
+      await ctx.close();
+    }
+  }
 });

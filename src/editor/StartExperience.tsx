@@ -7,6 +7,8 @@ interface Props {
   onSelectTemplate: (id: TemplateId) => void;
   onConnectList: () => void;
   onImportWorkbook: () => void;
+  /** v0.8 (D-054): opens the Dashboard Generation Wizard. */
+  onCreateDashboard?: () => void;
   liveEnabled: boolean;
   listLiveEnabled: boolean;
 }
@@ -18,6 +20,7 @@ export function StartExperience({
   onSelectTemplate,
   onConnectList,
   onImportWorkbook,
+  onCreateDashboard,
   liveEnabled,
   listLiveEnabled,
 }: Props) {
@@ -57,6 +60,11 @@ export function StartExperience({
             <button type="button" onClick={onImportWorkbook}>
               Import Excel (.xlsx)
             </button>
+            {onCreateDashboard && (
+              <button type="button" onClick={onCreateDashboard}>
+                Create dashboard from data
+              </button>
+            )}
           </div>
         </div>
 

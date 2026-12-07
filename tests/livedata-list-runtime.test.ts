@@ -146,6 +146,26 @@ describe('List LiveData runtime in a page (jsdom, synthetic __LD_RESULTS__)', ()
     expect(fetches).toBe(0);
   });
 
+  it('D-055: a live KPI shows its icon, badge and target progress as text, matching the editor view model', async () => {
+    const rich: DataKpiComponent = { ...kpi, icon: 'target', badge: 'Live', target: { value: 20, label: 'goal' } };
+    const html = renderPage(project([rich]), undefined, undefined, { listLive: true });
+    expect(html).toContain('sphs-kpi--rich');
+    const { doc, fetches } = await run(html, ok);
+    const k = doc.querySelector('[data-sphs-list-live="kpi"]')!;
+    expect(k.getAttribute('data-sphs-state')).toBe('LIVE');
+    const kProj = projectListLiveData(LIST_FX.result, ['SyntheticCol12'], LIST_SCHEMA);
+    if (!kProj.ok) throw new Error('fixture');
+    const kvm = kpiViewModel(rich, resolveData(rich, [source], { target: 'export', previews: {}, connected: [], live: { live1: { records: kProj.value.records, deliveredRows: 23, loadedAt: 'x' } } }));
+    expect(kvm.progressText).toMatch(/% of goal$/);
+    expect(k.querySelector('.sphs-kpi__badge')?.textContent).toBe('Live');
+    expect(k.querySelector('.sphs-kpi__icon svg')).not.toBeNull();
+    expect(k.querySelector('.sphs-kpi__progress-text')?.textContent).toBe(kvm.progressText);
+    const step = Math.round(Math.min(100, kvm.progress!) / 5) * 5;
+    expect(k.querySelector(`.sphs-kpi__fill.sphs-p-${step}`)).not.toBeNull();
+    expect(k.querySelector('.sphs-kpi__bar')?.getAttribute('aria-hidden')).toBe('true');
+    expect(fetches).toBe(0);
+  });
+
   it('every failure is a state of its own; one failing component does not affect another', async () => {
     const other: DataSource = { ...source, id: 'live2', live: { ...source.live!, listId: '22222222-2222-4333-8444-555555555555' } };
     const t2: DataTableComponent = { ...table, id: 't2', caption: 'Other', binding: { ...table.binding, dataSourceId: 'live2' } };

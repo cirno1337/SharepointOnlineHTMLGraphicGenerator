@@ -170,3 +170,22 @@ button.toggle[aria-pressed=true]{background:var(--accent-soft);border-color:var(
 @media (max-width:480px){.topbar__group{padding:0;border-left:0}.topbar__export{margin-left:0;padding-left:0}.topbar__group--project input:not([type=file]){width:100%}}
 .add-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:.35rem}
 .add-grid button{padding:.3rem .5rem;font-size:.88rem;text-align:left}
+/* v0.8 Dashboard Generation Wizard (D-054) */
+.dashboard-wizard{display:flex;flex-direction:column;gap:.75rem;margin-top:.75rem}
+.dashboard-wizard fieldset{border:1px solid var(--line);border-radius:var(--radius);padding:.6rem .8rem;min-width:0;display:flex;flex-direction:column;gap:.5rem}
+.dashboard-wizard legend{font-weight:600;padding:0 .3rem}
+.dw-fields{display:flex;flex-wrap:wrap;gap:.3rem 1rem}
+.dw-check{display:inline-flex;align-items:center;gap:.4rem;min-width:0;overflow-wrap:anywhere}
+.dw-items{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.55rem}
+.dw-item{display:flex;flex-direction:column;gap:.2rem;padding:.45rem .6rem;border:1px solid var(--line);border-radius:var(--radius);min-width:0}
+.dw-item label{display:flex;flex-direction:column;gap:.2rem;max-width:100%}
+.dw-item label.dw-check{flex-direction:row}
+.dw-item select{max-width:100%}
+.dw-layouts{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.6rem}
+.dw-layout{display:flex;flex-direction:column;gap:.3rem;padding:.6rem;border:1px solid var(--line);border-radius:var(--radius);cursor:pointer;min-width:0}
+.dw-layout--on{outline:2px solid var(--accent, #0f6cbd);outline-offset:1px}
+.dw-sketch{display:flex;flex-direction:column;gap:3px;width:6rem}
+.dw-sketch__row{display:flex;gap:3px}
+.dw-sketch__b{display:block;height:.7rem;border-radius:2px;background:var(--line);flex:1}
+.dw-sketch__b--m{flex:2}.dw-sketch__b--w{height:1rem}
+.dw-preview{width:100%;min-height:24rem;border:1px solid var(--line);border-radius:var(--radius);background:#fff}

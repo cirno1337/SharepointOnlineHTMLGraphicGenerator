@@ -6,7 +6,7 @@
 Open-source visual editor that exports constrained, accessible, single-file HTML for **SharePoint Online HTML Pages**. The limit is 10 MB. The default profile is Static Safe, with zero JS. Interactive Safe is optional, for experimental LiveData. This is not a generic website builder.
 
 Read before planning or editing:
-- `DECISIONS.md`: ADRs `D-001`–`D-053`. Every constraint is backed by automated gates.
+- `DECISIONS.md`: ADRs `D-001`–`D-055`. Every constraint is backed by automated gates.
 - `IMPLEMENTATION_STATUS.md` and `docs/testing/v0.6-visual-studio-checklist.md`.
 - `docs/security/csp.md`.
 

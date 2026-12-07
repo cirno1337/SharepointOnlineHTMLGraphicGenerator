@@ -1,5 +1,6 @@
 import { AGG_LABEL, CHART_AGG_FNS, CHART_KINDS, CHART_PALETTES, FILTER_OP_LABEL, filterValueFor, isCalcValid, MAX_CARDS, MAX_COMPONENT_ROWS, validAggregations, validFilterOps, type ChartPalette, type DataChartComponent, type DataComponent } from '../core/data/binding';
 import { MAX_CATEGORIES } from '../core/data/chart';
+import { IconPicker } from './VisualEditors';
 import type { AggFn, FilterSpec, SortSpec } from '../core/data/transform';
 import type { DataSource, StudioField } from '../core/data/types';
 
@@ -418,6 +419,35 @@ export function DataComponentEditor({ component: c, dataSources, onChange }: Pro
             Suffix
             <input value={c.suffix} onChange={(e) => onChange({ ...c, suffix: e.target.value })} />
           </label>
+          <h4>Extras</h4>
+          <IconPicker label="KPI icon" value={c.icon} onChange={(icon) => { const next = { ...c, icon }; if (icon === undefined) delete next.icon; onChange(next); }} />
+          <label className="field">
+            Badge (optional)
+            <input value={c.badge ?? ''} maxLength={40} onChange={(e) => { const next = { ...c }; if (e.target.value) next.badge = e.target.value; else delete next.badge; onChange(next); }} />
+          </label>
+          <label className="field">
+            Target (optional, a positive number)
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={c.target?.value ?? ''}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                const next = { ...c };
+                if (e.target.value === '' || !Number.isFinite(v) || v <= 0) delete next.target;
+                else next.target = { value: v, ...(c.target?.label ? { label: c.target.label } : {}) };
+                onChange(next);
+              }}
+            />
+          </label>
+          {c.target && (
+            <label className="field">
+              Target name (optional, shown as “N% of …”)
+              <input value={c.target.label ?? ''} maxLength={40} onChange={(e) => onChange({ ...c, target: { value: (c.target as { value: number }).value, ...(e.target.value ? { label: e.target.value } : {}) } })} />
+            </label>
+          )}
+          <p className="muted">With a target the KPI shows a progress bar and the text “N% of target” (Snapshot and Live). The bar is never the only signal.</p>
           <h4>Accessibility</h4>
           <label className="field">
             Text when there is no value

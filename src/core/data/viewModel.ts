@@ -268,6 +268,20 @@ export interface KpiViewModel {
   label: string;
   value: string;
   description: string;
+  /** v0.8 (D-055): progress towards the target, 0–100 for the bar (only for a numeric result and a target). */
+  progress?: number;
+  /** Visible text for the progress ("N% of target"): the meaning is never colour-only. */
+  progressText?: string;
+}
+
+/** Progress of a numeric KPI result towards a target: the bar is clamped to 0–100, the text shows the real share. */
+export function kpiProgress(raw: number | null, target: { value: number; label?: string | undefined } | undefined, lang = 'en'): { progress: number; progressText: string } | null {
+  if (!target || raw === null || !Number.isFinite(raw) || !(target.value > 0)) return null;
+  const pct = (raw / target.value) * 100;
+  if (!Number.isFinite(pct)) return null;
+  const num = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(Math.round(pct * 10) / 10);
+  const label = target.label?.trim() ? target.label.trim() : 'target';
+  return { progress: Math.min(100, Math.max(0, pct)), progressText: `${num}% of ${label}` };
 }
 
 function describeFilter(f: FilterSpec, schema: StudioDataSetSchema): string {
@@ -290,6 +304,9 @@ export function kpiViewModel(c: DataKpiComponent, r: Resolved, lang = 'en'): Kpi
     else value = field ? formatNumber(raw, field, lang) : String(raw);
     value = `${c.prefix}${value}${c.suffix}`;
   }
+  // a date minimum or maximum has no meaningful share of a target
+  const prog = isDate ? null : kpiProgress(raw, c.target, lang);
+  const extra = prog ? { progress: prog.progress, progressText: prog.progressText } : {};
   let excluded = 0;
   let read = 0;
   if (field && c.calc.fn !== 'count' && c.calc.fn !== 'count-non-empty' && c.calc.fn !== 'distinct-count') {
@@ -309,10 +326,10 @@ export function kpiViewModel(c: DataKpiComponent, r: Resolved, lang = 'en'): Kpi
     const ex = excluded ? ` ${read} of ${read + excluded} value${read + excluded === 1 ? '' : 's'} ${read === 1 ? 'was' : 'were'} read as ${kind}; ${excluded} value${excluded === 1 ? '' : 's'} could not be read as ${kind} and ${excluded === 1 ? 'was' : 'were'} excluded.` : '';
     const tz = civil && field?.type === 'datetime' ? ' Times are shown as SharePoint delivered them; the time zone is not verified.' : '';
     const scope = r.mock ? `Mock LiveData preview from ${r.rowsRead} sample row${r.rowsRead === 1 ? '' : 's'}; in SharePoint it is calculated from the LiveData rows currently delivered by SharePoint` : `Calculated from the LiveData rows SharePoint currently delivered to you (${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'})`;
-    return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. ${scope}.${ex}${tz}` };
+    return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. ${scope}.${ex}${tz}`, ...extra };
   }
   const basis = `${r.origin === 'snapshot' ? 'snapshot' : 'preview'} of ${r.rowsRead} row${r.rowsRead === 1 ? '' : 's'}${r.sample ? ' (a sample, not the whole list)' : ''}`;
-  return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. Based on a ${basis}.` };
+  return { state: 'ready', message: '', label: c.label, value, description: `${what}${where}. Based on a ${basis}.`, ...extra };
 }
 
 export interface CardViewModel {

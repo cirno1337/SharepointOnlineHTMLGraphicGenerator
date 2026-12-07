@@ -88,6 +88,11 @@ export const DataKpiSchema = z.object({
   suffix: text(20).default(''),
   emptyText: text(100).default('No value'),
   binding: DataBindingSchema,
+  /** v0.8 (D-055) optional extras, configuration only. Same icon name rule as the static KPI (catalog checked by the validator). */
+  icon: z.string().max(40).regex(/^[a-z0-9-]+$/).optional().catch(undefined),
+  badge: text(40).optional(),
+  /** Progress towards a target: shown as a bar plus "N% of target" text (never colour-only). No trend: the data has no comparison period. */
+  target: z.object({ value: z.number().finite().positive(), label: text(40).optional() }).optional().catch(undefined),
 });
 
 export const DataCardsSchema = z.object({

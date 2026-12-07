@@ -259,7 +259,18 @@ function renderKpi(c: DataKpiComponent, r: Resolved, lang: string): HTMLElement 
   const vm = kpiViewModel(c, r, lang);
   const box = el('div', 'sphs-data-kpi__live');
   box.appendChild(el('strong', 'sphs-kpi__value', vm.value));
-  box.appendChild(el('span', 'sphs-data-note', vm.description));
+  if (vm.progress !== undefined && vm.progressText) {
+    // v0.8 (D-055): the same structure as the static export; the bar is decorative, the text carries the meaning
+    const p = el('span', 'sphs-kpi__progress');
+    const bar = el('span', 'sphs-kpi__bar');
+    bar.setAttribute('aria-hidden', 'true');
+    bar.appendChild(el('span', `sphs-kpi__fill sphs-p-${Math.round(Math.min(100, Math.max(0, vm.progress)) / 5) * 5}`));
+    p.appendChild(bar);
+    p.appendChild(el('span', 'sphs-kpi__progress-text', vm.progressText));
+    box.appendChild(p);
+  }
+  // a block, so a short value never runs into the description (V08-T16 observation)
+  box.appendChild(el('div', 'sphs-data-note', vm.description));
   return box;
 }
 
