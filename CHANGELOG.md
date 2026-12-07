@@ -3,6 +3,7 @@
 ## Unreleased: v0.7 Phase 3 — Read-only site context (2026-12-07, `LOCALLY_TESTED`, tenant `TENANT_OBSERVED_ONCE`)
 ### Added (D-049)
 - Data tab, Edge session: "Find page links on this site" reads the pages of the site's Site Pages library (new read-only Bridge operation `SITE_PAGES`) and its document libraries (existing `LISTS`). Link, Hero button and Link card fields then suggest those paths. Suggestions are memory only and cleared on disconnect.
+- Site Pages suggestions include `.aspx` and `.html` pages (case-insensitive). Document libraries (101) are suggested as their default view `/Forms/AllItems.aspx`; library root URLs and the Site Pages library root are no longer suggested (a root link opened the site home from the HTML page viewer, V07-T03).
 ### Decided
 - No "use site colour" button: SharePoint offers no documented read-only GET for a modern site's theme colour (D-050 dropped). Accent stays a manual hex value.
 ### Fixed

@@ -67,8 +67,8 @@ export const TimeZoneData = z
   .object({ Id: z.number().int().min(-1).max(100000).optional(), Description: z.string().max(120).optional(), Information: z.object({ Bias: z.number().int().min(-1440).max(1440).optional(), StandardBias: z.number().int().min(-1440).max(1440).optional(), DaylightBias: z.number().int().min(-1440).max(1440).optional() }).strict().optional() })
   .strict();
 
-/** A page path SharePoint returned: server-relative, an .aspx file, no traversal, no scheme, no control characters. */
-export const SITE_PAGE_REF_RE = /^\/(?!\/)[^\\?#]{1,394}\.aspx$/i;
+/** A page path SharePoint returned: server-relative, an .aspx or .html file, no traversal, no scheme, no control characters. */
+export const SITE_PAGE_REF_RE = /^\/(?!\/)[^\\?#]{1,394}\.(?:aspx|html)$/i;
 export function isSitePageRef(v: string): boolean {
   if (v.length > 400 || !SITE_PAGE_REF_RE.test(v) || v.includes('//') || /%2e%2e|%2f|%5c/i.test(v)) return false;
   for (let i = 0; i < v.length; i++) {

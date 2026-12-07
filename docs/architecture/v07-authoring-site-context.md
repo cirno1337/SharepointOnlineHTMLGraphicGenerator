@@ -93,14 +93,14 @@ Proposed ADRs: D-047 (editor preview selection), D-048 (template-marker cleanup 
 Both operations follow the `REGIONAL_SETTINGS`/`TIME_ZONE` pattern: fixed or GUID-only plan, anchored regex, minimization in `browser-bridge-extension/src/injected.ts`, strict Zod schema in `src/core/bridge/minimized.ts`, re-validated by companion and Studio. **No manifest change.**
 
 ### 4.1 `SITE_PAGES` (D-049) — same-site link picker
-Libraries come from the **existing** `LISTS` op (filter in Studio: `!Hidden && BaseTemplate ∈ {101 Document Library, 119 Site Pages}`, href = `RootFolder.ServerRelativeUrl`). Only individual pages need a new op:
+Libraries come from the **existing** `LISTS` op (filter in Studio: `!Hidden && BaseTemplate === 101` Document Library, href = `RootFolder.ServerRelativeUrl + '/Forms/AllItems.aspx'`; the Site Pages (119) root is not suggested because its pages are listed individually; library root URLs are never suggested, see D-049 §3). Only individual pages need a new op:
 
 ```text
 plan:   /_api/web/lists(guid'<GUID>')/items?$select=Title,FileRef,FSObjType&$top=200
 regex:  ^/_api/web/lists\(guid'[0-9a-f-]{36}'\)/items\?\$select=Title,FileRef,FSObjType&\$top=200$
 ```
 - `restPlan.sitePages(listId)` — the GUID must be a `LISTS` row with `BaseTemplate === 119` (checked in Studio before planning).
-- In-tab minimizer keeps rows with `FSObjType === 0`, `FileRef` a string starting with `/`, ending `.aspx`, ≤ 400 chars, no `..`, no `//`; `Title` ≤ 255. Drops every other property. Max 200 rows.
+- In-tab minimizer keeps rows with `FSObjType === 0`, `FileRef` a string starting with `/`, ending `.aspx` or `.html` (case-insensitive), ≤ 400 chars, no `..`, no `//`; `Title` ≤ 255. Drops every other property. Max 200 rows.
 - Schema `SitePagesData = { value: { Title?: string; FileRef: string }[] ≤200 }.strict()`.
 - Editor: new `src/editor/SiteLinkPicker.tsx` (datalist/combobox) in Hero CTA, Link Cards and Link editors; the chosen path is written to `href` and passes `isSafeHref` like any typed value. Discovery result lives in React state only.
 
@@ -146,7 +146,7 @@ Deviations from §3, all within the approved scope:
 | Replace image | `replaceAsset` rewrites all 4 reference kinds, removes old asset, one history step; WebP conversion clears `asset-unsupported-format`. |
 | Split hero / section | Render snapshots; axe 0 violations and 0 horizontal overflow at 320/768/1024/1440; Static Safe counts 0; legacy projects byte-identical. |
 | Rebind labels | Marker stripped only for synthetic sources; catalog coverage test. |
-| Bridge | `tests/bridge-*.test.ts`: new regexes accept exactly the plan and reject variants (`$expand`, extra `$select`, `$filter`, other GUID forms, absolute URL, `%2e`); `injected.ts` minimizer drops extra properties, folders, non-`.aspx`, `..` paths, non-hex colours; strict schemas refuse unknown keys; manifest test unchanged; no UPN/`Author`/`Editor` key can survive. |
+| Bridge | `tests/bridge-*.test.ts`: new regexes accept exactly the plan and reject variants (`$expand`, extra `$select`, `$filter`, other GUID forms, absolute URL, `%2e`); `injected.ts` minimizer drops extra properties, folders, anything but `.aspx`/`.html` (e.g. `.htm`, `.html.js`), `..` paths, non-hex colours; strict schemas refuse unknown keys; manifest test unchanged; no UPN/`Author`/`Editor` key can survive. |
 | Tenant (Phase 3) | On `Testing_Aleksander` only: `V07-T01` `SITE_PAGES` lists Site Pages; `V07-T02` libraries via `LISTS`; `V07-T03` picked link works in an uploaded page; `V07-T04` `SITE_THEME` probe/result; `V07-T05` click-to-select export uploaded and contains no editor attributes. Recorded as `TENANT_OBSERVED_ONCE`. |
 | Gates | `typecheck`, `lint`, `test`, `bridge:test`, `build`, `test:e2e` per phase. |
 
@@ -159,5 +159,5 @@ Deviations from §3, all within the approved scope:
 ## 4c. Phase 3 as implemented (2026-12-07)
 - **SITE_PAGES** as §4.1, with one change of placement: instead of a `SiteLinkPicker` component in each editor, the Data tab's Edge session gets "Find page links on this site", and every link field (Link, Hero buttons, Link cards) points at one shared `<datalist id="sphs-site-links">` (`src/editor/siteLinkList.tsx`). Links are built in `src/core/sharepoint/siteLinks.ts` (percent-encoded paths, deduped, `isSafeHref`). Diagnostics record `list-site-pages` with counts only.
 - **SITE_THEME dropped** (OD-3 rule): no clean GET (see `docs/testing/v0.7-tenant-validation.md`, V07-T04). D-050 is not used; the Phase 3 decisions are in D-049.
-- **Tenant validation:** V07-T01/T02/T04/T05 observed once; V07-T03 partial (library-root links from inside the HTML page viewer). Results and cleanup in `docs/testing/v0.7-tenant-validation.md`.
+- **Tenant validation:** V07-T01/T02/T04/T05 observed once; V07-T03 partial (library-root links from inside the HTML page viewer); after the owner decisions in D-049 §3 (`.html` pages allowed, libraries linked via `/Forms/AllItems.aspx`) V07-T03 awaits a manual re-check. Results and cleanup in `docs/testing/v0.7-tenant-validation.md`.
 - **Fix:** tables inside dark-overlay section panels drop the 20rem minimum width (320 px clipping), part of `SECTION_DARK_CSS` only.

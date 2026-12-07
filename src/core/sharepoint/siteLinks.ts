@@ -14,8 +14,13 @@ export interface SiteLink {
   href: string;
 }
 
-/** Document Library and Site Pages. */
-export const LINKABLE_LIBRARY_TEMPLATES = [101, SITE_PAGES_BASE_TEMPLATE] as const;
+/**
+ * Document Library only. Site Pages (119) is not suggested as a library: its pages are listed by SITE_PAGES.
+ * A library link opens its default view: from inside the SharePoint HTML page viewer, a library ROOT folder URL opened
+ * the site home (`?web=1`) instead of the library (V07-T03, 2026-12-07).
+ */
+export const LINKABLE_LIBRARY_TEMPLATES = [101] as const;
+export const LIBRARY_VIEW_SUFFIX = '/Forms/AllItems.aspx';
 export const MAX_SITE_LINKS = 400;
 
 function encodePath(path: string): string | null {
@@ -30,7 +35,7 @@ function encodePath(path: string): string | null {
   }
 }
 
-/** Libraries a link can point to: visible document or page libraries of the site. */
+/** Libraries a link can point to: visible document libraries of the site. */
 export function linkableLibraries(lists: readonly SharePointListSummary[]): SharePointListSummary[] {
   return lists.filter((l) => !l.hidden && l.baseTemplate !== undefined && (LINKABLE_LIBRARY_TEMPLATES as readonly number[]).includes(l.baseTemplate) && !!l.serverRelativeUrl);
 }
@@ -52,6 +57,6 @@ export function buildSiteLinks(lists: readonly SharePointListSummary[], pages: r
   // first occurrence of a path wins; then pages are listed by title
   const unique = [...new Map(pages.filter((p) => isSitePageRef(p.fileRef)).reverse().map((p) => [p.fileRef.toLowerCase(), p])).values()];
   for (const p of unique.sort((a, b) => (a.title ?? a.fileRef).localeCompare(b.title ?? b.fileRef))) add('page', p.title ?? p.fileRef.split('/').pop() ?? p.fileRef, p.fileRef);
-  for (const l of [...linkableLibraries(lists)].sort((a, b) => a.title.localeCompare(b.title))) add('library', l.title, l.serverRelativeUrl as string);
+  for (const l of [...linkableLibraries(lists)].sort((a, b) => a.title.localeCompare(b.title))) add('library', l.title, `${(l.serverRelativeUrl as string).replace(/\/+$/, '')}${LIBRARY_VIEW_SUFFIX}`);
   return out;
 }

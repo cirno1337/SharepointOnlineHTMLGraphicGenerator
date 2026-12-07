@@ -89,7 +89,7 @@ export interface SharePointDiscoveryConnector {
   disconnect(): Promise<void>;
 }
 
-/** One page of a Site Pages library, as minimized in the tab: a server-relative .aspx path and its title. */
+/** One page of a Site Pages library, as minimized in the tab: a server-relative .aspx or .html path and its title. */
 export interface SitePageRef {
   title?: string;
   fileRef: string;

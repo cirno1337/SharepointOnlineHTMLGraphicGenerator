@@ -157,13 +157,13 @@ export async function readerMain(args: { jobId: string; op: string; path: string
     return out;
   };
 
-  // SITE_PAGES (D-049): files only (FSObjType 0), server-relative .aspx paths without traversal, and their titles.
+  // SITE_PAGES (D-049): files only (FSObjType 0), server-relative .aspx or .html paths without traversal, and their titles.
   // Every other property (Author, Editor, ids, dates...) stays in the tab.
   const sitePage = (v: unknown): Record<string, unknown> | null => {
     const r = rec(v);
     if (!r || (r.FSObjType !== 0 && r.FSObjType !== '0')) return null;
     const ref = r.FileRef;
-    if (typeof ref !== 'string' || ref.length > 400 || ref.charAt(0) !== '/' || ref.indexOf('//') >= 0 || ref.indexOf('\\') >= 0 || ref.indexOf('?') >= 0 || ref.indexOf('#') >= 0 || !/\.aspx$/i.test(ref) || /%2e%2e|%2f|%5c/i.test(ref)) return null;
+    if (typeof ref !== 'string' || ref.length > 400 || ref.charAt(0) !== '/' || ref.indexOf('//') >= 0 || ref.indexOf('\\') >= 0 || ref.indexOf('?') >= 0 || ref.indexOf('#') >= 0 || !/\.(?:aspx|html)$/i.test(ref) || /%2e%2e|%2f|%5c/i.test(ref)) return null;
     for (let i = 0; i < ref.length; i++) {
       const c = ref.charCodeAt(i);
       if (c < 32 || c === 127) return null;

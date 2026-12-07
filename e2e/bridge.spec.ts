@@ -231,7 +231,7 @@ test('v0.7 SITE_PAGES: link fields suggest same-site pages and libraries; nothin
             },
           };
         if (p.includes('FSObjType'))
-          return { status: 200, body: { value: [{ Title: 'Team news', FileRef: '/sites/Projects/SitePages/Team News.aspx', FSObjType: 0, Author: { EMail: 'pat@example.com' } }, { Title: 'Templates', FileRef: '/sites/Projects/SitePages/Templates', FSObjType: 1 }] } };
+          return { status: 200, body: { value: [{ Title: 'Team news', FileRef: '/sites/Projects/SitePages/Team News.aspx', FSObjType: 0, Author: { EMail: 'pat@example.com' } }, { Title: 'Templates', FileRef: '/sites/Projects/SitePages/Templates', FSObjType: 1 }, { Title: 'Board report', FileRef: '/sites/Projects/SitePages/board-report.html', FSObjType: 0 }] } };
         return undefined;
       },
     },
@@ -244,11 +244,11 @@ test('v0.7 SITE_PAGES: link fields suggest same-site pages and libraries; nothin
   await expect(page.getByRole('button', { name: 'Find page links on this site' })).toBeDisabled();
   await page.getByRole('button', { name: 'Load lists' }).click();
   await page.getByRole('button', { name: 'Find page links on this site' }).click();
-  await expect(page.getByTestId('data-message')).toContainText('Found 1 pages and 2 libraries');
+  await expect(page.getByTestId('data-message')).toContainText('Found 2 pages and 1 libraries');
   expect(ext.page.calls.filter((c) => c.path.includes('FSObjType')).map((c) => c.path)).toEqual([`/sites/Projects/_api/web/lists(guid'${PAGES_ID}')/items?$select=Title,FileRef,FSObjType&$top=200`]);
   const options = page.getByTestId('site-links').locator('option');
-  await expect(options).toHaveCount(3);
-  expect(await options.evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(['/sites/Projects/SitePages/Team%20News.aspx', '/sites/Projects/Shared%20Documents', '/sites/Projects/SitePages']);
+  await expect(options).toHaveCount(3); // the Site Pages library root is never suggested
+  expect(await options.evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(['/sites/Projects/SitePages/board-report.html', '/sites/Projects/SitePages/Team%20News.aspx', '/sites/Projects/Shared%20Documents/Forms/AllItems.aspx']);
   expect(await page.getByTestId('site-links').innerHTML()).not.toContain('pat@example.com');
 
   // a link field offers them (native datalist) and accepts the chosen path like a typed one

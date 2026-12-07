@@ -36,9 +36,22 @@ const ITEMS = {
     { Title: 'Absolute', FileRef: 'https://evil.example/x.aspx', FSObjType: 0 },
     { Title: 'Protocol-relative', FileRef: '//evil.example/x.aspx', FSObjType: 0 },
     { Title: 'Query', FileRef: '/sites/Projects/SitePages/a.aspx?x=1', FSObjType: 0 },
-    { FileRef: '/sites/Projects/SitePages/Untitled.aspx', FSObjType: '0', UserPrincipalName: 'pat@example.com' },
+    { Title: 'Studio report', FileRef: '/sites/Projects/SitePages/studio-report.html', FSObjType: 0, Editor: { EMail: 'pat@example.com' } },
+    { Title: 'Board', FileRef: '/sites/Projects/SitePages/BOARD.HTML', FSObjType: 0 },
+    { Title: 'Old', FileRef: '/sites/Projects/SitePages/old.htm', FSObjType: 0 },
+    { Title: 'Script', FileRef: '/sites/Projects/SitePages/x.html.js', FSObjType: 0 },
+    { Title: 'Archive', FileRef: '/sites/Projects/SitePages/archive.html', FSObjType: 1 },
+    { FileRef:'/sites/Projects/SitePages/Untitled.aspx', FSObjType: '0', UserPrincipalName: 'pat@example.com' },
   ],
 };
+
+const EXPECTED_PAGES: { fileRef: string; title?: string }[] = [
+  { fileRef: '/sites/Projects/SitePages/Home.aspx', title: 'Home' },
+  { fileRef: '/sites/Projects/SitePages/Team News.aspx', title: 'Team news' },
+  { fileRef: '/sites/Projects/SitePages/studio-report.html', title: 'Studio report' },
+  { fileRef: '/sites/Projects/SitePages/BOARD.HTML', title: 'Board' },
+  { fileRef: '/sites/Projects/SitePages/Untitled.aspx' },
+];
 
 describe('allow-list: one fixed shape around a list GUID', () => {
   it('restPlan builds exactly the approved string and readOpOf maps it to SITE_PAGES only', () => {
@@ -73,17 +86,13 @@ describe('allow-list: one fixed shape around a list GUID', () => {
 });
 
 describe('minimization in the tab and re-validation', () => {
-  it('keeps only .aspx files with safe server-relative paths and their titles; people and ids stay in the tab', async () => {
+  it('keeps only .aspx and .html files with safe server-relative paths and their titles; people and ids stay in the tab', async () => {
     const page = { calls: [] as { path: string; init: RequestInit | undefined }[], respond: () => ({ status: 200, body: ITEMS }) };
     const out = JSON.parse(await runReader(page, { jobId: 'job_abcdefghijklmnop', op: 'SITE_PAGES', path: `/sites/Projects${PLAN}`, personFields: [], lookupFields: [] })) as { ok: boolean; data: { value: Record<string, unknown>[] } };
     expect(out.ok).toBe(true);
-    expect(out.data.value).toEqual([
-      { FileRef: '/sites/Projects/SitePages/Home.aspx', Title: 'Home' },
-      { FileRef: '/sites/Projects/SitePages/Team News.aspx', Title: 'Team news' },
-      { FileRef: '/sites/Projects/SitePages/Untitled.aspx' },
-    ]);
+    expect(out.data.value).toEqual(EXPECTED_PAGES.map((p) => (p.title ? { FileRef: p.fileRef, Title: p.title } : { FileRef: p.fileRef })));
     const text = JSON.stringify(out);
-    for (const leak of ['pat@example.com', 'Pat', 'Author', 'Editor', 'Modified', 'logo.png', 'evil.example', '..', '%2e']) expect(text, leak).not.toContain(leak);
+    for (const leak of ['pat@example.com', 'Pat', 'Author', 'Editor', 'Modified', 'logo.png', 'evil.example', '..', '%2e', 'old.htm', 'x.html.js', 'archive.html']) expect(text, leak).not.toContain(leak);
     for (const c of page.calls) expect(c.init).toMatchObject({ method: 'GET', credentials: 'same-origin', redirect: 'error' });
   });
 
@@ -91,7 +100,14 @@ describe('minimization in the tab and re-validation', () => {
     const j = { jobId: 'job_abcdefghijklmnop', op: 'SITE_PAGES' as const };
     const send = (data: unknown) => validateResult(j, JSON.stringify({ ok: true, jobId: j.jobId, op: j.op, status: 200, data }));
     expect(send({ value: [{ FileRef: '/sites/P/SitePages/Home.aspx', Title: 'Home' }] })).toMatchObject({ ok: true });
+    expect(send({ value: [{ FileRef: '/sites/P/SitePages/report.html', Title: 'Report' }] })).toMatchObject({ ok: true });
+    expect(isSitePageRef('/sites/P/SitePages/report.html')).toBe(true);
+    expect(isSitePageRef('/sites/P/SitePages/Report.HTML')).toBe(true);
+    expect(isSitePageRef('/sites/P/SitePages/old.htm')).toBe(false);
+    expect(isSitePageRef('/sites/P/SitePages/x.html.js')).toBe(false);
     for (const bad of [
+      { value: [{ FileRef: '/sites/P/SitePages/old.htm' }] },
+      { value: [{ FileRef: '/sites/P/SitePages/x.html.js' }] },
       { value: [{ FileRef: '/sites/P/SitePages/Home.aspx', Author: 'pat@example.com' }] },
       { value: [{ FileRef: '/sites/P/SitePages/Home.aspx', EditorId: 3 }] },
       { value: [{ FileRef: '/sites/P/SitePages/Folder' }] },
@@ -106,7 +122,7 @@ describe('minimization in the tab and re-validation', () => {
 });
 
 describe('site links for the editor', () => {
-  it('encodes paths, keeps libraries 101/119 only, dedupes, and every href passes isSafeHref', () => {
+  it('encodes paths, suggests document libraries (101) by their AllItems view only, omits the Site Pages root, dedupes, and every href passes isSafeHref', () => {
     const lists: SharePointListSummary[] = [
       pagesLib,
       { id: 'a', title: 'Documents', hidden: false, baseTemplate: 101, serverRelativeUrl: '/sites/Projects/Shared Documents' },
@@ -114,8 +130,9 @@ describe('site links for the editor', () => {
       { id: 'c', title: 'Style Library', hidden: true, baseTemplate: 101, serverRelativeUrl: '/sites/Projects/Style Library' },
     ];
     expect(sitePagesLibraries(lists).map((l) => l.id)).toEqual([GUID]);
-    expect(linkableLibraries(lists).map((l) => l.title)).toEqual(['Site Pages', 'Documents']);
+    expect(linkableLibraries(lists).map((l) => l.title)).toEqual(['Documents']);
     const links = buildSiteLinks(lists, [
+      { fileRef: '/sites/Projects/SitePages/studio report.html', title: 'Studio report' },
       { fileRef: '/sites/Projects/SitePages/Team News.aspx', title: 'Team news' },
       { fileRef: '/sites/Projects/SitePages/Home.aspx', title: 'Home' },
       { fileRef: '/sites/Projects/SitePages/Home.aspx', title: 'Duplicate' },
@@ -123,11 +140,13 @@ describe('site links for the editor', () => {
     ]);
     expect(links).toEqual([
       { kind: 'page', label: 'Home', href: '/sites/Projects/SitePages/Home.aspx' },
+      { kind: 'page', label: 'Studio report', href: '/sites/Projects/SitePages/studio%20report.html' },
       { kind: 'page', label: 'Team news', href: '/sites/Projects/SitePages/Team%20News.aspx' },
-      { kind: 'library', label: 'Documents', href: '/sites/Projects/Shared%20Documents' },
-      { kind: 'library', label: 'Site Pages', href: '/sites/Projects/SitePages' },
+      { kind: 'library', label: 'Documents', href: '/sites/Projects/Shared%20Documents/Forms/AllItems.aspx' },
     ]);
     for (const l of links) expect(isSafeHref(l.href)).toBe(true);
+    const hrefs = links.map((l) => l.href);
+    for (const root of ['/sites/Projects/SitePages', '/sites/Projects/Shared%20Documents']) expect(hrefs).not.toContain(root);
   });
 });
 
@@ -139,11 +158,7 @@ describe('end to end through the companion and the extension', () => {
     const studio = makeStudio(comp);
     await studio.connector.connect({});
     const pages = await studio.connector.listSitePages(site, pagesLib);
-    expect(pages).toEqual([
-      { fileRef: '/sites/Projects/SitePages/Home.aspx', title: 'Home' },
-      { fileRef: '/sites/Projects/SitePages/Team News.aspx', title: 'Team news' },
-      { fileRef: '/sites/Projects/SitePages/Untitled.aspx' },
-    ]);
+    expect(pages).toEqual(EXPECTED_PAGES);
     expect(ext.page.calls.map((c) => c.path)).toEqual([`/sites/Projects${PLAN}`]);
     let code = '';
     try {
