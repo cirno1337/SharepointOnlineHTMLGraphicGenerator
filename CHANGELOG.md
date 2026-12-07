@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased: v0.6 F-V06-1 local fix — JPEG/PNG images & conditional CSP omission (2026-12-04)
-### Fixed (`FIX_IMPLEMENTED_LOCAL`, D-046)
+## Unreleased: v0.6 F-V06-1 fix & tenant validation closure (2026-12-07)
+### Fixed (`F-V06-1`, `TENANT_OBSERVED_ONCE`, D-046)
 - Image compressor (`imageCompress.ts`) still accepts PNG, JPEG, and WebP uploads, checks the resized image for transparency (`alpha < 255`), and encodes as PNG when transparent or JPEG otherwise (never WebP, which SharePoint's extraction pipeline does not support).
 - Legacy draft projects containing `image/webp` still load safely and surface `asset-unsupported-format` in `validateProject`; `validateHtml` (`data-uri-type`, `image-source`) and `scanExport` allow `data:image/(png|jpeg);base64,` only.
 - Pages with embedded images omit Studio's `<meta http-equiv="Content-Security-Policy">` tag so SharePoint Online can serve extracted Site Assets URLs (platform CSP stays in force). Zero-image exports remain byte-identical with `STATIC_CSP` / `INTERACTIVE_CSP`.
 - `Images` and `Export Readiness` panels display a clear notice about SharePoint `Site Assets` extraction and conditional `<meta>` CSP omission. `ValidationReport` adds `html.cspOmittedReason` and allows `html.csp: null` when images are embedded (`npm run schemas` regenerated).
-### Not done
-- Tenant retest of `V06-T06`, `V06-T07`, and `V06-T08` (`READY_FOR_RETEST`).
+### Tenant retest & v0.6 status (`TENANT_VALIDATED_ONCE`)
+- Tenant run 2 (`2026-12-07`): manual SharePoint Online retest of the 75 KB Studio-exported artifact (`tmp-v06-f-v06-1-retest.html`) passed `V06-T06` (opaque JPEG & transparent PNG `<img>`) and `V06-T07` (dark/light Hero JPEG + Section JPEG backgrounds with scrims); `F-V06-1` is **FIXED / VERIFIED (`TENANT_OBSERVED_ONCE`)**. `V06-T08` stays `PARTIAL` (near-10 MB upload observed in Run 1; JPEG/PNG render re-verified at ~75 KB in Run 2). Overall v0.6 readiness: **`TENANT_VALIDATED_ONCE`** (not production-ready).
 
 ## Unreleased: v0.6 tenant run 1 (2026-12-04)
 ### Observed (TENANT_OBSERVED_ONCE)

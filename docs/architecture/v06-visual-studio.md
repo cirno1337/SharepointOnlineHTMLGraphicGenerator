@@ -1,6 +1,6 @@
 # v0.6 Visual & UX Studio Upgrade: architecture and implementation spec
 
-Status: **APPROVED 2026-12-04** by the project owner with three decisions (§10). ADRs D-039..D-046 are recorded in `DECISIONS.md`. Phases 1-4 implemented (see §7), with tenant run 1 follow-up fix `F-V06-1` (`D-046`) implemented locally; readiness checklist and tenant protocol: `docs/testing/v0.6-visual-studio-checklist.md`.
+Status: **APPROVED 2026-12-04; `TENANT_VALIDATED_ONCE` (2026-12-07)** (one tenant, one synthetic test site; not production-ready). ADRs D-039..D-046 are recorded in `DECISIONS.md`. Phases 1-4 and tenant run 1 follow-up fix `F-V06-1` (`D-046`, verified `TENANT_OBSERVED_ONCE` in Run 2 on `2026-12-07`) are complete; readiness checklist and tenant results: `docs/testing/v0.6-visual-studio-checklist.md`.
 
 Branch: `feature/v06-visual-studio`, cut from `feature/data-foundation` at `1aaaf7e` (v0.5 `TECHNICAL_PREVIEW_VALIDATED_ONCE`, clean tree, equal to `origin/feature/data-foundation`).
 
@@ -222,22 +222,22 @@ Original plan:
 - Update `capabilities.ts`, `docs/research/sharepoint-html-pages.md`, `docs/testing/real-tenant-baseline.md` with the v0.6 tenant checklist, CHANGELOG, IMPLEMENTATION_STATUS, release checklist `docs/testing/v0.6-visual-studio-checklist.md`.
 - Tests: templates export-valid in both profiles, axe over editor (Theme panel, Icon picker, Assets panel, presets dialog) and every template export, keyboard-only path for the new panels, 320/768/1024/1440 sweep, adversarial security pass, performance check that a 5 MB-asset project keeps editor typing responsive.
 
-## 8. Evidence classification (nothing claimed as SharePoint compatible)
+## 8. Evidence classification (`TENANT_VALIDATED_ONCE`, 2026-12-07)
 
-| Construct | Local status after phase | Tenant item |
+| Construct | Status | Tenant item & evidence |
 |---|---|---|
-| CSS custom properties with theme tokens | LOCALLY_TESTED | Already used in v0.5 exports (`--accent`); re-check per theme: TENANT_TEST_REQUIRED (V06-T01) |
-| System font stacks other than Segoe UI | LOCALLY_TESTED | TENANT_TEST_REQUIRED (V06-T02, fonts may fall back) |
-| Inline `<svg>` icons | LOCALLY_TESTED | v0.5 charts already use inline SVG (T05 passes); icons still TENANT_TEST_REQUIRED (V06-T03) |
-| `<details>/<summary>` | LOCALLY_TESTED | TENANT_TEST_REQUIRED (V06-T04: sanitizer, edit mode, keyboard) |
-| CSS grid `2fr 1fr`, `aspect-ratio`, `object-fit`, `linear-gradient` | LOCALLY_TESTED | TENANT_TEST_REQUIRED (V06-T05) |
-| `<img src="data:image/webp|jpeg|png;base64">` | LOCALLY_TESTED; Microsoft states Base64 images are supported | TENANT_TEST_REQUIRED (V06-T06, incl. WebP, edit-mode image editing) |
-| CSS `background-image:url(data:…)` | LOCALLY_TESTED | TENANT_TEST_REQUIRED (V06-T07) |
-| HTML size close to 10 MB with images | LOCALLY_TESTED | TENANT_TEST_REQUIRED (V06-T08) |
+| CSS custom properties with theme tokens | `TENANT_OBSERVED_ONCE` | **PASS** (V06-T01, Run 1, 2026-12-04) |
+| System font stacks other than Segoe UI | `TENANT_OBSERVED_ONCE` | **PASS** (V06-T02, Run 1, 2026-12-04) |
+| Inline `<svg>` icons | `TENANT_OBSERVED_ONCE` | **PASS** (V06-T03, Run 1, 2026-12-04) |
+| `<details>/<summary>` | `TENANT_OBSERVED_ONCE` | **PASS** in view mode / **PARTIAL** in edit mode (V06-T04, Run 1, 2026-12-04) |
+| CSS grid `2fr 1fr`, `aspect-ratio`, `object-fit`, `linear-gradient` | `TENANT_OBSERVED_ONCE` | **PASS** (V06-T05, Run 1, 2026-12-04) |
+| `<img src="data:image/jpeg\|png;base64">` (no Studio `<meta>` CSP) | `TENANT_OBSERVED_ONCE` | **PASS** after `F-V06-1` / D-046 fix (V06-T06, Run 2, 2026-12-07, 75 KB retest artifact) |
+| CSS `background-image:url(data:…)` (no Studio `<meta>` CSP) | `TENANT_OBSERVED_ONCE` | **PASS** after `F-V06-1` / D-046 fix (V06-T07, Run 2, 2026-12-07, dark/light Hero + Section JPEG + scrims) |
+| HTML size close to 10 MB with images | `PARTIAL` (`TENANT_OBSERVED_ONCE`) | **PARTIAL** (V06-T08: 9.52 MB upload accepted in Run 1, 2026-12-04; JPEG/PNG render re-verified at ~75 KB in Run 2, 2026-12-07) |
 
 ## 9. ADRs
 
-Recorded in `DECISIONS.md` as D-039..D-045 (accepted 2026-12-04).
+Recorded in `DECISIONS.md` as D-039..D-046 (2026-12-04).
 
 ## 10. Owner decisions (2026-12-04)
 
