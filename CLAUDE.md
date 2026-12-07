@@ -50,7 +50,7 @@ npm run build
 Open-source visual editor exporting constrained, accessible, single-file HTML for **SharePoint Online HTML Pages** (10 MB limit, Static Safe default with zero JS, optional Interactive Safe for experimental LiveData).
 
 Read before planning or editing:
-- `DECISIONS.md` (ADRs `D-001`–`D-046` — every constraint is backed by automated gates)
+- `DECISIONS.md` (ADRs `D-001`–`D-047` — every constraint is backed by automated gates)
 - `IMPLEMENTATION_STATUS.md` and `docs/testing/v0.6-visual-studio-checklist.md`
 - `docs/security/csp.md`
 

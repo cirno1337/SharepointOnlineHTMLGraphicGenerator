@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: v0.7 Phase 1 — WYSIWYG ergonomics (2026-12-07, `LOCALLY_TESTED`)
+### Added (D-047)
+- Click-to-select in the preview: click a block to open it in the Inspector; the selected block is outlined and stays in sync with the Outline. Editor-only (`data-sphs-editor-id`, `allow-scripts` without same-origin, nonce'd `postMessage`); exports are unchanged.
+- Typing in one text field within a second is one undo step; switching field, a pause, leaving the panel or any other action starts a new step.
+- The browser warns before leaving with unsaved edits (after the last load or save). Nothing is stored in the browser.
+### Changed
+- The Inspector is split into one file per component editor under `src/editor/editors/` (`src/editor/Inspector.tsx` re-exports it). No behaviour change.
+
 ## Unreleased: v0.6 F-V06-1 fix & tenant validation closure (2026-12-07)
 ### Fixed (`F-V06-1`, `TENANT_OBSERVED_ONCE`, D-046)
 - Image compressor (`imageCompress.ts`) still accepts PNG, JPEG, and WebP uploads, checks the resized image for transparency (`alpha < 255`), and encodes as PNG when transparent or JPEG otherwise (never WebP, which SharePoint's extraction pipeline does not support).

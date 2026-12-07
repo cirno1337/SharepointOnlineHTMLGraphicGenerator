@@ -117,6 +117,29 @@ const EDITOR_SECTION_CSS = `
 .sphs-section-empty__btn{display:inline-block;padding:.25rem .65rem;border:1px solid var(--accent);border-radius:__R__;color:var(--accent);font-size:.9rem;font-weight:600;background:__BG__}
 `.trim();
 
+/**
+ * Editor preview only (v0.7, D-047): hover affordance for click-to-select. Never part of an export; the outline of
+ * the selected block is added by the editor itself.
+ */
+export const EDITOR_SELECT_CSS = `
+[data-sphs-editor-id]{cursor:pointer}
+[data-sphs-editor-id]:hover:not(:has([data-sphs-editor-id]:hover)){outline:2px dashed var(--accent);outline-offset:2px}
+`.trim();
+
+/** Ids that may appear in a data-sphs-editor-id attribute (component ids are generated; anything else is skipped). */
+export const EDITOR_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Adds `data-sphs-editor-id` to the first start tag of a component's HTML (editor preview only). Leaves the HTML
+ * unchanged when it is empty, does not start with an element, or the id is not a plain generated id.
+ */
+export function withEditorId(html: string, id: string): string {
+  if (!EDITOR_ID_RE.test(id)) return html;
+  const m = /^(\s*<[A-Za-z][A-Za-z0-9-]*)(?=[\s>/])/.exec(html);
+  if (!m) return html;
+  return `${m[1]} data-sphs-editor-id="${id}"${html.slice(m[0].length)}`;
+}
+
 const TIMELINE_CSS = `
 .sphs-timeline{display:flex;flex-direction:column;gap:.75rem;min-width:0}
 .sphs-timeline__title{font-size:1.1rem;font-weight:600}
@@ -142,6 +165,8 @@ interface RenderOptions {
   /** Theme chart palette for charts that do not choose one ('default' leaves components untouched). */
   chartPalette: ChartPalette;
   assets: AssetMap;
+  /** v0.7 click-to-select: editor preview only, never an export. */
+  editorSelect: boolean;
 }
 
 function domId(id: string): string {
@@ -222,6 +247,11 @@ function tableData(c: Extract<Component, { type: 'table' }>) {
 }
 
 function renderComponent(c: Component, ctx: RenderContext | undefined, opts: RenderOptions): string {
+  const html = renderComponentHtml(c, ctx, opts);
+  return opts.editorSelect ? withEditorId(html, c.id) : html;
+}
+
+function renderComponentHtml(c: Component, ctx: RenderContext | undefined, opts: RenderOptions): string {
   if (isDataComponent(c)) {
     const themed = c.type === 'dataChart' && !c.chart.palette && opts.chartPalette !== 'default' ? { ...c, chart: { ...c.chart, palette: opts.chartPalette } } : c;
     return renderDataComponent(themed, opts.dataSources, opts.data, opts.lang, { interactive: opts.interactive, listIndex: opts.listIndex });
@@ -312,6 +342,11 @@ function renderComponent(c: Component, ctx: RenderContext | undefined, opts: Ren
 export interface RenderPageOptions {
   /** VITE_EXPERIMENTAL_LIST_LIVE: without it no List LiveData manifest entry or runtime is emitted (audit M2). */
   listLive?: boolean;
+  /**
+   * v0.7 click-to-select (D-047): adds data-sphs-editor-id and the hover CSS. Honoured only for the editor target, so an
+   * export can never carry it; off by default so the frozen editor goldens stay byte-identical.
+   */
+  editorSelect?: boolean;
 }
 
 export function renderPage(project: Project, ctx?: RenderContext, data?: DataContext, renderOpts: RenderPageOptions = {}): string {
@@ -337,7 +372,7 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
     }
   }
   const hasListLive = listEntries.length > 0;
-  const opts: RenderOptions = { interactive, manifest, listIndex, dataSources: page.dataSources, data, lang, chartPalette: theme.tokens.chartPalette, assets: assetMap(project) };
+  const opts: RenderOptions = { interactive, manifest, listIndex, dataSources: page.dataSources, data, lang, chartPalette: theme.tokens.chartPalette, assets: assetMap(project), editorSelect: data?.target === 'editor' && renderOpts.editorSelect === true };
   const body = page.components.map((c) => renderComponent(c, ctx, opts)).join('\n');
   const hasSections = all.some((c) => c.type === 'section');
   const hasTimelines = all.some((c) => c.type === 'timeline');
@@ -353,6 +388,7 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
     (all.some(isDataComponent) ? `\n${DATA_CSS}` : '') +
     (hasSections ? `\n${LAYOUT_CSS}` : '') +
     (hasSections && data?.target === 'editor' ? `\n${EDITOR_SECTION_CSS}` : '') +
+    (opts.editorSelect ? `\n${EDITOR_SELECT_CSS}` : '') +
     (hasTimelines ? `\n${TIMELINE_CSS}` : '') +
     (vcss ? `\n${vcss}` : '') +
     (extra ? `\n${extra}` : '');

@@ -6,7 +6,7 @@ export type Action =
   | { type: 'page'; patch: Partial<Pick<Project['page'], 'title' | 'lang' | 'accent' | 'theme' | 'assets' | 'exportProfile' | 'liveSources' | 'dataSources'>> }
   | { type: 'add'; component: SimpleComponentType; sectionId?: string }
   | { type: 'insert'; component: Component; sectionId?: string }
-  | { type: 'update'; component: Component }
+  | { type: 'update'; component: Component; /** typing group (see textEditKey) */ coalesceKey?: string | null; /** ms timestamp, passed in so the reducer stays pure */ at?: number }
   | { type: 'remove'; id: string }
   | { type: 'duplicate'; id: string }
   | { type: 'move'; id: string; dir: -1 | 1 }
@@ -15,12 +15,16 @@ export type Action =
   | { type: 'unwrap-section'; id: string }
   | { type: 'replace-page'; patch: Pick<Project['page'], 'components' | 'dataSources'> };
 
-export type HistoryAction = Action | { type: 'undo' } | { type: 'redo' };
+export type HistoryAction = Action | { type: 'undo' } | { type: 'redo' } | { type: 'mark-saved' } | { type: 'end-typing' };
 
 export interface HistoryState {
   past: Project[];
   present: Project;
   future: Project[];
+  /** Last loaded or saved project (reference equality; nothing is persisted). */
+  saved: Project;
+  /** Open typing group for undo coalescing, or null. */
+  typing: { key: string; at: number } | null;
 }
 
 const MAX_HISTORY = 30;
@@ -147,38 +151,100 @@ export function reducer(state: Project, action: Action): Project {
   }
 }
 
-export function initHistory(initial: Project): HistoryState {
-  return { past: [], present: initial, future: [] };
+/** Rapid text edits to the same field within this window are one undo step (v0.7). */
+export const COALESCE_MS = 1000;
+
+/**
+ * Key for coalescing an `update` (v0.7): `<componentId>:<path>` when exactly one string leaf changed between the two
+ * versions of the component (typing in a text field), otherwise null (structural or multi-field changes are their own
+ * undo step).
+ */
+export function textEditKey(prev: Component | null | undefined, next: Component): string | null {
+  if (!prev || prev.id !== next.id || prev.type !== next.type) return null;
+  const changed: string[] = [];
+  const walk = (a: unknown, b: unknown, path: string): void => {
+    if (changed.length > 1 || Object.is(a, b)) return;
+    if (typeof a === 'string' && typeof b === 'string') {
+      changed.push(path);
+      return;
+    }
+    if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
+      a.forEach((x, i) => walk(x, b[i], `${path}/${i}`));
+      return;
+    }
+    if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+      const ka = Object.keys(a);
+      const kb = Object.keys(b);
+      if (ka.length !== kb.length || ka.some((k) => !Object.prototype.hasOwnProperty.call(b, k))) {
+        changed.push('', '');
+        return;
+      }
+      for (const k of ka) walk((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${path}/${k}`);
+      return;
+    }
+    changed.push('', '');
+  };
+  walk(prev, next, '');
+  return changed.length === 1 ? `${next.id}:${changed[0]}` : null;
 }
 
-/** Bounded in-memory undo/redo wrapper. Loading a project resets history so prior projects never linger. */
+export function initHistory(initial: Project): HistoryState {
+  return { past: [], present: initial, future: [], saved: initial, typing: null };
+}
+
+/** True when the current project differs from the last loaded or saved one (drives the beforeunload warning). */
+export function isDirty(state: HistoryState): boolean {
+  return state.present !== state.saved;
+}
+
+/**
+ * Bounded in-memory undo/redo wrapper. Loading a project resets history so prior projects never linger. Consecutive
+ * `update`s with the same `coalesceKey` inside COALESCE_MS replace the present without a new undo step.
+ */
 export function historyReducer(state: HistoryState, action: HistoryAction): HistoryState {
   if (action.type === 'undo') {
     if (state.past.length === 0) return state;
     const prev = state.past[state.past.length - 1] as Project;
     return {
+      ...state,
       past: state.past.slice(0, -1),
       present: prev,
       future: [state.present, ...state.future].slice(0, MAX_HISTORY),
+      typing: null,
     };
   }
   if (action.type === 'redo') {
     if (state.future.length === 0) return state;
     const next = state.future[0] as Project;
     return {
+      ...state,
       past: [...state.past, state.present].slice(-MAX_HISTORY),
       present: next,
       future: state.future.slice(1),
+      typing: null,
     };
   }
   if (action.type === 'load') {
-    return { past: [], present: action.project, future: [] };
+    return { past: [], present: action.project, future: [], saved: action.project, typing: null };
+  }
+  if (action.type === 'mark-saved') {
+    return state.saved === state.present ? state : { ...state, saved: state.present };
+  }
+  if (action.type === 'end-typing') {
+    return state.typing === null ? state : { ...state, typing: null };
   }
   const next = reducer(state.present, action);
   if (next === state.present) return state;
+  const key = action.type === 'update' ? (action.coalesceKey ?? null) : null;
+  const at = action.type === 'update' ? (action.at ?? 0) : 0;
+  if (key !== null && state.typing !== null && state.typing.key === key && at >= state.typing.at && at - state.typing.at <= COALESCE_MS) {
+    return { ...state, present: next, future: [], typing: { key, at } };
+  }
   return {
+    ...state,
     past: [...state.past, state.present].slice(-MAX_HISTORY),
     present: next,
     future: [],
+    typing: key !== null ? { key, at } : null,
   };
 }

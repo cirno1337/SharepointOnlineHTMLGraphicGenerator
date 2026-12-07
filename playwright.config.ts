@@ -15,6 +15,7 @@ export default defineConfig({
     { name: 'assets', testMatch: /(^|[\\/])assets\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'visual', testMatch: /(^|[\\/])visual\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'theme', testMatch: /(^|[\\/])theme\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
+    { name: 'select', testMatch: /(^|[\\/])select\.spec\.ts$/, use: { baseURL: 'http://localhost:4173' } },
     { name: 'listonly', testMatch: /(^|[\\/])listonly\.spec\.ts$/, use: { baseURL: 'http://localhost:4175' } },
   ],
   use: {

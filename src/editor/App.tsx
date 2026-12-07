@@ -20,7 +20,7 @@ import { Outline } from './Outline';
 import { CapabilitiesPanel, RefreshPanel } from './Panels';
 import { Preview } from './Preview';
 import { StartExperience } from './StartExperience';
-import { historyReducer, initHistory } from './state';
+import { historyReducer, initHistory, isDirty, textEditKey } from './state';
 import { TenantExportPanel } from './TenantExportPanel';
 import { ThemePanel } from './ThemePanel';
 import { AssetsPanel } from './AssetEditors';
@@ -97,7 +97,7 @@ export function App() {
   // typing stays responsive; smaller pages update on every keystroke exactly as before.
   const rendered = useSettledProject(project);
   const html = useMemo(() => renderPage(rendered, undefined, undefined, { listLive: LIST_LIVE_ENABLED }), [rendered]);
-  const editorHtml = useMemo(() => renderPage(rendered, undefined, dataCtx), [rendered, dataCtx]);
+  const editorHtml = useMemo(() => renderPage(rendered, undefined, dataCtx, { editorSelect: true }), [rendered, dataCtx]);
   const allComponents = useMemo(() => flattenComponents(project.page.components), [project.page.components]);
   const dataNeeds = useMemo(() => {
     const out = new Map<string, { name: string; state: 'needs-sample' | 'needs-reconnect' | 'preview-expired'; count: number }>();
@@ -144,6 +144,7 @@ export function App() {
     const snapshots = allComponents.filter((c) => isDataComponent(c) && c.binding.snapshot).length;
     if (snapshots > 0 && !window.confirm(`This project contains ${snapshots} embedded snapshot(s) of SharePoint records that you confirmed for export. Do not commit or share the project file. Save it?`)) return;
     downloadText(safeFileName(project.name, 'studio.json'), 'application/json', JSON.stringify(projectAtRest(project), null, 2));
+    dispatch({ type: 'mark-saved' });
   }
 
   function loadBaseline() {
@@ -205,8 +206,28 @@ export function App() {
   }
 
   function update(c: Component) {
-    dispatch({ type: 'update', component: c });
+    // typing in one text field within a second is one undo step (v0.7)
+    dispatch({ type: 'update', component: c, coalesceKey: textEditKey(findComponent(project.page.components, c.id), c), at: Date.now() });
   }
+
+  // v0.7: click-to-select in the preview. Only ids of components in the project are accepted.
+  const knownIds = useMemo(() => new Set(allComponents.map((c) => c.id)), [allComponents]);
+  const selectFromPreview = useCallback((id: string) => {
+    setSelectedId(id);
+    setTab((t) => (t === 'page' || t === 'all' ? t : 'page'));
+  }, []);
+
+  // v0.7: warn before leaving with unsaved edits. Nothing is persisted (ZERO_DATA_AT_REST).
+  const dirty = isDirty(history);
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
 
   return (
     <>
@@ -287,7 +308,7 @@ export function App() {
           />
         </div>
         <div className={`layout${focusMode ? ' layout--focus' : ''}`}>
-        <div className="col sidebar" hidden={focusMode}>
+        <div className="col sidebar" hidden={focusMode} onBlur={() => dispatch({ type: 'end-typing' })}>
           <SideTabs tab={tab} onTab={setTab} imageCount={(project.page.assets ?? []).length} sourceCount={project.page.dataSources.length} />
           <div role="tabpanel" id="tabpanel-page" aria-labelledby="tab-page" hidden={!showTab('page')} className="tabpanel">
           <SectionPresetPicker
@@ -381,7 +402,7 @@ export function App() {
               ))}
             </section>
           )}
-          <Preview html={editorHtml} interactive={interactive} mockScript={mockScript} focus={focusMode} />
+          <Preview html={editorHtml} interactive={interactive} mockScript={mockScript} focus={focusMode} selectedId={selectedId} onSelect={selectFromPreview} knownIds={knownIds} />
         </div>
         <div className="col" hidden={focusMode}>
           {plan && (
