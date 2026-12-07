@@ -76,6 +76,8 @@ export const SECTION_DARK_CSS = `
 .sphs-section.sphs-imgbg--dark>p a{color:#fff;text-decoration:underline}
 .sphs-section.sphs-imgbg--dark>:not(h1):not(h2):not(h3):not(p):not(.sphs-stamp){color:__INK__;--muted:__MUTED__}
 .sphs-section.sphs-imgbg--dark>:is(.sphs-scroll,.sphs-timeline,.sphs-accordion,.sphs-linkcards,.sphs-figure,figure,[data-sphs-data],[data-sphs-list-live]){background:__BG__;border-radius:__R__;padding:.75rem}
+.sphs-section.sphs-imgbg--dark>* table{min-width:0}
+@media (max-width:40rem){.sphs-section.sphs-imgbg--dark>:is(.sphs-scroll,.sphs-timeline,.sphs-accordion,.sphs-linkcards,.sphs-figure,figure,[data-sphs-data],[data-sphs-list-live]){padding:.5rem}}
 `.trim();
 
 export function imageBackgroundExtraCss(project: Project): string {

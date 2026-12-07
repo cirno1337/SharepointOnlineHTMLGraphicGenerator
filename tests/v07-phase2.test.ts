@@ -162,6 +162,7 @@ describe('v0.7 section overlay and focal point', () => {
     expect(d).toContain(`sphs-imgbg sphs-imgbg--dark sphs-bg-${dark.id} sphs-imgbg--f-top"`);
     expect(d).toContain('.sphs-imgbg--f-top{background-position:center top}');
     expect(d).toContain('.sphs-section.sphs-imgbg--dark{--muted:#e6e6e6}');
+    expect(d).toContain('.sphs-section.sphs-imgbg--dark>* table{min-width:0}'); // short tables fit dark panels at 320 px
     expect(d).not.toMatch(/__[A-Z_]+__/); // every theme token resolved
     expect(SECTION_DARK_CSS).toContain('__INK__');
     expect(render({ overlay: 'auto' })).toContain('sphs-imgbg--dark');

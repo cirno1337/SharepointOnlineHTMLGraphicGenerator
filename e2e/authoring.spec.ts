@@ -175,6 +175,16 @@ test('Section overlays (light, dark, auto) and focal points keep every child rea
     if (name === 'section-auto-dark-bottom') expect(html).toContain('sphs-imgbg--dark sphs-bg-a_00000000000000d1 sphs-imgbg--f-bottom"');
     if (name === 'section-auto-light') expect(html).toContain('sphs-imgbg--light sphs-bg-a_00000000000000e1"');
     await auditExport(browser, html, { name, widths: [1440, 320] });
+    if (/class="[^"]*sphs-imgbg--dark/.test(html)) {
+      // Short tables inside dark-section panels fit at 320 px (no clipped cells, no horizontal scroll).
+      const ctx = await browser.newContext({ bypassCSP: true, viewport: { width: 320, height: 900 } });
+      const p = await ctx.newPage();
+      await p.setContent(html);
+      const scrolls = await p.evaluate(() => [...document.querySelectorAll('.sphs-imgbg--dark .sphs-scroll')].map((e) => e.scrollWidth - e.clientWidth));
+      expect(scrolls.length, name).toBeGreaterThan(0);
+      expect(scrolls, `${name} table overflow @320`).toEqual(scrolls.map(() => 0));
+      await ctx.close();
+    }
   }
 
   // The Inspector controls write the same fields.
