@@ -5,7 +5,8 @@ import { RelayTransport, type ReconnectCode, type RelaySessionStatus } from '../
 import { CompanionCliRunner, parsePairingCode } from '../core/connectors/cli/companionClient';
 import { M365CliConnector } from '../core/connectors/cli/connector';
 import { SchemaImportConnector } from '../core/connectors/schemaImport';
-import { ConnectorError, ERROR_MESSAGES, type ConnectionIdentity, type ConnectorKind, type SharePointDiscoveryConnector, type SharePointListSummary, type SharePointSiteIdentity } from '../core/connectors/types';
+import { ConnectorError, ERROR_MESSAGES, type ConnectionIdentity, type ConnectorKind, type SharePointDiscoveryConnector, type SharePointListSummary, type SharePointSiteIdentity, type SitePageRef } from '../core/connectors/types';
+import { buildSiteLinks, sitePagesLibraries, type SiteLink } from '../core/sharepoint/siteLinks';
 import { DiagnosticsLog, formatDiagnostics, newCorrelationId, type DiagnosticOperation } from '../core/data/diagnostics';
 import { createSchemaFile, dataSourceFromSchemaFile, serializeSchemaFile } from '../core/data/schemaFile';
 import { allowedDisplayTypes, createDataSource, includedFields, updateFieldSetting } from '../core/data/source';
@@ -50,6 +51,8 @@ interface Props {
   /** Focus/source selection request triggered from Export Readiness panel. */
   modeRequest?: { sourceId?: string; tick: number } | null;
   onModeRequestDone?: () => void;
+  /** v0.7 (D-049): same-site link suggestions for link fields. Memory only; [] clears them. */
+  onSiteLinks?: (links: SiteLink[]) => void;
 }
 
 const DISPLAY_LABEL: Record<DisplayType, string> = { default: 'Default', percentage: 'Percentage', duration: 'Duration', category: 'Category', status: 'Status', date: 'Date', 'image-link': 'Image link', 'status-badge': 'Status badge' };
@@ -264,7 +267,7 @@ function SourceModesSection({ selected, components, dataSources, sample, listLiv
  * only in this component's memory and are discarded when replaced, cleared or when the page closes. Nothing here is
  * ever exported.
  */
-export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, onExpireAll, onConnectedChange, dataCtx, onAddComponent, onAddComponents, components = [], previewRequest, onPreviewRequestDone, listLiveEnabled = false, modeRequest, onModeRequestDone }: Props) {
+export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, onExpireAll, onConnectedChange, dataCtx, onAddComponent, onAddComponents, components = [], previewRequest, onPreviewRequestDone, listLiveEnabled = false, modeRequest, onModeRequestDone, onSiteLinks }: Props) {
   const [url, setUrl] = useState('');
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(dataSources[0]?.id ?? null);
@@ -492,7 +495,34 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
     }
   }
 
+  /**
+   * v0.7 (D-049): page and library links of the connected site for the link fields. Libraries come from the lists
+   * already loaded (LISTS); pages from one SITE_PAGES GET per Site Pages library. Kept in memory only.
+   */
+  async function findSiteLinks() {
+    const c = connector.current;
+    if (!c || !target || !c.listSitePages || !onSiteLinks) return;
+    setBusy(true);
+    try {
+      const site = { tenantHost: target.tenantHost, siteServerRelativeUrl: target.siteServerRelativeUrl };
+      const pages: SitePageRef[] = [];
+      for (const lib of sitePagesLibraries(lists)) {
+        const found = await timed('list-site-pages', activeKind.current, { host: target.tenantHost, listId: lib.id }, () => (c.listSitePages as NonNullable<typeof c.listSitePages>)(site, lib), (r) => ({ rowCount: r.length }));
+        pages.push(...found);
+      }
+      const links = buildSiteLinks(lists, pages);
+      onSiteLinks(links);
+      const nPages = links.filter((l) => l.kind === 'page').length;
+      setMessage({ kind: 'ok', text: `Found ${nPages} pages and ${links.length - nPages} libraries on this site. Link fields now suggest them (kept in memory only, never saved).` });
+    } catch (e) {
+      setMessage({ kind: 'error', text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function disconnectEdge() {
+    onSiteLinks?.([]);
     await relay.current?.disconnect();
     relay.current = null;
     connector.current = null;
@@ -898,6 +928,11 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
               <button type="button" onClick={() => void loadEdgeLists()} disabled={busy || !edge || edge.extension === 'waiting' || connected}>
                 Load lists
               </button>
+              {onSiteLinks && (
+                <button type="button" onClick={() => void findSiteLinks()} disabled={busy || !connected || !connector.current?.listSitePages}>
+                  Find page links on this site
+                </button>
+              )}
               <button type="button" onClick={() => void disconnectEdge()} disabled={!edge}>
                 Disconnect
               </button>

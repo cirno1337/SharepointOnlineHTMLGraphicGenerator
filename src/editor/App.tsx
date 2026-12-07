@@ -16,6 +16,8 @@ import { LIST_LIVE_ENABLED, LIVE_ENABLED } from './flags';
 import { ExportReadinessPanel } from './ExportReadinessPanel';
 import { Inspector } from './Inspector';
 import { DataSourcesPanel } from './DataSourcesPanel';
+import { SiteLinkList } from './siteLinkList';
+import type { SiteLink } from '../core/sharepoint/siteLinks';
 import { Outline } from './Outline';
 import { CapabilitiesPanel, RefreshPanel } from './Panels';
 import { Preview } from './Preview';
@@ -68,6 +70,8 @@ export function App() {
   // Memory-only preview rows for data-bound components. Never saved, never exported; cleared when a project is loaded.
   const [previews, setPreviews] = useState<Record<string, PreviewSample | 'expired'>>({});
   const [connectedIds, setConnectedIds] = useState<string[]>([]);
+  // v0.7 (D-049): same-site link suggestions; memory only, never saved or exported.
+  const [siteLinks, setSiteLinks] = useState<SiteLink[]>([]);
   const [previewRequest, setPreviewRequest] = useState<string | null>(null);
   const [modeRequest, setModeRequest] = useState<{ sourceId?: string; tick: number } | null>(null);
   const onPreview = useCallback((sourceId: string, sample: PreviewSample | null) => {
@@ -295,6 +299,7 @@ export function App() {
         {message?.text}
       </div>
       <main>
+        <SiteLinkList links={siteLinks} />
         <div className="start-wrap">
           <StartExperience
             open={showStart}
@@ -370,6 +375,7 @@ export function App() {
             listLiveEnabled={LIST_LIVE_ENABLED}
             modeRequest={modeRequest}
             onModeRequestDone={() => setModeRequest(null)}
+            onSiteLinks={setSiteLinks}
           />
           <WorkbookPanel
             workbook={workbook}

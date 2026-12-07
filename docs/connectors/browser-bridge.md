@@ -48,3 +48,11 @@ Two read-only operations with FIXED plan paths (nothing in them is user-controll
 - `TIME_ZONE`: `GET /_api/web/RegionalSettings/TimeZone?$select=Id,Description,Information`
 
 The injected reader keeps only those properties (integers in range, separators of 1 to 3 characters, the time zone description capped at 120 characters and Bias/StandardBias/DaylightBias); the companion and Studio re-validate with strict schemas that refuse any other property. No current user, UPN, installed languages, time zone list or raw response leaves the tab. The extension manifest is unchanged (`activeTab`, `scripting`, `http://127.0.0.1/*`). Studio calls both when it loads a list schema through the Edge session; a failure never blocks the schema.
+
+## SITE_PAGES (approved 2026-12-07, D-049)
+One read-only operation for the editor's same-site link suggestions, in the same allow-list, with the same reader, tab host check, companion signing (`schema`), size limits and diagnostics sanitization:
+- `SITE_PAGES`: `GET /_api/web/lists(guid'<GUID>')/items?$select=Title,FileRef,FSObjType&$top=200`; Studio plans it only for a list that the `LISTS` result reports as a visible Site Pages library (`BaseTemplate === 119`).
+
+The injected reader keeps files only (`FSObjType === 0`) whose `FileRef` is a server-relative `.aspx` path (no `//`, `\`, `?`, `#`, `.`/`..` segments, `%2e%2e`/`%2f`/`%5c` or control characters, at most 400 characters) and their `Title`; every other property (Author, Editor, ids, dates) stays in the tab. The wire schema is strict, so an Author/Editor key is refused, not dropped. Document libraries come from the existing `LISTS` result (`BaseTemplate` 101/119, not hidden, `RootFolder.ServerRelativeUrl`). Suggestions live in React state only (a `<datalist>` on the link fields), are cleared on disconnect and are never saved or exported. The extension manifest is unchanged. The extension must be rebuilt (`npm run bridge:build`) and reloaded to get the new reader.
+
+`SITE_THEME` (D-050) was **not added**: the GET probe on the test site found no documented GET that returns a modern theme's `themePrimary` (see `docs/testing/v0.7-tenant-validation.md`). The accent stays a manual hex entry.

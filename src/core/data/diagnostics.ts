@@ -7,7 +7,7 @@ import type { ConnectorErrorCode, ConnectorKind } from '../connectors/types';
  * category, a masked host, a masked list id, counts and a Studio-generated correlation id. It has no field for a
  * name, address, token, header, item value or response body, so none can leak into a copied report.
  */
-export type DiagnosticOperation = 'parse-url' | 'probe' | 'connect' | 'list-lists' | 'get-schema' | 'get-regional-settings' | 'preview' | 'import-schema';
+export type DiagnosticOperation = 'parse-url' | 'probe' | 'connect' | 'list-lists' | 'get-schema' | 'get-regional-settings' | 'list-site-pages' | 'preview' | 'import-schema';
 
 export interface DiagnosticEvent {
   correlationId: string;

@@ -16,10 +16,11 @@ import {
   type SharePointListSummary,
   type SharePointSiteIdentity,
   type SiteRegionalSettings,
+  type SitePageRef,
 } from '../types';
 
-import { assertReadOnlyRelativeGet, MAX_PREVIEW_ROWS, restPlan, toSameOriginPath, MAX_URL_LENGTH } from '../../bridge/allowlist';
-import { RegionalSettingsData, TimeZoneData } from '../../bridge/minimized';
+import { assertReadOnlyRelativeGet, MAX_PREVIEW_ROWS, restPlan, SITE_PAGES_BASE_TEMPLATE, toSameOriginPath, MAX_URL_LENGTH } from '../../bridge/allowlist';
+import { RegionalSettingsData, SitePagesData, TimeZoneData } from '../../bridge/minimized';
 export { assertReadOnlyRelativeGet, restPlan, toSameOriginPath, MAX_URL_LENGTH };
 export type { RestPlan } from '../../bridge/allowlist';
 
@@ -157,6 +158,15 @@ export class BridgeConnector implements SharePointDiscoveryConnector {
       timeZone = null; // the time zone is metadata only: its absence never blocks the profile
     }
     return { settings: rs.data, timeZone };
+  }
+
+  /** SITE_PAGES (D-049): one fixed GET per Site Pages library; the tab already dropped folders and every other field. */
+  async listSitePages(site: SharePointSiteIdentity, list: SharePointListSummary): Promise<SitePageRef[]> {
+    this.requireSite(site);
+    if (list.baseTemplate !== SITE_PAGES_BASE_TEMPLATE) throw new ConnectorError('invalid-input', 'Only a Site Pages library can be read for page links.');
+    const r = SitePagesData.safeParse(await this.get(restPlan.sitePages(list.id), undefined, ctxOf(site)));
+    if (!r.success) throw new ConnectorError('malformed-output', ERROR_MESSAGES['malformed-output']);
+    return r.data.value.map((p) => ({ fileRef: p.FileRef, ...(p.Title ? { title: p.Title } : {}) }));
   }
 
   disconnect(): Promise<void> {

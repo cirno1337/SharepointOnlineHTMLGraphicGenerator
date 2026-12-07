@@ -81,7 +81,18 @@ export interface SharePointDiscoveryConnector {
    * in the tab). Optional: connectors without an approved shape do not implement it.
    */
   getRegionalSettings?(site: SharePointSiteIdentity): Promise<SiteRegionalSettings>;
+  /**
+   * Page titles and paths of one Site Pages library (Browser Bridge SITE_PAGES, D-049; `list.baseTemplate` must be 119).
+   * Used only for the same-site link picker; the result is never stored. Optional like getRegionalSettings.
+   */
+  listSitePages?(site: SharePointSiteIdentity, list: SharePointListSummary): Promise<SitePageRef[]>;
   disconnect(): Promise<void>;
+}
+
+/** One page of a Site Pages library, as minimized in the tab: a server-relative .aspx path and its title. */
+export interface SitePageRef {
+  title?: string;
+  fileRef: string;
 }
 
 /** Minimized site regional facts as SharePoint returned them (approved properties only). */

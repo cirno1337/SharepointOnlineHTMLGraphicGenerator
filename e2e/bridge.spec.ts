@@ -211,3 +211,55 @@ test('M4.1 B2: Studio shows the companion session length (8 hours when chosen)',
   await expect(page.getByTestId('edge-status')).toContainText('idle timeout 30 minutes, 8 hours maximum', { timeout: 10_000 });
   await ext.session.disconnect();
 });
+
+test('v0.7 SITE_PAGES: link fields suggest same-site pages and libraries; nothing is saved or exported', async ({ page }) => {
+  const PAGES_ID = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
+  const comp = await startCompanion({ studioOrigin: STUDIO, pollHoldMs: 500, jobTimeoutMs: 8000 });
+  const ext = makeExtension(comp, {
+    page: {
+      calls: [],
+      respond: (p: string) => {
+        if (/\/_api\/web\/lists\?/.test(p))
+          return {
+            status: 200,
+            body: {
+              value: [
+                { Id: FIXTURE_LIST_ID, Title: 'Issues', ItemCount: 128, BaseTemplate: 100, Hidden: false, RootFolder: { ServerRelativeUrl: '/sites/Projects/Lists/Issues' } },
+                { Id: PAGES_ID, Title: 'Site Pages', ItemCount: 3, BaseTemplate: 119, Hidden: false, RootFolder: { ServerRelativeUrl: '/sites/Projects/SitePages' } },
+                { Id: '11111111-2222-4333-8444-555555555555', Title: 'Documents', ItemCount: 9, BaseTemplate: 101, Hidden: false, RootFolder: { ServerRelativeUrl: '/sites/Projects/Shared Documents' } },
+              ],
+            },
+          };
+        if (p.includes('FSObjType'))
+          return { status: 200, body: { value: [{ Title: 'Team news', FileRef: '/sites/Projects/SitePages/Team News.aspx', FSObjType: 0, Author: { EMail: 'pat@example.com' } }, { Title: 'Templates', FileRef: '/sites/Projects/SitePages/Templates', FSObjType: 1 }] } };
+        return undefined;
+      },
+    },
+  });
+  await page.getByLabel('Site or list URL').fill(FIXTURE_LIST_URL);
+  await page.getByLabel('Edge pairing code').fill(comp.code);
+  await page.getByRole('button', { name: 'Pair with companion' }).click();
+  expect((await ext.session.connect(comp.code, 1)).ok).toBe(true);
+  await expect(page.getByTestId('edge-status')).toContainText('Connected through Edge', { timeout: 10_000 });
+  await expect(page.getByRole('button', { name: 'Find page links on this site' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Load lists' }).click();
+  await page.getByRole('button', { name: 'Find page links on this site' }).click();
+  await expect(page.getByTestId('data-message')).toContainText('Found 1 pages and 2 libraries');
+  expect(ext.page.calls.filter((c) => c.path.includes('FSObjType')).map((c) => c.path)).toEqual([`/sites/Projects/_api/web/lists(guid'${PAGES_ID}')/items?$select=Title,FileRef,FSObjType&$top=200`]);
+  const options = page.getByTestId('site-links').locator('option');
+  await expect(options).toHaveCount(3);
+  expect(await options.evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(['/sites/Projects/SitePages/Team%20News.aspx', '/sites/Projects/Shared%20Documents', '/sites/Projects/SitePages']);
+  expect(await page.getByTestId('site-links').innerHTML()).not.toContain('pat@example.com');
+
+  // a link field offers them (native datalist) and accepts the chosen path like a typed one
+  await page.getByRole('button', { name: 'Add Link', exact: true }).first().click();
+  const href = page.locator('input[list="sphs-site-links"]').first();
+  await expect(href).toBeVisible();
+  await href.fill('/sites/Projects/SitePages/Team%20News.aspx');
+  await expect.poll(() => page.locator('iframe[title="Exported page preview"]').getAttribute('srcdoc')).toContain('href="/sites/Projects/SitePages/Team%20News.aspx"');
+  const saved = await saveProjectText(page);
+  expect(saved).not.toContain('Shared%20Documents'); // suggestions are memory only
+  expect(saved).not.toContain('Site Pages');
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(options).toHaveCount(0);
+});

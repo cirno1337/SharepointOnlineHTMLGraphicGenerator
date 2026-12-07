@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ConnectorError } from '../connectors/types';
 import { NativeFieldSchema } from '../sharepoint/native';
-import { assertPlanForOp, BRIDGE_READ_OPS, FIELD_NAME_RE, MAX_FIELDS, MAX_LISTS, MAX_PREVIEW_ROWS, toSameOriginPath, type BridgeReadOp } from './allowlist';
+import { assertPlanForOp, BRIDGE_READ_OPS, FIELD_NAME_RE, MAX_FIELDS, MAX_LISTS, MAX_PREVIEW_ROWS, MAX_SITE_PAGES, toSameOriginPath, type BridgeReadOp } from './allowlist';
 
 /**
  * Wire formats of the Browser Bridge. The injected reader produces the minimized result inside the SharePoint tab;
@@ -67,6 +67,21 @@ export const TimeZoneData = z
   .object({ Id: z.number().int().min(-1).max(100000).optional(), Description: z.string().max(120).optional(), Information: z.object({ Bias: z.number().int().min(-1440).max(1440).optional(), StandardBias: z.number().int().min(-1440).max(1440).optional(), DaylightBias: z.number().int().min(-1440).max(1440).optional() }).strict().optional() })
   .strict();
 
+/** A page path SharePoint returned: server-relative, an .aspx file, no traversal, no scheme, no control characters. */
+export const SITE_PAGE_REF_RE = /^\/(?!\/)[^\\?#]{1,394}\.aspx$/i;
+export function isSitePageRef(v: string): boolean {
+  if (v.length > 400 || !SITE_PAGE_REF_RE.test(v) || v.includes('//') || /%2e%2e|%2f|%5c/i.test(v)) return false;
+  for (let i = 0; i < v.length; i++) {
+    const c = v.charCodeAt(i);
+    if (c < 32 || c === 127) return false;
+  }
+  return !v.split('/').some((s) => s === '..' || s === '.');
+}
+/** SITE_PAGES (D-049): only page titles and paths survive the tab; strict, so an Author/Editor key is refused. */
+export const SitePagesData = z
+  .object({ value: z.array(z.object({ Title: z.string().max(255).optional(), FileRef: z.string().max(400).refine(isSitePageRef) }).strict()).max(MAX_SITE_PAGES) })
+  .strict();
+
 export const MinimizedSchemas = {
   LISTS: z.object({ value: z.array(ListRow).max(MAX_LISTS) }),
   LIST_METADATA: ListRow,
@@ -74,6 +89,7 @@ export const MinimizedSchemas = {
   LIST_ITEMS_PREVIEW: ItemsData,
   REGIONAL_SETTINGS: RegionalSettingsData,
   TIME_ZONE: TimeZoneData,
+  SITE_PAGES: SitePagesData,
 } as const satisfies Record<BridgeReadOp, z.ZodTypeAny>;
 
 export type ResultFailureCode = 'http-error' | 'response-too-large' | 'malformed-json' | 'network' | 'session-expired' | 'tab-mismatch' | 'timeout';

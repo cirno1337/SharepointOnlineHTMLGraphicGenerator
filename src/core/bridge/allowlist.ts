@@ -3,10 +3,16 @@ import { normalizeGuid } from '../sharepoint/url';
 
 /**
  * THE read-only request policy for the Browser Bridge. There is exactly one copy: Studio, the companion and the
- * extension all import it (the extension bundles it). Six operations, six anchored GET shapes, relative paths only.
+ * extension all import it (the extension bundles it). Seven operations, seven anchored GET shapes, relative paths only.
  * REGIONAL_SETTINGS and TIME_ZONE (approved 2026-11-30) are FIXED strings: nothing in them is user-controlled.
+ * SITE_PAGES (v0.7, D-049) is a fixed string around one list GUID: page titles and paths for the same-site link picker.
  */
-export const BRIDGE_READ_OPS = ['LISTS', 'LIST_METADATA', 'LIST_FIELDS', 'LIST_ITEMS_PREVIEW', 'REGIONAL_SETTINGS', 'TIME_ZONE'] as const;
+export const BRIDGE_READ_OPS = ['LISTS', 'LIST_METADATA', 'LIST_FIELDS', 'LIST_ITEMS_PREVIEW', 'REGIONAL_SETTINGS', 'TIME_ZONE', 'SITE_PAGES'] as const;
+/** Site Pages library items: title, path and the folder flag (folders are dropped in the tab). Nothing about people. */
+export const SITE_PAGES_SELECT = ['Title', 'FileRef', 'FSObjType'] as const;
+export const MAX_SITE_PAGES = 200;
+/** BaseTemplate of a Site Pages library (the only kind of list SITE_PAGES may read). */
+export const SITE_PAGES_BASE_TEMPLATE = 119;
 /** The only RegionalSettings properties Studio may read (site regional facts; no user, no tenant data). */
 export const REGIONAL_SETTINGS_SELECT = ['LocaleId', 'DateFormat', 'DateSeparator', 'TimeSeparator', 'Time24', 'DecimalSeparator', 'ThousandSeparator', 'DigitGrouping', 'NegativeSign'] as const;
 export const TIME_ZONE_SELECT = ['Id', 'Description', 'Information'] as const;
@@ -32,6 +38,7 @@ export const ALLOWED_BY_OP: Record<BridgeReadOp, RegExp> = {
   LIST_ITEMS_PREVIEW: new RegExp(String.raw`^/_api/web/lists\(${G}\)/items\?\$top=\d{1,2}&\$select=${SEL}(&\$expand=[A-Za-z0-9_,]{1,300})?$`),
   REGIONAL_SETTINGS: /^\/_api\/web\/RegionalSettings\?\$select=LocaleId,DateFormat,DateSeparator,TimeSeparator,Time24,DecimalSeparator,ThousandSeparator,DigitGrouping,NegativeSign$/,
   TIME_ZONE: /^\/_api\/web\/RegionalSettings\/TimeZone\?\$select=Id,Description,Information$/,
+  SITE_PAGES: new RegExp(String.raw`^/_api/web/lists\(${G}\)/items\?\$select=Title,FileRef,FSObjType&\$top=200$`),
 };
 
 export function readOpOf(url: string): BridgeReadOp | null {
@@ -75,6 +82,7 @@ export interface RestPlan {
   items(listId: string, top: number, fields: PlanFieldLike[]): string;
   regionalSettings(): string;
   timeZone(): string;
+  sitePages(listId: string): string;
 }
 
 function requireGuid(id: string): string {
@@ -88,6 +96,7 @@ export const EXPANDED_TYPES = ['person', 'multi-person', 'lookup', 'multi-lookup
 export const restPlan: RestPlan = {
   regionalSettings: () => REGIONAL_SETTINGS_PATH,
   timeZone: () => TIME_ZONE_PATH,
+  sitePages: (id) => `/_api/web/lists(guid'${requireGuid(id)}')/items?$select=${SITE_PAGES_SELECT.join(',')}&$top=${MAX_SITE_PAGES}`,
   lists: () => `/_api/web/lists?$select=${LIST_SELECT}&$expand=RootFolder&$top=${MAX_LISTS}`,
   list: (id) => `/_api/web/lists(guid'${requireGuid(id)}')?$select=${LIST_SELECT}&$expand=RootFolder`,
   fields: (id) => `/_api/web/lists(guid'${requireGuid(id)}')/fields?$top=${MAX_FIELDS}`,

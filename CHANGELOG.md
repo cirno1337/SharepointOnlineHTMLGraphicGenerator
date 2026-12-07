@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: v0.7 Phase 3 — Read-only site context (2026-12-07, `LOCALLY_TESTED`, tenant `TENANT_OBSERVED_ONCE`)
+### Added (D-049)
+- Data tab, Edge session: "Find page links on this site" reads the pages of the site's Site Pages library (new read-only Bridge operation `SITE_PAGES`) and its document libraries (existing `LISTS`). Link, Hero button and Link card fields then suggest those paths. Suggestions are memory only and cleared on disconnect.
+### Decided
+- No "use site colour" button: SharePoint offers no documented read-only GET for a modern site's theme colour (D-050 dropped). Accent stays a manual hex value.
+### Fixed
+- Short tables inside dark-overlay section panels no longer clip at 320 px.
+
 ## Unreleased: v0.7 Phase 2 — Images, layouts & template labels (2026-12-07, `LOCALLY_TESTED`)
 ### Added (D-048)
 - Images panel: "Replace…" swaps an image everywhere it is used (image, hero background, hero split image, section background) in one undo step; "Convert … to JPEG/PNG" fixes legacy WebP images in one click.

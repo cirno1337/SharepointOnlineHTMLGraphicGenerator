@@ -28,8 +28,8 @@ describe('allow-list: exactly two new fixed shapes', () => {
     expect(restPlan.timeZone()).toBe(TIME_ZONE_PATH);
     expect(readOpOf(REGIONAL_SETTINGS_PATH)).toBe('REGIONAL_SETTINGS');
     expect(readOpOf(TIME_ZONE_PATH)).toBe('TIME_ZONE');
-    expect([...BRIDGE_READ_OPS]).toEqual(['LISTS', 'LIST_METADATA', 'LIST_FIELDS', 'LIST_ITEMS_PREVIEW', 'REGIONAL_SETTINGS', 'TIME_ZONE']);
-    expect(Object.keys(ALLOWED_BY_OP)).toHaveLength(6);
+    expect([...BRIDGE_READ_OPS]).toEqual(['LISTS', 'LIST_METADATA', 'LIST_FIELDS', 'LIST_ITEMS_PREVIEW', 'REGIONAL_SETTINGS', 'TIME_ZONE', 'SITE_PAGES']); // SITE_PAGES: v0.7, D-049
+    expect(Object.keys(ALLOWED_BY_OP)).toHaveLength(7);
   });
 
   it('rejects alternate $select, $expand, extra parameters, other casing, absolute URLs, traversal and other endpoints', () => {

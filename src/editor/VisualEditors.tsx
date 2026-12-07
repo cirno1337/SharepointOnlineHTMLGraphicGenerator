@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { SITE_LINKS_LIST_ID } from './siteLinkList';
 import { ICON_NAMES, iconLabel, isIconName, renderIcon } from '../core/icons/catalog';
 import { HERO_BACKGROUNDS, isSafeHref, KPI_TRENDS, LINK_CARD_COLUMNS, linkKind, type Component } from '../core/project';
 
@@ -126,7 +127,7 @@ export function HeroEditor({ c, onChange }: { c: Hero; onChange: (c: Component) 
             </label>
             <label className="field">
               Button {i + 1} target
-              <input value={a.href} aria-invalid={!isSafeHref(a.href)} aria-describedby={`${id}-cta${i}`} onChange={(e) => onChange({ ...c, cta: c.cta.map((x, k) => (k === i ? { ...x, href: e.target.value } : x)) })} />
+              <input value={a.href} list={SITE_LINKS_LIST_ID} aria-invalid={!isSafeHref(a.href)} aria-describedby={`${id}-cta${i}`} onChange={(e) => onChange({ ...c, cta: c.cta.map((x, k) => (k === i ? { ...x, href: e.target.value } : x)) })} />
             </label>
             <HrefHelp href={a.href} id={`${id}-cta${i}`} />
             <button type="button" onClick={() => onChange({ ...c, cta: c.cta.filter((_, k) => k !== i) })}>
@@ -177,7 +178,7 @@ export function LinkCardsEditor({ c, onChange }: { c: LinkCards; onChange: (c: C
             </label>
             <label className="field">
               Card {i + 1} target
-              <input value={it.href} aria-invalid={!isSafeHref(it.href)} aria-describedby={`${id}-h${i}`} onChange={(e) => set(i, { href: e.target.value })} />
+              <input value={it.href} list={SITE_LINKS_LIST_ID} aria-invalid={!isSafeHref(it.href)} aria-describedby={`${id}-h${i}`} onChange={(e) => set(i, { href: e.target.value })} />
             </label>
             <HrefHelp href={it.href} id={`${id}-h${i}`} />
             <IconPicker label={`Card ${i + 1} icon`} value={it.icon} onChange={(icon) => set(i, { icon })} />

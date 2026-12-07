@@ -1,5 +1,6 @@
 import { isSafeHref, linkKind, type Component } from '../../core/project';
 import { CalloutExtras } from '../VisualEditors';
+import { SITE_LINKS_LIST_ID } from '../siteLinkList';
 import type { OnChange } from './types';
 
 type Heading = Extract<Component, { type: 'heading' }>;
@@ -66,7 +67,7 @@ export function LinkEditor({ c, onChange }: { c: Link; onChange: OnChange }) {
       </label>
       <label className="field">
         Target (root-relative path like /sites/… or an https:// URL)
-        <input value={c.href} aria-invalid={!isSafeHref(c.href)} aria-describedby="href-help" onChange={(e) => onChange({ ...c, href: e.target.value })} />
+        <input value={c.href} list={SITE_LINKS_LIST_ID} aria-invalid={!isSafeHref(c.href)} aria-describedby="href-help" onChange={(e) => onChange({ ...c, href: e.target.value })} />
       </label>
       <p id="href-help" className={isSafeHref(c.href) ? 'muted' : 'error'} role={isSafeHref(c.href) ? undefined : 'alert'}>
         {isSafeHref(c.href)

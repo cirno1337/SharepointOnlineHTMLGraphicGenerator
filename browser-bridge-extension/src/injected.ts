@@ -13,7 +13,8 @@ export async function readerMain(args: { jobId: string; op: string; path: string
   const MAX_OUT = 1024 * 1024;
   const MAX_CELL = 2000;
   const MAX_ROWS = 25;
-  const OPS = ['LISTS', 'LIST_METADATA', 'LIST_FIELDS', 'LIST_ITEMS_PREVIEW', 'REGIONAL_SETTINGS', 'TIME_ZONE'];
+  const OPS = ['LISTS', 'LIST_METADATA', 'LIST_FIELDS', 'LIST_ITEMS_PREVIEW', 'REGIONAL_SETTINGS', 'TIME_ZONE', 'SITE_PAGES'];
+  const MAX_PAGES = 200;
   // Regional site facts only (approved 2026-11-30): every other property of the response stays in the tab.
   const REGIONAL_STR = ['DateSeparator', 'TimeSeparator', 'DecimalSeparator', 'ThousandSeparator', 'NegativeSign'];
   const REGIONAL_INT = ['LocaleId', 'DateFormat'];
@@ -156,8 +157,27 @@ export async function readerMain(args: { jobId: string; op: string; path: string
     return out;
   };
 
+  // SITE_PAGES (D-049): files only (FSObjType 0), server-relative .aspx paths without traversal, and their titles.
+  // Every other property (Author, Editor, ids, dates...) stays in the tab.
+  const sitePage = (v: unknown): Record<string, unknown> | null => {
+    const r = rec(v);
+    if (!r || (r.FSObjType !== 0 && r.FSObjType !== '0')) return null;
+    const ref = r.FileRef;
+    if (typeof ref !== 'string' || ref.length > 400 || ref.charAt(0) !== '/' || ref.indexOf('//') >= 0 || ref.indexOf('\\') >= 0 || ref.indexOf('?') >= 0 || ref.indexOf('#') >= 0 || !/\.aspx$/i.test(ref) || /%2e%2e|%2f|%5c/i.test(ref)) return null;
+    for (let i = 0; i < ref.length; i++) {
+      const c = ref.charCodeAt(i);
+      if (c < 32 || c === 127) return null;
+    }
+    const segs = ref.split('/');
+    for (let i = 1; i < segs.length; i++) if (segs[i] === '' || segs[i] === '.' || segs[i] === '..') return null;
+    const out: Record<string, unknown> = { FileRef: ref };
+    if (typeof r.Title === 'string' && r.Title !== '') out.Title = r.Title.slice(0, 255);
+    return out;
+  };
+
   let data: unknown;
-  if (args.op === 'REGIONAL_SETTINGS') data = regional(json);
+  if (args.op === 'SITE_PAGES') data = { value: valueOf().slice(0, MAX_PAGES).map(sitePage).filter((x) => x !== null) };
+  else if (args.op === 'REGIONAL_SETTINGS') data = regional(json);
   else if (args.op === 'TIME_ZONE') data = timeZone(json);
   else if (args.op === 'LISTS') data = { value: valueOf().slice(0, 500).map(listRow).filter((x) => x !== null) };
   else if (args.op === 'LIST_METADATA') {
