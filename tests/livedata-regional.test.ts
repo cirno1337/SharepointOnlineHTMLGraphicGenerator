@@ -8,7 +8,7 @@ import { renderPage } from '../src/core/export/render';
 import { coerceLiveValue } from '../src/core/livedata/list/coerce';
 import { listSpItemUrl } from '../src/core/livedata/list/provider';
 import { projectListLiveData } from '../src/core/livedata/list/project';
-import { liveInterpretation, parseLiveValue, parseRegionalDateTime, parseRegionalNumber, regionalProfileFromSharePoint, runtimeRegionalProfile } from '../src/core/livedata/list/regional';
+import { liveInterpretation, parseLiveValue, parseRegionalDateTime, splitByChoices, parseRegionalNumber, regionalProfileFromSharePoint, runtimeRegionalProfile } from '../src/core/livedata/list/regional';
 import { emptyProject, parseProject, projectAtRest, type Project } from '../src/core/project';
 import { responseToObject } from '../src/editor/RegionalProfileEditor';
 import { field, listSchema } from './listLiveFixtures';
@@ -108,9 +108,13 @@ describe('DateTime: DD/MM/YYYY HH:mm (DMY, 24-hour) as a civil value', () => {
     expect(parseLiveValue('2026-06-05T10:00:00Z', dt, GB)).toMatchObject({ parsedValue: '2026-06-05T10:00:00.000Z', confidence: 'exact' });
   });
 
-  it('date-only columns are NOT parsed regionally (date-only LiveData is unobserved)', () => {
-    expect(parseLiveValue('05/06/2026', { type: 'date' }, GB)).toMatchObject({ confidence: 'unsupported', warning: 'uncoerced-date' });
+  it('date-only columns read the observed DD/MM/YYYY form with a DMY profile only (L2-TYPES-V08), never converted', () => {
+    expect(parseLiveValue('05/06/2026', { type: 'date' }, GB)).toEqual({ rawValue: '05/06/2026', parsedValue: '2026-06-05', confidence: 'regional-profile' });
     expect(parseLiveValue('05/06/2026 00:00', { type: 'date' }, GB).parsedValue).toBeUndefined();
+    expect(parseLiveValue('05/06/2026', { type: 'date' })).toMatchObject({ confidence: 'unsupported', warning: 'uncoerced-date' }); // no profile
+    expect(parseLiveValue('05/06/2026', { type: 'date' }, { ...GB, dateOrder: 'mdy' }).parsedValue).toBeUndefined();
+    for (const s of ['31/02/2026', '5/6/2026', '05-06-2026', '05/06/26', '00/01/2026']) expect(parseLiveValue(s, { type: 'date' }, GB).parsedValue, s).toBeUndefined();
+    expect(parseLiveValue('2026-06-05', { type: 'date' }, GB)).toMatchObject({ parsedValue: '2026-06-05', confidence: 'exact' });
   });
 
   it('civil values are formatted, compared, filtered and aggregated as wall-clock times, never labelled UTC', () => {
@@ -152,6 +156,22 @@ describe('Number: profile-driven, whole-string validation', () => {
     expect(parseRegionalNumber('9,999', { ...GB, digitGrouping: '3;2;0' })).toBeNull();
     expect(parseRegionalNumber('9 999,5', { ...GB, thousandSeparator: ' ', decimalSeparator: ',' })).toBe(9999.5); // separators come from the profile only
   });
+
+  it('observed currency (leading symbol, minus first) and percent (whole percent with %) forms (L2-TYPES-V08)', () => {
+    const cur = { type: 'currency' } as const;
+    expect(parseLiveValue('£9,999.99', cur, GB)).toEqual({ rawValue: '£9,999.99', parsedValue: 9999.99, confidence: 'regional-profile' });
+    expect(parseLiveValue('-£999.99', cur, GB).parsedValue).toBe(-999.99);
+    expect(parseLiveValue('£0.50', cur, GB).parsedValue).toBe(0.5);
+    for (const s of ['£-9.99', '££9.99', '9.99£', '£ 9.99', 'GBP 9.99', '£9,99', '-£', '£']) expect(parseLiveValue(s, cur, GB).parsedValue, s).toBeUndefined();
+    expect(parseLiveValue('£9.99', cur)).toMatchObject({ confidence: 'unsupported', warning: 'uncoerced-number' }); // no profile
+    expect(parseLiveValue('£9.99', num, GB).parsedValue).toBeUndefined(); // symbol only on currency columns
+    expect(parseLiveValue('99%', num, GB)).toEqual({ rawValue: '99%', parsedValue: 0.99, confidence: 'regional-profile' });
+    expect(parseLiveValue('7%', num, GB).parsedValue).toBe(0.07);
+    expect(parseLiveValue('100%', num, GB).parsedValue).toBe(1);
+    expect(parseLiveValue('-12.5%', num, GB).parsedValue).toBe(-0.125);
+    for (const s of ['%', '99 %', '99%%', '%99']) expect(parseLiveValue(s, num, GB).parsedValue, s).toBeUndefined();
+    expect(parseLiveValue('99%', { type: 'currency' }, GB).parsedValue).toBeUndefined();
+  });
 });
 
 describe('Boolean, Lookup and Person', () => {
@@ -169,16 +189,41 @@ describe('Boolean, Lookup and Person', () => {
     expect(parseLiveValue('12;#Project Alpha', lookup)).toEqual({ rawValue: '12;#Project Alpha', parsedValue: 'Project Alpha', confidence: 'exact', hasId: true });
     expect(parseLiveValue(';#Project', lookup)).toMatchObject({ confidence: 'unsupported', warning: 'unverified-type' });
     expect(parseLiveValue('1;#A;#2;#B', lookup)).toMatchObject({ confidence: 'unsupported' }); // multi-lookup not implemented
-    expect(parseLiveValue('Project Alpha', lookup)).toMatchObject({ confidence: 'unsupported' });
+    expect(parseLiveValue('Project Alpha', lookup)).toEqual({ rawValue: 'Project Alpha', parsedValue: 'Project Alpha', confidence: 'exact' }); // observed in L2-TYPES-V08
     const hostile = parseLiveValue('7;#<img src=x onerror=alert(1)>', lookup);
     expect(hostile.parsedValue).toBe('<img src=x onerror=alert(1)>'); // plain text; the renderers escape it
     expect(parseLiveValue('7;#javascript:alert(1)', lookup).parsedValue).toBe('javascript:alert(1)');
   });
 
-  it('person stays display text; multi-person stays unverified text', () => {
+  it('person stays display text; multi values ("; "-joined, L2-TYPES-V08) are split only when unambiguous', () => {
     expect(parseLiveValue('Example, Alex', { type: 'person' }, GB)).toEqual({ rawValue: 'Example, Alex', parsedValue: 'Example, Alex', confidence: 'exact' });
     expect(parseLiveValue('alex@example.com', { type: 'person' }).parsedValue).toBe('alex@example.com'); // never parsed as identity
-    expect(parseLiveValue('A; B', { type: 'multi-person' }, GB)).toMatchObject({ confidence: 'unsupported', warning: 'unverified-type' });
+    // one value: no separator at all
+    expect(parseLiveValue('Example, Alex', { type: 'multi-person' }, GB)).toEqual({ rawValue: 'Example, Alex', parsedValue: ['Example, Alex'], confidence: 'regional-profile' });
+    expect(parseLiveValue('Ref Łódź Żółw', { type: 'multi-lookup' }).parsedValue).toEqual(['Ref Łódź Żółw']);
+    // several people or lookups: a value may contain "; " itself, so the cell stays text
+    expect(parseLiveValue('Example, Alex; Site Visitors', { type: 'multi-person' }, GB)).toEqual({ rawValue: 'Example, Alex; Site Visitors', confidence: 'ambiguous', warning: 'ambiguous-multi' });
+    expect(parseLiveValue('Ref A; Ref B', { type: 'multi-lookup' })).toMatchObject({ confidence: 'ambiguous', warning: 'ambiguous-multi' });
+    expect(parseLiveValue('1;#A;#2;#B', { type: 'multi-lookup' })).toMatchObject({ confidence: 'unsupported', warning: 'unverified-type' });
+    // multi-choice: split against the column's choices, only with exactly one parse
+    const mc = { type: 'multi-choice' as const, metadata: { choices: ['Alpha', 'Beta', 'Gamma, Delta', 'Epsilon;Zeta', 'Łódź'] } };
+    expect(parseLiveValue('Alpha; Epsilon;Zeta; Gamma, Delta', mc).parsedValue).toEqual(['Alpha', 'Epsilon;Zeta', 'Gamma, Delta']);
+    expect(parseLiveValue('Beta; Łódź', mc).parsedValue).toEqual(['Beta', 'Łódź']);
+    expect(parseLiveValue('Alpha; Unknown', mc)).toMatchObject({ confidence: 'ambiguous', warning: 'ambiguous-multi' }); // not a known choice
+    expect(parseLiveValue('Alpha; Beta', { type: 'multi-choice' })).toMatchObject({ warning: 'ambiguous-multi' }); // no choices known
+    const twoWays = { type: 'multi-choice' as const, metadata: { choices: ['A', 'B', 'A; B'] } };
+    expect(parseLiveValue('A; B', twoWays)).toMatchObject({ confidence: 'ambiguous', warning: 'ambiguous-multi' }); // ["A","B"] or ["A; B"]
+    expect(splitByChoices('A; B; A; B', ['A', 'B'])).toEqual(['A', 'B', 'A', 'B']);
+    expect(splitByChoices('A; ', ['A'])).toBeNull();
+    expect(splitByChoices(Array.from({ length: 150 }, () => 'A').join('; '), ['A'])).toBeNull(); // over 100 values
+  });
+
+  it('url and picture columns keep an https URL as text; everything else stays raw; location stays unverified', () => {
+    expect(parseLiveValue('https://example.com/a?b=1&c=2', { type: 'url' })).toMatchObject({ parsedValue: 'https://example.com/a?b=1&c=2', confidence: 'exact' });
+    expect(parseLiveValue('https://example.com/i.png', { type: 'image' }).parsedValue).toBe('https://example.com/i.png');
+    for (const s of ['javascript:alert(1)', 'http://example.com', 'https://exa mple.com', '/sites/x', 'https://example.com/"onx=1']) expect(parseLiveValue(s, { type: 'url' }).parsedValue, s).toBeUndefined();
+    expect(parseLiveValue('{"DisplayName":"X"}', { type: 'location' }, GB)).toMatchObject({ confidence: 'unsupported', warning: 'unverified-type' });
+    expect(parseLiveValue('', { type: 'location' }, GB)).toEqual({ rawValue: '', parsedValue: null, confidence: 'exact' });
   });
 
   it('very long and Unicode strings are kept intact and never parsed by accident', () => {
@@ -196,8 +241,12 @@ describe('Data Explorer interpretation text', () => {
     expect(liveInterpretation(num, GB).summary).toBe('Regional parsing enabled.');
     expect(liveInterpretation(bool, GB).summary).toBe('Observed Yes/No mapping.');
     expect(liveInterpretation(dt, undefined).summary).toBe('LiveData format not verified; values will remain text.');
-    expect(liveInterpretation({ type: 'multi-person' }, GB).summary).toBe('LiveData format not verified; values will remain text.');
-    expect(liveInterpretation({ type: 'date' }, GB).summary).toBe('LiveData format not verified; values will remain text.');
+    expect(liveInterpretation({ type: 'multi-person' }, GB).summary).toBe('Experimental: display values separated by "; ".');
+    expect(liveInterpretation({ type: 'date' }, GB).summary).toBe('Regional parsing enabled (DD/MM/YYYY).');
+    expect(liveInterpretation({ type: 'date' }, undefined).summary).toBe('LiveData format not verified; values will remain text.');
+    expect(liveInterpretation({ type: 'location' }, GB).details.join(' ')).toContain('delivered empty');
+    expect(liveInterpretation({ type: 'taxonomy' }, GB).status).toBe('unverified');
+    expect(liveInterpretation({ type: 'currency' }, GB).details.join(' ')).toContain('currency symbol');
   });
 });
 

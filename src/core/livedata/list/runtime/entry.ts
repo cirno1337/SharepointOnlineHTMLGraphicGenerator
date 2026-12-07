@@ -324,7 +324,7 @@ function renderResolved(c: DataComponent, r: Resolved, lang: string): HTMLElemen
 
 function warningText(ws: ProjectionWarning[]): string {
   const out: string[] = [];
-  if (ws.some((w) => w.code === 'uncoerced-number' || w.code === 'uncoerced-date' || w.code === 'uncoerced-boolean' || w.code === 'unverified-type')) out.push('Some values could not be read in their column type and are shown as text.');
+  if (ws.some((w) => w.code === 'uncoerced-number' || w.code === 'uncoerced-date' || w.code === 'uncoerced-boolean' || w.code === 'unverified-type' || w.code === 'ambiguous-multi')) out.push('Some values could not be read in their column type and are shown as text.');
   if (ws.some((w) => w.code === 'civil-datetime')) out.push('Date-times are shown as SharePoint delivered them; their time zone is not verified.');
   if (ws.some((w) => w.code === 'rows-over-500' || w.code === 'rows-over-2000' || w.code === 'payload-near-limit' || w.code === 'projection-capped')) out.push('This list is large; SharePoint may not deliver every row.');
   return out.join(' ');

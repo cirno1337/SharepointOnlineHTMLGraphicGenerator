@@ -1,5 +1,5 @@
-import type { RegionalProfile, StudioField, StudioValue } from '../../data/types';
-import { parseLiveValue, type ParseWarning } from './regional';
+import type { RegionalProfile, StudioValue } from '../../data/types';
+import { parseLiveValue, type LiveFieldFacts, type ParseWarning } from './regional';
 
 /**
  * Conservative coercion of List LiveData strings for the pipeline (projection, transforms, view models). A thin
@@ -17,7 +17,7 @@ export interface CoerceResult {
 
 export { STRICT_DATE_RE, STRICT_DATETIME_RE, STRICT_NUMBER_RE, UNVERIFIED_LIVE_TYPES } from './regional';
 
-export function coerceLiveValue(raw: string, field: Pick<StudioField, 'type'>, profile?: RegionalProfile): CoerceResult {
+export function coerceLiveValue(raw: string, field: LiveFieldFacts, profile?: RegionalProfile): CoerceResult {
   const p = parseLiveValue(raw, field, profile);
   if (p.parsedValue !== undefined) return p.civil ? { value: p.parsedValue, civil: true } : { value: p.parsedValue };
   return { value: p.rawValue, ...(p.warning ? { warning: p.warning } : {}) };

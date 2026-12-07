@@ -2,7 +2,7 @@
 
 Status: **APPROVED (owner, 2026-12-07)**: OD-1 A, OD-2 A, OD-3 A (§7). Phase 1 implemented (D-052, `LOCALLY_TESTED`); V08-T04 waits for the owner to reload the extension.
 Branch: `feature/v08-sharepoint-data-integration` cut from `feature/data-foundation` @ `797cd93`.
-ADRs: D-052 (reconnect ergonomics inside the approved manifest, accepted with Phase 1); proposed: D-053 (evidence-gated value forms for additional List column types), D-054 (Dashboard Generation Wizard), D-055 (data KPI visual extras).
+ADRs: D-052 (reconnect ergonomics inside the approved manifest, accepted with Phase 1); D-053 (evidence-gated value forms for additional List column types, accepted with Phase 2); proposed: D-054 (Dashboard Generation Wizard), D-055 (data KPI visual extras).
 
 ## 0. Baseline (Step 0 result, 2026-12-07)
 
@@ -181,3 +181,6 @@ Phase 1 → gates + commit → STOP for owner review → Phase 2 R-steps (read-o
 
 ## 10. Phase 1 result (2026-12-07, `LOCALLY_TESTED`)
 Implemented as D-052. Deviation from §3: the "Also read previews" checkbox became a confirmation dialog ("Read all previews") that appears after "Reconnect saved sources (n)", so the consent text is always shown before a read. V08-T01 (unit `tests/reconnect.test.ts`), V08-T02 (`e2e/components.spec.ts`), V08-T03 (`e2e/bridge.spec.ts`, M4.1 test) and V08-T05 (bridge tests, manifest and allow-list unchanged) pass locally. V08-T04 (real Edge) **PASS** once (`TENANT_OBSERVED_ONCE`, `docs/testing/v0.8-tenant-validation.md`).
+
+## 11. Phase 2 result (2026-12-07, `LOCALLY_TESTED`; tenant forms `TENANT_OBSERVED_ONCE`)
+Implemented as D-053; evidence and masked patterns in `docs/testing/v0.8-tenant-validation.md` (V08-T06..T11). Deviations from §4: (1) multi values are split only when unambiguous, as §4 requires; the observed separator `"; "` is ambiguous for people and lookups, so several of those stay text with `ambiguous-multi`, and multi-choice cells are split against the column choices; (2) Image (thumbnail) and Location are not delivered by LiveData (empty strings), so they stay unverified; (3) Taxonomy `NOT_TESTED`: list-column creation bound to an existing term set failed (HTTP 500) and no term-store write is allowed; (4) the 5,100-row volume list (OD-1 C) was not created. The lists stay off the Quick Launch but visible in Site Contents.

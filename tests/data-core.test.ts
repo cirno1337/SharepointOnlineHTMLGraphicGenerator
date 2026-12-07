@@ -183,6 +183,20 @@ describe('item normalisation (memory-only samples)', () => {
     expect(normalizeValue(field('Attachments'), [{ FileName: 'secret.docx' }])).toBeNull();
     expect(normalizeValue(field('Weird'), 'x')).toBeNull();
   });
+  it('reads the observed REST JSON strings of Image (thumbnail) and Location columns (L2-TYPES-V08, synthetic values)', () => {
+    const img = { ...field('Title'), type: 'image' as const };
+    const loc = { ...field('Title'), type: 'location' as const };
+    const thumb = JSON.stringify({ type: 'thumbnail', fileName: 'a.png', serverUrl: 'https://contoso.sharepoint.com', serverRelativeUrl: '/sites/x/SiteAssets/Lists/l/a.png' });
+    expect(normalizeValue(img, thumb)).toBe('https://contoso.sharepoint.com/sites/x/SiteAssets/Lists/l/a.png');
+    expect(normalizeValue(img, JSON.stringify({ serverUrl: 'javascript:alert(1)', serverRelativeUrl: '/x' }))).toBeNull();
+    expect(normalizeValue(img, JSON.stringify({ serverUrl: 'https://a.example', serverRelativeUrl: '//evil.example/x' }))).toBeNull();
+    expect(normalizeValue(img, '{not json')).toBeNull();
+    expect(normalizeValue(img, { Url: 'https://example.com/p.png', Description: 'd' })).toBe('https://example.com/p.png'); // Picture column
+    const place = JSON.stringify({ EntityType: 'Custom', DisplayName: 'Place, with comma', Address: { City: 'C' }, Coordinates: { Latitude: 1, Longitude: 2 } });
+    expect(normalizeValue(loc, place)).toBe('Place, with comma');
+    expect(normalizeValue(loc, '{broken')).toBeNull();
+    expect(normalizeValue(loc, null)).toBeNull();
+  });
 });
 
 describe('transformation engine', () => {

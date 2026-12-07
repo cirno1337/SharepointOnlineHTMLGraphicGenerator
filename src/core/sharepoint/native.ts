@@ -362,6 +362,30 @@ function displayOf(v: unknown): string | null {
   return null;
 }
 
+function jsonObject(s: string): Record<string, unknown> | null {
+  if (s.length > 20000) return null;
+  try {
+    const v: unknown = JSON.parse(s);
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Image (thumbnail) column, observed (L2-TYPES-V08) as a JSON string {type, fileName, serverUrl, serverRelativeUrl}.
+ * Only an https origin plus a root-relative path is accepted; anything else is dropped.
+ */
+function thumbnailUrl(s: string): string | null {
+  const o = jsonObject(s);
+  if (!o) return null;
+  const origin = typeof o.serverUrl === 'string' ? o.serverUrl.replace(/\/+$/, '') : '';
+  const path = typeof o.serverRelativeUrl === 'string' ? o.serverRelativeUrl : '';
+  if (!/^https:\/\/[A-Za-z0-9.-]+$/i.test(origin) || !/^\/(?!\/)\S*$/.test(path)) return null;
+  const u = `${origin}${path}`;
+  return u.length <= 1000 ? u : null;
+}
+
 function toNumber(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
   if (typeof v === 'string' && v.trim() !== '' && /^-?\d+(\.\d+)?$/.test(v.trim())) return Number(v);
@@ -407,9 +431,14 @@ export function normalizeValue(field: StudioField, raw: unknown): StudioValue {
       return toIso(raw, false);
     case 'multi-choice':
       return results(raw).filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, MAX_TEXT));
+    case 'location': {
+      // observed (L2-TYPES-V08): REST returns a JSON string {DisplayName, Address, Coordinates, ...}; only the display name is kept
+      const o = typeof raw === 'string' ? jsonObject(raw) : raw;
+      if (typeof raw === 'string' && !o) return null;
+      return displayOf(results(o)[0]);
+    }
     case 'person':
     case 'lookup':
-    case 'location':
     case 'taxonomy': {
       const first = results(raw)[0];
       return displayOf(first);
@@ -419,6 +448,7 @@ export function normalizeValue(field: StudioField, raw: unknown): StudioValue {
       return results(raw).map(displayOf).filter((x): x is string => x !== null);
     case 'url':
     case 'image': {
+      if (typeof raw === 'string' && raw.trimStart().startsWith('{')) return thumbnailUrl(raw);
       const u = typeof raw === 'string' ? raw : (raw as { Url?: unknown; url?: unknown })?.Url ?? (raw as { url?: unknown })?.url;
       return typeof u === 'string' && /^https:\/\/\S+$/i.test(u) ? u.slice(0, 1000) : null;
     }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: v0.8 Phase 2 — More SharePoint column types (2026-12-07, `LOCALLY_TESTED`, tenant `TENANT_OBSERVED_ONCE`)
+### Changed (D-053)
+- List LiveData now reads date-only columns (`DD/MM/YYYY`), currency with its symbol (`£9,999.99`, `-£9.99`), percentages (`99%` = 0.99), lookups shown as display text, and Hyperlink/Picture URLs (as text).
+- Multi-choice, multi-person and multi-lookup LiveData cells become lists only when that is unambiguous (one value, or multi-choice values that match the column choices in exactly one way); otherwise they stay text with a warning.
+- Data preview: Image (thumbnail) columns show the image URL and Location columns show the place name instead of raw JSON.
+- Data Explorer: interpretation text for the new types; Location and thumbnail columns say they were delivered empty by LiveData; Taxonomy stays text (not tested).
+
 ## Unreleased: v0.8 Phase 1 — Reconnect ergonomics (2026-12-07, `LOCALLY_TESTED`)
 ### Changed (D-052)
 - Data tab: after Load lists, "Reconnect saved sources (n)" links every saved source whose list address (or Live list id) is found, in one click; a source matched only by title, or by a title shared by several lists, gets its own choice; a missing list says so.

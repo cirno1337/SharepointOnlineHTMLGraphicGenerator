@@ -8,11 +8,19 @@ import type { RegionalProfile, StudioField, StudioValue } from '../../data/types
  * Integer/Counter plain digits. NOT observed: date-only values, UserMulti values, other locales, 12-hour time, and
  * whether LiveData follows the site's regional settings, the viewer's preferences or another rendering context.
  *
+ * Observed once more in v0.8 (L2-TYPES-V08, synthetic list, site locale 2057, D-053): date-only `DD/MM/YYYY`;
+ * Currency with a leading currency symbol and the minus before it (`£9,999.99`, `-£999.99`); a percentage Number as
+ * whole percent with `%`; single lookups as display text only (no `id;#`); MultiChoice, UserMulti and LookupMulti as
+ * display values joined by "; "; Hyperlink and Picture columns as the URL only. Image (thumbnail) and Location columns
+ * were delivered EMPTY for rows that have values, so they stay unverified. Taxonomy was not tested.
+ *
  * Rules: the raw string is never destroyed; nothing is guessed; no Date.parse and no parseFloat on a regional string;
  * a value that does not match the full expected form stays text with a warning.
  */
 export type ParseConfidence = 'exact' | 'regional-profile' | 'ambiguous' | 'unsupported';
-export type ParseWarning = 'uncoerced-number' | 'uncoerced-boolean' | 'uncoerced-date' | 'unverified-type';
+export type ParseWarning = 'uncoerced-number' | 'uncoerced-boolean' | 'uncoerced-date' | 'unverified-type' | 'ambiguous-multi';
+/** The column facts the parser reads: the type and, for multi-choice, its known choices. */
+export type LiveFieldFacts = Pick<StudioField, 'type'> & { metadata?: Pick<NonNullable<StudioField['metadata']>, 'choices'> };
 
 export interface ParsedLiveValue {
   rawValue: string;
@@ -35,8 +43,59 @@ const BOOL_TRUE = new Set(['true', '1']);
 const BOOL_FALSE = new Set(['false', '0']);
 const MAX_SIGNIFICANT = 15;
 
-/** Types that are string-only until a shape is observed. `lookup` has an experimental single-value parser below. */
-export const UNVERIFIED_LIVE_TYPES = new Set(['multi-choice', 'multi-person', 'multi-lookup', 'url', 'image', 'location', 'taxonomy', 'attachments', 'json', 'unknown']);
+/**
+ * Types that are string-only until a shape is observed. `location` (and thumbnail `image` columns) were delivered
+ * empty in L2-TYPES-V08; `taxonomy` was not tested (no term-store write allowed and the field could not be created).
+ */
+export const UNVERIFIED_LIVE_TYPES = new Set(['location', 'taxonomy', 'attachments', 'json', 'unknown']);
+/** Observed separator of multi-value LiveData cells (L2-TYPES-V08). A value that itself contains "; " cannot be told apart. */
+export const LIVE_MULTI_SEPARATOR = '; ';
+const MAX_MULTI = 100;
+const HTTPS_URL_RE = /^https:\/\/[^\s<>"']{1,1990}$/i;
+
+/**
+ * Splits a "; "-joined multi-choice cell into the column's known choices. Returns the values only when there is
+ * exactly ONE way to cover the whole string; zero or several parses (or too many values) return null.
+ */
+export function splitByChoices(s: string, choices: readonly string[] | undefined): string[] | null {
+  const cs = [...new Set((choices ?? []).filter((c) => c !== ''))];
+  if (cs.length === 0 || s.length > 20000) return null;
+  // ways[i] = number of parses of s.slice(i) (capped at 2), next[i] = the choice used by the unique parse
+  const n = s.length;
+  const ways = new Array<number>(n + 1).fill(0);
+  const next = new Array<string | null>(n + 1).fill(null);
+  ways[n] = 1;
+  for (let i = n - 1; i >= 0; i--) {
+    for (const c of cs) {
+      if (!s.startsWith(c, i)) continue;
+      const end = i + c.length;
+      const after = end === n ? n : s.startsWith(LIVE_MULTI_SEPARATOR, end) && end + LIVE_MULTI_SEPARATOR.length < n ? end + LIVE_MULTI_SEPARATOR.length : -1;
+      if (after < 0 || (ways[after] as number) === 0) continue;
+      ways[i] = Math.min(2, (ways[i] as number) + (ways[after] as number));
+      next[i] = c;
+    }
+  }
+  if (ways[0] !== 1) return null;
+  const out: string[] = [];
+  let i = 0;
+  while (i < n) {
+    const c = next[i] as string;
+    out.push(c);
+    if (out.length > MAX_MULTI) return null;
+    i += c.length;
+    if (i < n) i += LIVE_MULTI_SEPARATOR.length;
+  }
+  return out;
+}
+
+/** `DD/MM/YYYY` (as observed for date-only columns) to `YYYY-MM-DD`, with the same day-month-year profile check. */
+export function parseRegionalDate(s: string, p: RegionalProfile | undefined): string | null {
+  if (!p || p.dateOrder !== 'dmy' || p.dateSeparator !== '/') return null;
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
+  if (!m) return null;
+  if (!isCalendarDate(Number(m[3]), Number(m[2]), Number(m[1]))) return null;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
 
 export function isCivilDateTime(v: unknown): v is string {
   return typeof v === 'string' && CIVIL_DATETIME_RE.test(v);
@@ -129,7 +188,7 @@ const unsupported = (raw: string, warning: ParseWarning): ParsedLiveValue => ({ 
 const ambiguous = (raw: string, warning: ParseWarning): ParsedLiveValue => ({ rawValue: raw, confidence: 'ambiguous', warning });
 
 /** Parses one delivered string for its column type. `profile` is the source's regional interpretation profile, if any. */
-export function parseLiveValue(raw: string, field: Pick<StudioField, 'type'>, profile?: RegionalProfile): ParsedLiveValue {
+export function parseLiveValue(raw: string, field: LiveFieldFacts, profile?: RegionalProfile): ParsedLiveValue {
   const s = raw;
   if (s === '') return { rawValue: s, parsedValue: null, confidence: 'exact' };
   switch (field.type) {
@@ -142,11 +201,27 @@ export function parseLiveValue(raw: string, field: Pick<StudioField, 'type'>, pr
     case 'number':
     case 'currency':
     case 'counter': {
+      // observed (L2-TYPES-V08): Currency `£9,999.99` / `-£999.99` (one currency symbol, minus before it) and a
+      // percentage Number as `99%` (whole percent, read as 0.99 like the REST value). Both need the regional profile.
+      let body = s;
+      let shaped: 'currency' | 'percent' | null = null;
+      if (field.type === 'currency') {
+        const m = /^(-?)\p{Sc}([0-9][\s\S]*)$/u.exec(s);
+        if (m) {
+          body = `${m[1] as string}${m[2] as string}`;
+          shaped = 'currency';
+        }
+      } else if (field.type === 'number' && /^-?[0-9][^%]*%$/.test(s)) {
+        body = s.slice(0, -1);
+        shaped = 'percent';
+      }
+      const finish = (n: number): ParsedLiveValue => ({ rawValue: s, parsedValue: shaped === 'percent' ? Number((n / 100).toPrecision(15)) : n, confidence: shaped || !/^-?\d+$/.test(s) ? 'regional-profile' : 'exact' });
       if (profile && regionalNumberSupported(profile)) {
-        const n = parseRegionalNumber(s, profile);
-        if (n !== null) return { rawValue: s, parsedValue: n, confidence: /^-?\d+$/.test(s) ? 'exact' : 'regional-profile' };
+        const n = parseRegionalNumber(body, profile);
+        if (n !== null) return finish(n);
         return unsupported(s, 'uncoerced-number');
       }
+      if (shaped) return unsupported(s, 'uncoerced-number');
       const n = parseInvariantNumber(s);
       if (n !== null) return { rawValue: s, parsedValue: n, confidence: 'exact' };
       // "9,999" without a profile: thousands grouping or a decimal comma? Never guessed.
@@ -162,9 +237,13 @@ export function parseLiveValue(raw: string, field: Pick<StudioField, 'type'>, pr
       return unsupported(s, 'uncoerced-boolean');
     }
     case 'date':
-      // date-only parsing stays ISO-only until a date-only LiveData value is observed (never inferred from DateTime)
+    {
       if (STRICT_DATE_RE.test(s) && validIso(s)) return { rawValue: s, parsedValue: s, confidence: 'exact' };
+      // observed date-only form (L2-TYPES-V08): `DD/MM/YYYY`, no time; a calendar date, never converted
+      const d = parseRegionalDate(s, profile);
+      if (d) return { rawValue: s, parsedValue: d, confidence: 'regional-profile' };
       return unsupported(s, 'uncoerced-date');
+    }
     case 'datetime': {
       if (STRICT_DATETIME_RE.test(s) && validIso(s)) return { rawValue: s, parsedValue: new Date(s).toISOString(), confidence: 'exact' };
       const civil = parseRegionalDateTime(s, profile);
@@ -175,8 +254,25 @@ export function parseLiveValue(raw: string, field: Pick<StudioField, 'type'>, pr
       // experimental single lookup, observed shape `id;#display`: the display text is kept as plain text, the id is not
       const m = /^(\d{1,12});#([\s\S]*)$/.exec(s);
       if (m && !(m[2] as string).includes(';#')) return { rawValue: s, parsedValue: m[2] as string, confidence: 'exact', hasId: true };
+      // observed in L2-TYPES-V08: the display text alone
+      if (!s.includes(';#')) return { rawValue: s, parsedValue: s, confidence: 'exact' };
       return unsupported(s, 'unverified-type');
     }
+    case 'multi-choice':
+    case 'multi-person':
+    case 'multi-lookup': {
+      // observed in L2-TYPES-V08: display values joined by "; " (no ids, no `;#`). Split only when unambiguous (spec §4):
+      // one value (no separator at all), or a multi-choice cell with exactly one parse into the column's known choices.
+      if (s.includes(';#')) return unsupported(s, 'unverified-type');
+      if (!s.includes(LIVE_MULTI_SEPARATOR)) return { rawValue: s, parsedValue: [s], confidence: 'regional-profile' };
+      const parsed = field.type === 'multi-choice' ? splitByChoices(s, field.metadata?.choices) : null;
+      if (parsed) return { rawValue: s, parsedValue: parsed, confidence: 'regional-profile' };
+      return ambiguous(s, 'ambiguous-multi');
+    }
+    case 'url':
+    case 'image':
+      // observed in L2-TYPES-V08: Hyperlink and Picture columns deliver the URL only (no description). Text only, never a link target here.
+      return HTTPS_URL_RE.test(s) ? { rawValue: s, parsedValue: s, confidence: 'exact' } : unsupported(s, 'unverified-type');
     default:
       return unsupported(s, 'unverified-type');
   }
@@ -264,15 +360,27 @@ export function liveInterpretation(field: Pick<StudioField, 'type'>, profile: Re
         ? { status: 'regional', summary: 'Regional parsing enabled (DD/MM/YYYY HH:mm).', details: ['Profile: site regional settings.', 'Timezone semantics: unverified. Times are shown as SharePoint delivered them, without conversion.'] }
         : { status: 'unverified', summary: none, details: ['ISO date-times are read; regional date-times need a day-month-year, 24-hour site profile.'] };
     case 'date':
-      return { status: 'unverified', summary: none, details: ['Date-only LiveData values have not been observed; only ISO dates are read.'] };
+      return profile?.dateOrder === 'dmy' && profile.dateSeparator === '/'
+        ? { status: 'regional', summary: 'Regional parsing enabled (DD/MM/YYYY).', details: ['A calendar date; no time zone conversion.'] }
+        : { status: 'unverified', summary: none, details: ['ISO dates are read; regional dates need a day-month-year site profile.'] };
+    case 'multi-choice':
+    case 'multi-person':
+    case 'multi-lookup':
+      return { status: 'experimental', summary: 'Experimental: display values separated by "; ".', details: [field.type === 'multi-choice' ? 'Split only when the cell matches the column choices in exactly one way; otherwise it stays text.' : 'A single value is read; several values stay text, because a value may itself contain "; ".', 'Never read as e-mail, login or id.'] };
+    case 'url':
+      return { status: 'experimental', summary: 'Experimental: the https URL only (no description).', details: ['Shown as text.'] };
+    case 'image':
+      return { status: 'experimental', summary: 'Experimental: Picture columns deliver the https URL only.', details: ['Image (thumbnail) columns were delivered empty in the tenant test.'] };
+    case 'location':
+      return { status: 'unverified', summary: none, details: ['Location columns were delivered empty in the tenant test.'] };
     case 'number':
     case 'currency':
     case 'counter':
-      return regionalNumberSupported(profile) ? { status: 'regional', summary: 'Regional parsing enabled.', details: [`Thousands separator "${profile?.thousandSeparator}", decimal separator "${profile?.decimalSeparator}".`] } : { status: 'exact', summary: 'Plain digits are read; grouped numbers stay text without a regional profile.', details: [] };
+      return regionalNumberSupported(profile) ? { status: 'regional', summary: 'Regional parsing enabled.', details: [`Thousands separator "${profile?.thousandSeparator}", decimal separator "${profile?.decimalSeparator}".`, ...(field.type === 'currency' ? ['A leading currency symbol is read (as observed, e.g. "-£9.99").'] : field.type === 'number' ? ['A trailing "%" is read as a fraction (99% = 0.99).'] : [])] } : { status: 'exact', summary: 'Plain digits are read; grouped numbers stay text without a regional profile.', details: [] };
     case 'boolean':
       return profile?.booleanLabels ? { status: 'regional', summary: 'Observed Yes/No mapping.', details: ['"Yes" is true and "No" is false; true/false and 1/0 are also read. Other words stay text.'] } : { status: 'exact', summary: 'true/false and 1/0 are read; words stay text.', details: [] };
     case 'lookup':
-      return { status: 'experimental', summary: 'Experimental: "id;#display" shows the display text.', details: ['Other lookup shapes stay text.'] };
+      return { status: 'experimental', summary: 'Experimental: the display text ("id;#display" or the display text alone).', details: ['The id is never kept.'] };
     case 'person':
       return { status: 'exact', summary: 'Display name text.', details: ['Never read as e-mail, login or id.'] };
     case 'text':
