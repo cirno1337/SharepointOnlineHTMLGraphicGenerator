@@ -17,6 +17,7 @@ import { draftFromSuggestion } from '../core/data/drafts';
 import { chartRecommendations, listDashboardTemplate, sourceStatus } from '../core/data/dashboard';
 import { applyBatchSnapshotPlan, applySourceLiveMode, applySourceRebind, findRebindableSources, planSourceRebind, prepareBatchSnapshotPlan, selectableTargetFields, type BatchSnapshotPlan, type RebindPlan } from '../core/data/rebind';
 import { SNAPSHOT_AT_REST, SNAPSHOT_CONSENT } from '../core/data/snapshot';
+import { autoLinkable, matchSavedSources, pendingOpLabel, shouldResume, type PendingOp, type SourceMatch } from '../core/data/reconnect';
 import { flattenComponents, type Component, type Project } from '../core/project';
 import { SourceStatusPanel } from './SourceStatusPanel';
 import { liveInterpretation, regionalProfileFromSharePoint } from '../core/livedata/list/regional';
@@ -224,6 +225,17 @@ function SourceModesSection({ selected, components, dataSources, sample, listLiv
                 {batchSnapshotPlan.personFields.length > 0 ? ` Person columns (display names embedded): ${batchSnapshotPlan.personFields.join(', ')}.` : ''}
                 {batchSnapshotPlan.sensitiveFields.length > 0 ? ` Sensitive column names: ${batchSnapshotPlan.sensitiveFields.join(', ')}.` : ''}
               </p>
+              {(() => {
+                // v0.8 (D-052): a refresh never overwrites silently: rows embedded before and after confirming
+                const inPlan = new Set(batchSnapshotPlan.items.map((i) => i.componentId));
+                const replaced = usingSelected.reduce((acc, c) => acc + (inPlan.has(c.id) && c.binding.mode === 'snapshot' && c.binding.snapshot ? c.binding.snapshot.rows.length : 0), 0);
+                const after = embeddedRows - replaced + batchSnapshotPlan.items.reduce((acc, i) => acc + i.rows, 0);
+                return (
+                  <p data-testid="snapshot-row-change">
+                    Rows embedded in the HTML for this source: <strong>{embeddedRows}</strong> now, <strong>{after}</strong> after confirming.
+                  </p>
+                );
+              })()}
               {batchSnapshotPlan.skipped.length > 0 && (
                 <p className="error">Skipped {batchSnapshotPlan.skipped.length} incompatible component(s): {batchSnapshotPlan.skipped.map((s) => `${s.label} (${s.reason})`).join('; ')}.</p>
               )}
@@ -280,7 +292,14 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
   const [lists, setLists] = useState<SharePointListSummary[]>([]);
   const [listId, setListId] = useState('');
   const [rows, setRows] = useState(DEFAULT_PREVIEW_ROWS);
-  const [session, setSession] = useState<Session | null>(null);
+  /** v0.8 (D-052): every saved source linked to a list of the connected site (memory only; several at once). */
+  const [linked, setLinked] = useState<Record<string, Session>>({});
+  const linkSource = (s: Session) => setLinked((prev) => ({ ...prev, [s.sourceId]: s }));
+  /** A read that failed because Edge paused the worker: re-run once after the reconnect (memory only, never rows). */
+  const pending = useRef<{ op: PendingOp; at: number } | null>(null);
+  const autoCodeFor = useRef(false);
+  const prevEdgeState = useRef<EdgeConnectionState>('DISCONNECTED');
+  const [confirmBulkPreview, setConfirmBulkPreview] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [diagTick, setDiagTick] = useState(0);
   const connector = useRef<SharePointDiscoveryConnector | null>(null);
@@ -351,7 +370,11 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
     setMessage({ kind: 'ok', text: `Rebound ${plan.affectedComponentIds.length} component(s) to "${toSource.displayName}". Load preview rows or switch export mode before exporting.` });
   };
 
-  const reconnectable = useMemo(() => dataSources.flatMap((d) => { const l = lists.find((x) => (d.connection.listServerRelativeUrl && x.serverRelativeUrl && d.connection.listServerRelativeUrl.toLowerCase() === x.serverRelativeUrl.toLowerCase()) || x.title === d.connection.listTitle); return l ? [{ d, l }] : []; }), [dataSources, lists]);
+  /** v0.8 (D-052): saved sources not yet linked in this session, matched against the loaded lists. */
+  const matches: SourceMatch[] = useMemo(() => (lists.length === 0 ? [] : matchSavedSources(dataSources.filter((d) => !linked[d.id]), lists)), [dataSources, lists, linked]);
+  const bulk = useMemo(() => autoLinkable(matches), [matches]);
+  const needsRelink = useMemo(() => matches.filter((m) => m.kind === 'ambiguous' || m.kind === 'missing').map((m) => m.sourceId), [matches]);
+  const [choice, setChoice] = useState<Record<string, string>>({});
 
   const save = (list: DataSource[]) => dispatch({ type: 'page', patch: { dataSources: list } });
   const replace = (next: DataSource) => save(dataSources.map((d) => (d.id === next.id ? next : d)));
@@ -371,6 +394,19 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
     } finally {
       setDiagTick((n) => n + 1);
     }
+  }
+
+  /**
+   * Shows an operation's failure. When Edge paused the extension worker, the operation is remembered (kind and ids
+   * only) and runs again by itself once the extension reconnects (D-052), so the author does not click it twice.
+   */
+  function failed(e: unknown, op?: PendingOp) {
+    if (op && activeKind.current === 'browser-bridge' && e instanceof ConnectorError && e.code === 'extension-paused') {
+      pending.current = { op, at: Date.now() };
+      setMessage({ kind: 'error', text: `${errorText(e)} "${pendingOpLabel(op)}" runs again by itself after the reconnect.` });
+      return;
+    }
+    setMessage({ kind: 'error', text: errorText(e) });
   }
 
   async function importSchemaFile(file: File | undefined) {
@@ -489,7 +525,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
       setMessage({ kind: 'ok', text: `Connected through Edge (${found.length} lists found). Read-only.` });
     } catch (e) {
       setConnected(false);
-      setMessage({ kind: 'error', text: errorText(e) });
+      failed(e, { kind: 'load-lists' });
     } finally {
       setBusy(false);
     }
@@ -515,7 +551,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
       const nPages = links.filter((l) => l.kind === 'page').length;
       setMessage({ kind: 'ok', text: `Found ${nPages} pages and ${links.length - nPages} libraries on this site. Link fields now suggest them (kept in memory only, never saved).` });
     } catch (e) {
-      setMessage({ kind: 'error', text: errorText(e) });
+      failed(e, { kind: 'site-links' });
     } finally {
       setBusy(false);
     }
@@ -531,12 +567,16 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
     setConnected(false);
     setIdentity(null);
     setLists([]);
-    setSession(null);
+    setLinked({});
+    pending.current = null;
     onExpireAll();
     setMessage({ kind: 'ok', text: 'Disconnected. The companion ended the session and the extension no longer reads from the tab.' });
   }
   /** Reads the schema only. Items are never read here: use "Read sample rows" after reviewing the fields. */
-  async function loadSchema() {
+  async function loadSchema(forListId?: string) {
+    return loadSchemaFor(forListId ?? listId);
+  }
+  async function loadSchemaFor(listId: string) {
     const c = connector.current;
     if (!c || !target || !listId) return;
     const summary = lists.find((l) => l.id === listId);
@@ -552,11 +592,11 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
       const withRegional = regional.profile ? { ...ds, regional: regional.profile } : ds;
       save([...dataSources, withRegional]);
       setSelectedId(ds.id);
-      setSession({ sourceId: ds.id, site, listId });
+      linkSource({ sourceId: ds.id, site, listId });
       const hiddenOrSystem = schema.fields.filter((f) => f.system || f.hidden).length;
       setMessage({ kind: 'ok', text: `Loaded the schema of "${ds.displayName}": ${schema.fields.length} fields discovered, ${schema.fields.length - hiddenOrSystem} visible, ${hiddenOrSystem} hidden/system. Schema only: no rows were read. ${regional.note}` });
     } catch (e) {
-      setMessage({ kind: 'error', text: errorText(e) });
+      failed(e, { kind: 'load-schema', listId });
     } finally {
       setBusy(false);
     }
@@ -576,7 +616,8 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
 
   async function rediscoverRegional(d: DataSource) {
     const c = connector.current;
-    if (!c || !session || session.sourceId !== d.id) return;
+    const session = linked[d.id];
+    if (!c || !session) return;
     setBusy(true);
     try {
       const r = await discoverRegional(c, session.site);
@@ -587,23 +628,43 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
     }
   }
 
-  async function readSamples(d: DataSource) {
+  /**
+   * Reads up to `rows` sample rows for each linked source, one after the other, after the author confirmed. Rows stay in
+   * memory only. A pause stops the run and remembers the sources not read yet (D-052).
+   */
+  async function readSamples(ids: string[]) {
     const c = connector.current;
-    if (!c || !session || session.sourceId !== d.id) return;
-    const inc = includedFields(d).filter((n) => SAFE_NAME.test(n));
-    if (inc.length === 0) {
+    if (!c) return;
+    const todo = ids.filter((id) => linked[id] && dataSources.some((d) => d.id === id));
+    if (todo.length === 0) return;
+    if (todo.length === 1 && includedFields(dataSources.find((x) => x.id === todo[0]) as DataSource).filter((n) => SAFE_NAME.test(n)).length === 0) {
       setMessage({ kind: 'error', text: 'Include at least one column to read sample rows, or stay with schema only.' });
       return;
     }
     setBusy(true);
     abort.current = new AbortController();
+    const done: string[] = [];
+    const lines: string[] = [];
     try {
-      const prev = await timed('preview', activeKind.current, { host: session.site.tenantHost, listId: session.listId }, () => c.previewItems({ site: session.site, listId: session.listId }, { top: rows, fields: inc, signal: (abort.current as AbortController).signal, fieldTypes: d.schema.fields.filter((f) => inc.includes(f.internalName)) }), (r) => ({ rowCount: r.items.length, fieldCount: inc.length }));
-      const n = normalizeItems(prev.items, d.schema, inc, rows);
-      onPreview(d.id, { fields: inc, rows: n.records, partial: prev.partial, at: new Date().toISOString() });
-      setMessage({ kind: 'ok', text: `Read ${n.records.length} sample rows into memory only${prev.partial ? ' (more rows exist)' : ''}.` });
+      for (const id of todo) {
+        const d = dataSources.find((x) => x.id === id) as DataSource;
+        const session = linked[id] as Session;
+        const inc = includedFields(d).filter((n) => SAFE_NAME.test(n));
+        if (inc.length === 0) {
+          lines.push(`"${d.displayName}": include at least one column to read sample rows.`);
+          done.push(id);
+          continue;
+        }
+        const prev = await timed('preview', activeKind.current, { host: session.site.tenantHost, listId: session.listId }, () => c.previewItems({ site: session.site, listId: session.listId }, { top: rows, fields: inc, signal: (abort.current as AbortController).signal, fieldTypes: d.schema.fields.filter((f) => inc.includes(f.internalName)) }), (r) => ({ rowCount: r.items.length, fieldCount: inc.length }));
+        const n = normalizeItems(prev.items, d.schema, inc, rows);
+        onPreview(d.id, { fields: inc, rows: n.records, partial: prev.partial, at: new Date().toISOString() });
+        done.push(id);
+        lines.push(todo.length === 1 ? `Read ${n.records.length} sample rows into memory only${prev.partial ? ' (more rows exist)' : ''}.` : `"${d.displayName}": ${n.records.length} rows${prev.partial ? ' (more rows exist)' : ''}.`);
+      }
+      setMessage({ kind: 'ok', text: todo.length === 1 ? (lines[0] ?? '') : `Read sample rows into memory only. ${lines.join(' ')}` });
     } catch (e) {
-      setMessage({ kind: 'error', text: errorText(e) });
+      const rest = todo.filter((id) => !done.includes(id));
+      failed(e, rest.length ? { kind: 'read-samples', sourceIds: rest } : undefined);
     } finally {
       setBusy(false);
     }
@@ -615,11 +676,12 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
   }
 
   const suggestions = selected ? suggest(selected.schema, includedFields(selected, showSystem), samples[selected.id]?.rows) : [];
-  const canRead = !!selected && !!session && session.sourceId === selected.id && connected;
+  const canRead = !!selected && !!linked[selected.id] && connected;
   const edgeActive = edge !== null && edge.ended === null;
   const edgeState = edgeConnectionState(edge, reconnect, nowMs);
   // audit L7: reads through the Edge session are offered only while the extension is demonstrably live
   const canReadNow = canRead && (activeKind.current !== 'browser-bridge' || edgeState === 'CONNECTED');
+  const canReadAny = connected && (activeKind.current !== 'browser-bridge' || edgeState === 'CONNECTED');
 
   /** PAUSED: ask the companion for a one-time reconnect challenge (no new pairing, no companion restart). */
   async function createReconnectCode() {
@@ -647,10 +709,49 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
       setMessage({ kind: 'error', text: 'Copying failed. Select the reconnect code and copy it yourself.' });
     }
   }
-  const connectedIds = useMemo(() => (connected && session ? [session.sourceId] : []), [connected, session]);
+  const connectedIds = useMemo(() => (connected ? Object.keys(linked) : []), [connected, linked]);
   useEffect(() => {
     onConnectedChange(connectedIds);
   }, [connectedIds, onConnectedChange]);
+
+  /** Runs a remembered operation with this render's state (kept in a ref so the effect below stays stable). */
+  const runPending = useRef<(op: PendingOp) => Promise<void>>(async () => undefined);
+  runPending.current = async (op: PendingOp) => {
+    switch (op.kind) {
+      case 'load-lists':
+        return loadEdgeLists();
+      case 'load-schema':
+        return loadSchema(op.listId);
+      case 'read-samples':
+        return readSamples(op.sourceIds);
+      case 'site-links':
+        return findSiteLinks();
+      case 'regional': {
+        const d = dataSources.find((x) => x.id === op.sourceId);
+        return d ? rediscoverRegional(d) : undefined;
+      }
+    }
+  };
+  const createCode = useRef(createReconnectCode);
+  createCode.current = createReconnectCode;
+
+  // D-052: a pause creates the reconnect code by itself (once per pause), and the operation the pause interrupted runs
+  // again once, right after the extension is back. Nothing else retries on its own.
+  useEffect(() => {
+    const prev = prevEdgeState.current;
+    prevEdgeState.current = edgeState;
+    if (edgeState === 'PAUSED' && !autoCodeFor.current && relay.current) {
+      autoCodeFor.current = true;
+      void createCode.current();
+    }
+    if (edgeState === 'CONNECTED') autoCodeFor.current = false;
+    const p = pending.current;
+    if (p && shouldResume(p, prev, edgeState, Date.now())) {
+      pending.current = null;
+      setMessage({ kind: 'ok', text: `Reconnected. Resuming "${pendingOpLabel(p.op)}"…` });
+      void runPending.current(p.op);
+    } else if (p && edgeState === 'CONNECTED' && prev !== 'CONNECTED') pending.current = null;
+  }, [edgeState]);
 
   // The result of the last action is shown at the top of this long panel: bring it into view so a refusal is never missed.
   useEffect(() => {
@@ -674,7 +775,8 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
           setEdge(null);
           setReconnect(null);
           setConnected(false);
-          setSession(null);
+          setLinked({});
+          pending.current = null;
           onExpireAll();
           setMessage({ kind: 'error', text: errorText(e) });
         },
@@ -686,7 +788,14 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
   return (
     <section aria-labelledby="data-h" className="panel" data-testid="data-panel">
       <h2 id="data-h">Data sources</h2>
-      <SourceStatusPanel statuses={sourceStatus(dataSources, components, dataCtx)} />
+      <SourceStatusPanel
+        statuses={sourceStatus(dataSources, components, dataCtx, { paused: activeKind.current === 'browser-bridge' && (edgeState === 'PAUSED' || edgeState === 'RECONNECTING'), needsRelink })}
+        onNextStep={(id, step) => {
+          setSelectedId(id);
+          if (step === 'read-preview') setConfirmPreview(id);
+          if (step === 'confirm-snapshot') window.setTimeout(() => document.getElementById('source-modes')?.focus(), 0);
+        }}
+      />
       <p className="muted">
         Design time only: Studio reads a SharePoint list&rsquo;s columns with <strong>your</strong> existing access, read-only. Exported pages never contact SharePoint. Only the schema and your field choices are saved with the project; sample rows stay in memory.
       </p>
@@ -950,7 +1059,12 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
                   </>
                 )}
                 {edgeState === 'PAUSED' && <>Edge paused the SharePoint connection. Click the extension on the SharePoint tab to reconnect: create a reconnect code below, then paste it into the extension.</>}
-                {edgeState === 'RECONNECTING' && reconnect && <>Waiting for the extension to reconnect. The reconnect code works once and expires in {Math.max(0, Math.round((reconnect.expiresAt - nowMs) / 1000))} s.</>}
+                {edgeState === 'RECONNECTING' && reconnect && (
+                  <>
+                    Edge paused the SharePoint connection. Copy the reconnect code below, click the extension on the SharePoint tab, paste it and choose Connect current tab. The code works once and expires in {Math.max(0, Math.round((reconnect.expiresAt - nowMs) / 1000))} s.
+                    {pending.current ? ` "${pendingOpLabel(pending.current.op)}" runs again by itself after the reconnect.` : ''}
+                  </>
+                )}
               </p>
             )}
             {edge && (edgeState === 'PAUSED' || edgeState === 'RECONNECTING') && (
@@ -999,22 +1113,110 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
         )}
           </>
         )}
-        {connected && target && reconnectable.length > 0 && (
+        {connected && target && matches.length > 0 && (
           <div data-testid="reconnect">
             <h3>Reconnect saved data sources</h3>
-            {reconnectable.map(({ d, l }) => (
+            {bulk.length > 0 && (
+              <p>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => {
+                    const site = { tenantHost: target.tenantHost, siteServerRelativeUrl: target.siteServerRelativeUrl };
+                    const ids = bulk.map((m) => m.sourceId);
+                    setLinked((prev) => ({ ...prev, ...Object.fromEntries(bulk.map((m) => [m.sourceId, { sourceId: m.sourceId, site, listId: m.listId as string }])) }));
+                    setSelectedId(ids[0] ?? null);
+                    setConfirmBulkPreview(ids);
+                    setMessage({ kind: 'ok', text: `Reconnected ${ids.length} data source${ids.length === 1 ? '' : 's'}: ${bulk.map((m) => `"${m.displayName}"`).join(', ')}. Read previews to fill the page components that use ${ids.length === 1 ? 'it' : 'them'}.` });
+                  }}
+                >
+                  Reconnect saved sources ({bulk.length})
+                </button>{' '}
+                <span className="muted">Matched by the saved list address{bulk.some((m) => m.kind === 'matched-id') ? ' or list id' : ''}: {bulk.map((m) => m.displayName).join(', ')}.</span>
+              </p>
+            )}
+            <ul className="reconnect-list">
+              {matches
+                .filter((m) => m.kind !== 'matched-path' && m.kind !== 'matched-id')
+                .map((m) => {
+                  const chosen = m.kind === 'matched-title' ? m.listId : choice[m.sourceId];
+                  return (
+                    <li key={m.sourceId} data-testid={`reconnect-${m.sourceId}`}>
+                      <strong>{m.displayName}</strong>
+                      {m.kind === 'matched-title' && <>: one list on this site has the same title, but its address differs from the saved one. </>}
+                      {m.kind === 'ambiguous' && (
+                        <>
+                          : {m.candidates.length} lists on this site have this title. Choose one:{' '}
+                          <select aria-label={`List for ${m.displayName}`} value={choice[m.sourceId] ?? ''} onChange={(e) => setChoice((c) => ({ ...c, [m.sourceId]: e.target.value }))}>
+                            <option value="">Choose a list</option>
+                            {m.candidates.map((l) => (
+                              <option key={l.id} value={l.id}>
+                                {l.title}
+                                {l.serverRelativeUrl ? ` (${l.serverRelativeUrl})` : ''}
+                              </option>
+                            ))}
+                          </select>{' '}
+                        </>
+                      )}
+                      {m.kind === 'missing' && <>: the saved list was not found on this site. Check the site address, or use Replace / Rebind to move its components to another source.</>}
+                      {m.kind !== 'missing' && (
+                        <button
+                          type="button"
+                          disabled={busy || !chosen}
+                          onClick={() => {
+                            if (!chosen) return;
+                            linkSource({ sourceId: m.sourceId, site: { tenantHost: target.tenantHost, siteServerRelativeUrl: target.siteServerRelativeUrl }, listId: chosen });
+                            setSelectedId(m.sourceId);
+                            setConfirmBulkPreview([m.sourceId]);
+                            setMessage({ kind: 'ok', text: `Reconnected "${m.displayName}". Read a preview to fill the page components that use it.` });
+                          }}
+                        >
+                          Reconnect "{m.displayName}"
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+            </ul>
+          </div>
+        )}
+        {confirmBulkPreview && confirmBulkPreview.some((id) => linked[id]) && (
+          <div role="group" aria-label="Confirm sample previews" className="banner" data-testid="bulk-preview-confirm">
+            <p>
+              Read previews now? Studio will ask the connected {activeKind.current === 'browser-bridge' ? 'SharePoint tab' : 'CLI session'} to read up to <strong>{rows}</strong> records for each source:
+            </p>
+            <ul>
+              {confirmBulkPreview
+                .filter((id) => linked[id])
+                .map((id) => {
+                  const d = dataSources.find((x) => x.id === id);
+                  if (!d) return null;
+                  const cols = includedFields(d).filter((n) => SAFE_NAME.test(n)).map((n) => d.schema.fields.find((f) => f.internalName === n)?.displayName ?? n);
+                  return (
+                    <li key={id}>
+                      <strong>{d.displayName}</strong>: {cols.join(', ') || '(no column selected: nothing is read)'}
+                    </li>
+                  );
+                })}
+            </ul>
+            <p className="muted">People and lookups are reduced to display names. Rows stay in this page&rsquo;s memory only: they are not saved, not written to a schema file and never exported.</p>
+            <div className="row">
+              <button type="button" onClick={() => setConfirmBulkPreview(null)}>
+                Not now
+              </button>
               <button
-                key={d.id}
                 type="button"
+                disabled={busy || !canReadAny}
                 onClick={() => {
-                  setSession({ sourceId: d.id, site: { tenantHost: target.tenantHost, siteServerRelativeUrl: target.siteServerRelativeUrl }, listId: l.id });
-                  setSelectedId(d.id);
-                  setMessage({ kind: 'ok', text: `Reconnected "${d.displayName}". Read a preview to fill the page components that use it.` });
+                  const ids = confirmBulkPreview.filter((id) => linked[id]);
+                  setConfirmBulkPreview(null);
+                  void readSamples(ids);
                 }}
               >
-                Reconnect "{d.displayName}"
+                Read all previews
               </button>
-            ))}
+            </div>
           </div>
         )}
 
@@ -1127,7 +1329,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
 
           <RegionalProfileEditor
             profile={regionalOf(selected)}
-            canDiscover={!!session && session.sourceId === selected.id && !!connector.current?.getRegionalSettings}
+            canDiscover={!!linked[selected.id] && !!connector.current?.getRegionalSettings}
             busy={busy}
             onDiscover={() => void rediscoverRegional(selected)}
             onChange={(p) => {
@@ -1189,7 +1391,7 @@ export function DataSourcesPanel({ dataSources, dispatch, previews, onPreview, o
                       onClick={() => {
                         setConfirmPreview(null);
                         onPreviewRequestDone();
-                        void readSamples(selected);
+                        void readSamples([selected.id]);
                       }}
                     >
                       Read preview

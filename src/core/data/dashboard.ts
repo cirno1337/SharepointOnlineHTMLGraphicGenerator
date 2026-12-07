@@ -74,7 +74,10 @@ export interface SourceStatus {
   id: string;
   name: string;
   schema: string;
-  connection: 'connected' | 'not-connected';
+  /** v0.8 (D-052): paused = Edge paused the extension worker; needs-relink = the lists are loaded but the saved list was not found or is ambiguous. */
+  connection: 'connected' | 'not-connected' | 'paused' | 'needs-relink';
+  /** v0.8 (TP-004): the one thing to do next for this source. */
+  nextStep: SourceNextStep;
   preview: 'loaded' | 'expired' | 'none';
   previewRows: number;
   live: 'not-configured' | 'configured' | 'acknowledgement-needed';
@@ -83,8 +86,18 @@ export interface SourceStatus {
   problems: string[];
 }
 
+export type SourceNextStep = 'connect' | 'reconnect-code' | 'relink' | 'read-preview' | 'confirm-snapshot' | 'none';
+
+/** Connection facts the editor knows and the data context does not (memory only). */
+export interface SourceConnectionFacts {
+  /** The Edge extension worker is paused (the session itself is still alive). */
+  paused?: boolean;
+  /** Sources whose saved list is missing or ambiguous on the connected site. */
+  needsRelink?: readonly string[];
+}
+
 /** One line of facts per data source for the status panel. Counts only, never values. */
-export function sourceStatus(sources: DataSource[], components: readonly Component[], ctx: DataContext): SourceStatus[] {
+export function sourceStatus(sources: DataSource[], components: readonly Component[], ctx: DataContext, facts: SourceConnectionFacts = {}): SourceStatus[] {
   const all = flattenComponents(components);
   return sources.map((s) => {
     const used = all.filter((c): c is DataComponent & Component => 'binding' in c && typeof (c as { binding?: { dataSourceId?: unknown } }).binding?.dataSourceId === 'string' && (c as DataComponent).binding.dataSourceId === s.id && ['dataTable', 'dataKpi', 'dataCards', 'dataChart'].includes(c.type));
@@ -97,12 +110,30 @@ export function sourceStatus(sources: DataSource[], components: readonly Compone
     if (comps.live > 0 && s.live && !s.live.acknowledgedExperimental) problems.push('Acknowledge the List LiveData statement before exporting.');
     if (comps.snapshot > 0 && used.some((c) => c.binding.mode === 'snapshot' && !c.binding.snapshot)) problems.push('A snapshot component has no confirmed snapshot yet.');
     if (included === 0) problems.push('No column is selected for reading.');
+    const isConnected = ctx.connected.includes(s.id);
+    const connection: SourceStatus['connection'] = facts.needsRelink?.includes(s.id) ? 'needs-relink' : isConnected ? (facts.paused ? 'paused' : 'connected') : 'not-connected';
+    const preview: SourceStatus['preview'] = p === 'expired' ? 'expired' : p ? 'loaded' : 'none';
+    const missingSnapshot = used.some((c) => c.binding.mode === 'snapshot' && !c.binding.snapshot);
+    const wantsRows = comps.preview > 0 || missingSnapshot;
+    const nextStep: SourceNextStep =
+      connection === 'needs-relink'
+        ? 'relink'
+        : connection === 'paused'
+          ? 'reconnect-code'
+          : wantsRows && preview !== 'loaded'
+            ? connection === 'connected'
+              ? 'read-preview'
+              : 'connect'
+            : missingSnapshot
+              ? 'confirm-snapshot'
+              : 'none';
     return {
       id: s.id,
       name: s.displayName,
       schema: `${s.schema.fields.length} column${s.schema.fields.length === 1 ? '' : 's'}, ${included} selected`,
-      connection: ctx.connected.includes(s.id) ? 'connected' : 'not-connected',
-      preview: p === 'expired' ? 'expired' : p ? 'loaded' : 'none',
+      connection,
+      nextStep,
+      preview,
       previewRows: typeof p === 'object' ? p.rows.length : 0,
       live: !s.live ? 'not-configured' : s.live.acknowledgedExperimental ? 'configured' : 'acknowledgement-needed',
       regional: regionalOf(s) ? 'set' : 'none',

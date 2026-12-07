@@ -138,14 +138,16 @@ test('data-bound components: create from a connected source, show rows on the ca
   await expect(canvas(page).locator('.sphs-data-state')).toHaveCount(4);
   await expect(canvas(page).locator('table.sphs-data-table')).toHaveCount(0);
   await expect(page.getByTestId('data-needs')).toContainText('Reconnect data source to preview.');
+  // v0.8 (D-052): one summary line for the reopened project, not one prompt per component
+  await expect(page.getByTestId('reconnect-summary')).toContainText('1 data source needs reconnecting to show previews.');
 
-  // reconnect and read a preview: everything hydrates
+  // reconnect and read a preview (V08-T02): one bulk reconnect, one confirmation, everything hydrates
   const again = await connectAndLoad(page);
-  await page.getByRole('button', { name: /Reconnect "Issues"/ }).click();
+  await page.getByRole('button', { name: 'Reconnect saved sources (1)' }).click();
   await expect(page.getByTestId('data-needs')).toContainText('Load sample data to preview this component.');
-  await page.getByTestId('data-needs').getByRole('button', { name: 'Read preview' }).click();
-  await expect(page.getByTestId('preview-confirm')).toBeVisible();
-  await page.getByTestId('preview-confirm').getByRole('button', { name: 'Read preview' }).click();
+  await expect(page.getByTestId('bulk-preview-confirm')).toContainText('Issues');
+  expect(again.ext.page.calls.some((c) => c.path.includes('/items'))).toBe(false); // nothing read before the confirmation
+  await page.getByTestId('bulk-preview-confirm').getByRole('button', { name: 'Read all previews' }).click();
   await expect(canvas(page).locator('[data-sphs-data="table"] table tbody tr')).toHaveCount(25, { timeout: 10_000 });
   await expect(canvas(page).locator('.sphs-data-kpi .sphs-kpi__value')).toHaveText('6');
   // hydrated after reconnect: the chart has its SVG marks (a content check; visibility inside the srcdoc iframe was flaky under load)

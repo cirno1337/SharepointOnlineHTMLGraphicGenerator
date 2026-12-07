@@ -392,6 +392,20 @@ export function App() {
         <div className="col wide">
           {dataNeeds.length > 0 && (
             <section aria-label="Components waiting for data" className="banner" data-testid="data-needs">
+              {(() => {
+                // v0.8 (D-052): one summary line and one action for every source that needs a connection
+                const waiting = dataNeeds.filter(([, n]) => n.state !== 'needs-sample').length;
+                return waiting > 0 ? (
+                  <p data-testid="reconnect-summary">
+                    <strong>
+                      {waiting} data source{waiting === 1 ? ' needs' : 's need'} reconnecting to show previews.
+                    </strong>{' '}
+                    <button type="button" onClick={() => focusElement('ds-url', 'data')}>
+                      Reconnect data sources
+                    </button>
+                  </p>
+                ) : null;
+              })()}
               {dataNeeds.map(([id, n]) => (
                 <p key={id}>
                   <strong>{n.name}</strong>: {n.count} component{n.count === 1 ? '' : 's'}.{' '}

@@ -165,16 +165,16 @@ test('M4.1: a terminated extension worker shows PAUSED, a read fails fast, and a
   // Edge terminates the suspended worker: Studio stops saying Connected within one status poll
   await page.waitForTimeout(300);
   k1.kill();
-  await expect(status).toHaveAttribute('data-state', 'PAUSED', { timeout: 5_000 });
+  // v0.8 (D-052): the reconnect code is created by itself as soon as the pause is seen (PAUSED -> RECONNECTING)
+  await expect(status).toHaveAttribute('data-state', 'RECONNECTING', { timeout: 5_000 });
   await expect(status).toContainText('Edge paused the SharePoint connection');
   const t0 = Date.now();
   await page.getByRole('button', { name: 'Load schema' }).click();
   await expect(page.getByTestId('data-message')).toContainText('Edge paused the SharePoint connection. Click the extension on the SharePoint tab to reconnect.');
+  await expect(page.getByTestId('data-message')).toContainText('"Load schema" runs again by itself after the reconnect.');
   expect(Date.now() - t0).toBeLessThan(3_000); // never a 30 s "request timed out"
   await expect(page.getByTestId('data-message')).not.toContainText('timed out');
-
-  await page.getByRole('button', { name: 'Create reconnect code' }).click();
-  await expect(status).toHaveAttribute('data-state', 'RECONNECTING');
+  await expect(status).toContainText('"Load schema" runs again by itself after the reconnect.');
   const rc = await page.getByLabel('Reconnect code').inputValue();
   expect(rc.startsWith('r.')).toBe(true);
   expect(rc).not.toContain(comp.challenge.nonce);
@@ -193,8 +193,10 @@ test('M4.1: a terminated extension worker shows PAUSED, a read fails fast, and a
   expect(await w2.session.connect(rc, 1)).toEqual({ ok: true });
   await expect(status).toHaveAttribute('data-state', 'CONNECTED', { timeout: 10_000 });
   await expect(page.getByTestId('edge-reconnect')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Load schema' }).click();
-  await expect(page.getByTestId('data-message')).toContainText('fields discovered');
+  // V08-T03: the interrupted "Load schema" resumes by itself, exactly once (no second click, no duplicate source)
+  await expect(page.getByTestId('data-message')).toContainText('fields discovered', { timeout: 10_000 });
+  await page.waitForTimeout(3_500); // one more status poll: nothing runs a second time
+  await expect(page.getByTestId('source-status').locator('li.source-status__item')).toHaveCount(1);
   expect(w1.page.calls).toHaveLength(1);
   expect(w2.page.calls.length).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Disconnect' }).click();

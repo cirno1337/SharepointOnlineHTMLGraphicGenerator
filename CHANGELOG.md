@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: v0.8 Phase 1 — Reconnect ergonomics (2026-12-07, `LOCALLY_TESTED`)
+### Changed (D-052)
+- Data tab: after Load lists, "Reconnect saved sources (n)" links every saved source whose list address (or Live list id) is found, in one click; a source matched only by title, or by a title shared by several lists, gets its own choice; a missing list says so.
+- After reconnecting, one confirmation reads the previews of all reconnected sources (columns listed per source; rows stay in memory).
+- Edge pause: the reconnect code is created automatically, and the read that hit the pause runs again by itself once the extension reconnects.
+- Data source status shows Paused and List not found states and the next step for each source; a reopened project shows one "N data sources need reconnecting" line with one action.
+- Preparing a snapshot again shows the rows embedded before and after confirming.
+
 ## Unreleased: v0.7 Phase 3 — Read-only site context (2026-12-07, `LOCALLY_TESTED`, tenant `TENANT_OBSERVED_ONCE`)
 ### Added (D-049)
 - Data tab, Edge session: "Find page links on this site" reads the pages of the site's Site Pages library (new read-only Bridge operation `SITE_PAGES`) and its document libraries (existing `LISTS`). Link, Hero button and Link card fields then suggest those paths. Suggestions are memory only and cleared on disconnect.
