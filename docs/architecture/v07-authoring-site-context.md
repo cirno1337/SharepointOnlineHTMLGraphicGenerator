@@ -126,6 +126,15 @@ Deviations from §2, all within the approved decisions:
 - **Folder name.** `src/editor/inspector/` would clash with `Inspector.tsx` on case-insensitive file systems, so the editors live in `src/editor/editors/`. `VisualEditors.tsx` and `AssetEditors.tsx` stay where they are (also used outside the Inspector). `SectionEditor` now owns the "add child" and "confirm delete" state (reset per section).
 - **Tests.** `tests/v07-phase1.test.ts` (ids on every template component, none in any export, script hygiene, message filter, coalescing, dirty state, no browser storage in `src/editor`) and `e2e/select.spec.ts` (Playwright project `select`).
 
+## 4b. Phase 2 as implemented (2026-12-07)
+
+Deviations from §3, all within the approved scope:
+- **Replace image.** `replaceAsset` also dedupes (if the new image already exists the old one is just removed), swaps metadata only when the id is unchanged, and is a no-op for an unknown id. "Replace…" and "Convert … to JPEG/PNG" live in the Images panel and re-encode through `compressImage(…, { maxDimension: 1920 })`; each is one `replace-asset` history step. The editor preview shows a placeholder for WebP, so conversion is visible immediately.
+- **Split Hero.** Rendered as `<figure class="sphs-hero__media"><img class="sphs-hero__img" …></figure>` after the text column, `width`/`height` from the asset, `decoding="async"`, no `loading` attribute. `mediaDecorative: true` → `alt=""`. Unknown `layout`/`mediaSide` values fall back to stacked/end on load. `assetBudget` counts the split image as one `<img>` use. `hero-media-missing` is a warning (stacked output, byte-identical to a stacked hero); `hero-media-alt` is an error.
+- **Section overlay.** `auto` uses the asset's measured luminance (> 0.6 → light, otherwise dark; no luminance → light). For `dark`, text children (headings, paragraphs, links) turn white and every block with its own surface (KPI, callout, table, link cards, accordion, timeline, figure, data blocks) sits on a page-coloured panel, so each child keeps its v0.6 colours; this CSS (`SECTION_DARK_CSS`) and the focal CSS are emitted only when used.
+- **Rebind markers.** `TEMPLATE_MARKERS` also matches `(synthetic)`, `(synthetic sample data)` and `(synthetic data)`; a catalog test asserts every `(synthetic …)` caption/label in the templates is matched.
+- **Tests.** `tests/v07-phase2.test.ts` (13) and `e2e/authoring.spec.ts` (Playwright project `authoring`: Split Hero built in the Inspector, desktop two-column / 320 px stacked geometry; four Section overlay/focal variants with text, KPI, callout, link cards, table, accordion and timeline children; Replace and WebP conversion with Undo/Redo; every export axe-clean with no overflow at 320/768/1024/1440 px, no script, no inline style).
+
 ## 5. Test plan
 
 | Area | Tests |

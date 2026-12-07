@@ -17,24 +17,74 @@ export function assetMap(project: Project): AssetMap {
   return new Map((project.page.assets ?? []).map((a) => [a.id, a]));
 }
 
+type Section = Extract<Component, { type: 'section' }>;
+
 /** Defense in depth: only an allow-listed raster data URI is ever emitted. */
 function safeUri(a: Asset | undefined): string | null {
   if (!a) return null;
   const uri = dataUri(a);
   return DATA_IMAGE_URI.test(uri) ? uri : null;
 }
+/** The data URI of an asset if it may be exported (PNG/JPEG), otherwise null. */
+export const safeImageUri = safeUri;
 
-/** Dark scrim (white text) unless the image is measured as light. Sections always use the light scrim. */
-export function heroScrim(c: Hero, assets: AssetMap): 'dark' | 'light' {
-  if (c.overlay === 'dark' || c.overlay === 'light') return c.overlay;
-  const lum = c.assetId ? assets.get(c.assetId)?.luminance : undefined;
+/** auto: dark scrim (white text) unless the image is measured as light. */
+function autoScrim(assetId: string | undefined, assets: AssetMap): 'dark' | 'light' {
+  const lum = assetId ? assets.get(assetId)?.luminance : undefined;
   return lum !== undefined && lum > 0.6 ? 'light' : 'dark';
 }
 
-/** Class names for a hero or section image background, or null when the asset is missing (validation reports it). */
-export function imageBackgroundClasses(assetId: string | undefined, scrim: 'dark' | 'light', assets: AssetMap): string | null {
+/** Hero: an absent overlay means auto (v0.6). */
+export function heroScrim(c: Hero, assets: AssetMap): 'dark' | 'light' {
+  if (c.overlay === 'dark' || c.overlay === 'light') return c.overlay;
+  return autoScrim(c.assetId, assets);
+}
+
+/** Section: an absent overlay means light (v0.6 output, every child keeps its colours); auto follows the image (v0.7). */
+export function sectionScrim(c: Section, assets: AssetMap): 'dark' | 'light' {
+  if (c.overlay === 'dark' || c.overlay === 'auto') return c.overlay === 'dark' ? 'dark' : autoScrim(c.backgroundAssetId, assets);
+  return 'light';
+}
+
+/**
+ * Class names for a hero or section image background, or null when the asset is missing (validation reports it).
+ * A focal point other than center adds `sphs-imgbg--f-top|bottom` (v0.7); center adds nothing (v0.6 output).
+ */
+export function imageBackgroundClasses(assetId: string | undefined, scrim: 'dark' | 'light', assets: AssetMap, focal?: 'top' | 'center' | 'bottom'): string | null {
   if (!assetId || !safeUri(assets.get(assetId))) return null;
-  return `sphs-imgbg sphs-imgbg--${scrim} sphs-bg-${assetId}`;
+  const f = focal === 'top' || focal === 'bottom' ? ` sphs-imgbg--f-${focal}` : '';
+  return `sphs-imgbg sphs-imgbg--${scrim} sphs-bg-${assetId}${f}`;
+}
+
+/** A split hero that will render its image (layout split + exportable asset). */
+export function heroSplitMedia(c: Hero, assets: AssetMap): Asset | null {
+  if (c.layout !== 'split' || !c.mediaAssetId) return null;
+  const a = assets.get(c.mediaAssetId);
+  return a && safeUri(a) ? a : null;
+}
+
+/**
+ * v0.7 image-background extras, emitted only when used (older pages stay byte-identical): focal points, and readable
+ * content on a dark section scrim. On a dark section, headings, paragraphs, links and the export stamp turn white;
+ * every other block keeps the page colours, and blocks without their own background get a page-coloured panel.
+ */
+export const IMAGE_FOCAL_CSS = `
+.sphs-imgbg--f-top{background-position:center top}.sphs-imgbg--f-bottom{background-position:center bottom}
+`.trim();
+export const SECTION_DARK_CSS = `
+.sphs-section.sphs-imgbg--dark{--muted:#e6e6e6}
+.sphs-section.sphs-imgbg--dark>p a{color:#fff;text-decoration:underline}
+.sphs-section.sphs-imgbg--dark>:not(h1):not(h2):not(h3):not(p):not(.sphs-stamp){color:__INK__;--muted:__MUTED__}
+.sphs-section.sphs-imgbg--dark>:is(.sphs-scroll,.sphs-timeline,.sphs-accordion,.sphs-linkcards,.sphs-figure,figure,[data-sphs-data],[data-sphs-list-live]){background:__BG__;border-radius:__R__;padding:.75rem}
+`.trim();
+
+export function imageBackgroundExtraCss(project: Project): string {
+  const assets = assetMap(project);
+  const all = flattenComponents(project.page.components);
+  const sections = all.filter((c): c is Section => c.type === 'section' && c.background === 'image' && imageBackgroundClasses(c.backgroundAssetId, 'light', assets) !== null);
+  const focal = sections.some((c) => c.focal === 'top' || c.focal === 'bottom');
+  const dark = sections.some((c) => sectionScrim(c, assets) === 'dark');
+  return [focal ? IMAGE_FOCAL_CSS : '', dark ? SECTION_DARK_CSS : ''].filter(Boolean).join('\n');
 }
 
 const ASPECT_CLASS: Record<Image['aspect'], string> = { auto: '', '16:9': ' sphs-img--r-16-9', '4:3': ' sphs-img--r-4-3', '1:1': ' sphs-img--r-1-1', '3:1': ' sphs-img--r-3-1' };
@@ -99,7 +149,10 @@ export interface AssetBudget {
 export function assetBudget(project: Project): AssetBudget {
   const assets = project.page.assets ?? [];
   const uses = new Map<string, number>();
-  for (const c of flattenComponents(project.page.components)) if (c.type === 'image' && c.assetId) uses.set(c.assetId, (uses.get(c.assetId) ?? 0) + 1);
+  for (const c of flattenComponents(project.page.components)) {
+    const id = c.type === 'image' ? c.assetId : c.type === 'hero' && c.layout === 'split' ? c.mediaAssetId : undefined;
+    if (id) uses.set(id, (uses.get(id) ?? 0) + 1);
+  }
   const bg = new Set(backgroundAssetIds(project));
   const all = assets.map((a): AssetBudgetEntry => {
     const uriBytes = dataUri(a).length;

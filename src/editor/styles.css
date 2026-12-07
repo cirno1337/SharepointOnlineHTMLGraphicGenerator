@@ -134,6 +134,10 @@ fieldset{border:1px solid var(--line);border-radius:4px;margin:.75rem 0 0;min-wi
 .asset-list{list-style:none;margin:.5rem 0 0;padding:0;display:flex;flex-direction:column;gap:.5rem}
 .asset-list li{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.5rem;align-items:start;overflow-wrap:anywhere}
 .asset-list li button{grid-column:1/-1;justify-self:start}
+.asset-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.button-like{display:inline-block;padding:.4rem .8rem;border:1px solid #6b6b6b;border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}
+.button-like:hover{background:#f2f2f2}
+.button-like:focus-within{outline:2px solid #0f6cbd;outline-offset:2px}
 
 
 /* v0.6 editor layout */

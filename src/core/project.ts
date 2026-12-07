@@ -71,6 +71,11 @@ export type AccordionItem = z.infer<typeof AccordionItemSchema>;
 export const HERO_BACKGROUNDS = ['gradient', 'accent', 'surface', 'image'] as const;
 /** Scrim over an image background: auto picks dark or light from the image's measured luminance. */
 export const IMAGE_OVERLAYS = ['auto', 'dark', 'light'] as const;
+/** v0.7: where an image background is anchored (center = the v0.6 default, emits no class). */
+export const IMAGE_FOCALS = ['top', 'center', 'bottom'] as const;
+/** v0.7: Hero layout. Absent = stacked (the v0.6 output); split puts an <img> beside the text. */
+export const HERO_LAYOUTS = ['stacked', 'split'] as const;
+export const HERO_MEDIA_SIDES = ['start', 'end'] as const;
 export const IMAGE_ASPECTS = ['auto', '16:9', '4:3', '1:1', '3:1'] as const;
 export const IMAGE_WIDTHS = ['narrow', 'medium', 'full'] as const;
 /** An asset reference; '' means not chosen yet (validation error image-asset-missing). */
@@ -168,6 +173,12 @@ export const LeafComponentSchema = z.discriminatedUnion('type', [
     /** v0.6 Phase 3: image background (background === 'image'). */
     assetId: assetRef().optional().catch(undefined),
     overlay: z.enum(IMAGE_OVERLAYS).optional().catch(undefined),
+    /** v0.7 Phase 2: split layout with an <img> beside the text (Static Safe; stacks on narrow screens). */
+    layout: z.enum(HERO_LAYOUTS).optional().catch(undefined),
+    mediaAssetId: assetRef().optional().catch(undefined),
+    mediaAlt: text(400).optional(),
+    mediaDecorative: z.boolean().optional(),
+    mediaSide: z.enum(HERO_MEDIA_SIDES).optional().catch(undefined),
   }),
   z.object({
     ...base,
@@ -223,6 +234,9 @@ export const SectionComponentSchema = z.object({
   padding: z.enum(SECTION_PADDINGS).default('normal'),
   /** v0.6 Phase 3: image background (background === 'image'), always under the light scrim so every child keeps its colours. */
   backgroundAssetId: assetRef().optional().catch(undefined),
+  /** v0.7 Phase 2: scrim (absent = light, the v0.6 output) and focal point (absent = center) of the image background. */
+  overlay: z.enum(IMAGE_OVERLAYS).optional().catch(undefined),
+  focal: z.enum(IMAGE_FOCALS).optional().catch(undefined),
   children: z.array(LeafComponentSchema).max(50).default([]),
 });
 export type SectionComponent = z.infer<typeof SectionComponentSchema>;

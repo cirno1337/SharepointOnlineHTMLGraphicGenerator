@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: v0.7 Phase 2 — Images, layouts & template labels (2026-12-07, `LOCALLY_TESTED`)
+### Added (D-048)
+- Images panel: "Replace…" swaps an image everywhere it is used (image, hero background, hero split image, section background) in one undo step; "Convert … to JPEG/PNG" fixes legacy WebP images in one click.
+- Hero "Split" layout: text and an image side by side, stacking under the text on phones. Static Safe (no script, no inline style); alternative text is required unless the image is marked decorative.
+- Section image backgrounds: readability overlay (light, dark, automatic) and focal point (top, centre, bottom). Defaults keep the v0.6 output.
+### Fixed (v0.5 P0)
+- Rebinding a template table, KPI or chart from its synthetic sample source to a real source removes "(synthetic snapshot)" and similar markers from its caption or label.
+
 ## Unreleased: v0.7 Phase 1 — WYSIWYG ergonomics (2026-12-07, `LOCALLY_TESTED`)
 ### Added (D-047)
 - Click-to-select in the preview: click a block to open it in the Inspector; the selected block is outlined and stays in sync with the Outline. Editor-only (`data-sphs-editor-id`, `allow-scripts` without same-origin, nonce'd `postMessage`); exports are unchanged.

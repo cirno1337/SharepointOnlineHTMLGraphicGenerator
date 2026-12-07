@@ -1,7 +1,7 @@
 import { renderIcon } from '../icons/catalog';
 import { isSafeHref, linkKind, type Component } from '../project';
 import { escapeHtml } from './escape';
-import { heroScrim, imageBackgroundClasses, type AssetMap } from './renderImage';
+import { heroScrim, heroSplitMedia, imageBackgroundClasses, safeImageUri, type AssetMap } from './renderImage';
 
 /**
  * v0.6 Phase 2 page-building components: Hero, Link Cards, Accordion and the optional KPI/Callout extras. All are
@@ -26,6 +26,14 @@ export function renderHero(c: Hero, assets: AssetMap = new Map()): string {
   const bg = imageClasses ? `image ${imageClasses}` : c.background === 'accent' || c.background === 'surface' ? c.background : 'gradient';
   const align = c.align === 'center' ? 'center' : 'left';
   const icon = renderIcon(c.icon);
+  // v0.7 split layout: an <img> beside the text; without a usable image the hero stays stacked (validation warns)
+  const m = heroSplitMedia(c, assets);
+  const uri = m ? safeImageUri(m) : null;
+  const split = m && uri ? ` sphs-hero--split${c.mediaSide === 'start' ? ' sphs-hero--media-start' : ''}` : '';
+  const media =
+    m && uri
+      ? `<figure class="sphs-hero__media"><img class="sphs-hero__img" src="${uri}" alt="${c.mediaDecorative ? '' : escapeHtml(c.mediaAlt ?? '')}" width="${m.width}" height="${m.height}" decoding="async"></figure>`
+      : '';
   const ctas = c.cta
     .filter((a) => nonEmpty(a.text))
     .slice(0, 2)
@@ -34,13 +42,13 @@ export function renderHero(c: Hero, assets: AssetMap = new Map()): string {
       return isSafeHref(a.href) ? `<a class="${cls}" href="${escapeHtml(a.href)}" rel="noopener noreferrer">${escapeHtml(a.text)}</a>` : `<span class="${cls}">${escapeHtml(a.text)}</span>`;
     });
   return (
-    `<section class="${escapeHtml(`sphs-hero sphs-hero--${bg} sphs-hero--${align}`)}" aria-labelledby="${id}-t"><div class="sphs-hero__inner">` +
+    `<section class="${escapeHtml(`sphs-hero sphs-hero--${bg} sphs-hero--${align}${split}`)}" aria-labelledby="${id}-t"><div class="sphs-hero__inner">` +
     (icon ? `<span class="sphs-hero__icon">${icon}</span>` : '') +
     (nonEmpty(c.eyebrow) ? `<p class="sphs-hero__eyebrow">${escapeHtml(c.eyebrow)}</p>` : '') +
     `<h${level} class="sphs-hero__title" id="${id}-t">${escapeHtml(c.title)}</h${level}>` +
     (nonEmpty(c.subtitle) ? `<p class="sphs-hero__subtitle">${escapeHtml(c.subtitle)}</p>` : '') +
     (ctas.length ? `<div class="sphs-hero__actions">${ctas.join('')}</div>` : '') +
-    `</div></section>`
+    `</div>${media}</section>`
   );
 }
 
@@ -129,6 +137,8 @@ export function renderRichCallout(c: Callout): string {
 /** Which v0.6 blocks a page needs. */
 export interface VisualUse {
   hero: boolean;
+  /** v0.7 split hero (only when it renders its image). */
+  heroSplit: boolean;
   linkCards: boolean;
   accordion: boolean;
   richKpi: boolean;
@@ -136,9 +146,10 @@ export interface VisualUse {
   asymmetric: boolean;
 }
 
-export function visualUse(all: readonly Component[]): VisualUse {
+export function visualUse(all: readonly Component[], assets: AssetMap = new Map()): VisualUse {
   return {
     hero: all.some((c) => c.type === 'hero'),
+    heroSplit: all.some((c) => c.type === 'hero' && heroSplitMedia(c, assets) !== null),
     linkCards: all.some((c) => c.type === 'linkCards'),
     accordion: all.some((c) => c.type === 'accordion'),
     richKpi: all.some((c) => c.type === 'kpi' && isRichKpi(c)),
@@ -237,11 +248,21 @@ const ASYM_CSS = `
 @media (max-width:44rem){.sphs-section--columns-2-1,.sphs-section--columns-1-2{grid-template-columns:minmax(0,1fr)}}
 `.trim();
 
+/** v0.7 split hero: text and image side by side, one column on narrow screens. No script, no inline style. */
+const HERO_SPLIT_CSS = `
+.sphs-hero--split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2rem;align-items:center}
+.sphs-hero__media{margin:0;min-width:0}
+.sphs-hero__img{display:block;width:100%;max-width:100%;height:auto;max-height:24rem;object-fit:cover;border-radius:__RL__}
+.sphs-hero--media-start .sphs-hero__media{order:-1}
+@media (max-width:40rem){.sphs-hero--split{grid-template-columns:minmax(0,1fr);gap:1.25rem}.sphs-hero--media-start .sphs-hero__media{order:0}}
+`.trim();
+
 /** CSS templates (theme tokens) for the v0.6 blocks a page uses; '' when it uses none. */
 export function visualCss(use: VisualUse, hasIcons: boolean): string {
   const blocks: string[] = [];
   if (hasIcons || use.hero || use.linkCards || use.richKpi || use.callout) blocks.push(CORE_CSS);
   if (use.hero) blocks.push(HERO_CSS);
+  if (use.heroSplit) blocks.push(HERO_SPLIT_CSS);
   if (use.linkCards) blocks.push(LINKCARDS_CSS);
   if (use.accordion) blocks.push(ACCORDION_CSS);
   if (use.richKpi) blocks.push(KPI_CSS);

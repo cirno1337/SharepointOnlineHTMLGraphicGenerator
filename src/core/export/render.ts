@@ -14,7 +14,7 @@ import { DATA_CSS, renderDataComponent, unapprovedLiveFields } from './renderDat
 import { resolveTheme } from '../theme/tokens';
 import { applyTokens, themeExtraCss } from '../theme/css';
 import type { ChartPalette } from '../data/binding';
-import { assetMap, backgroundAssetIds, backgroundCss, IMAGE_BG_CSS, IMAGE_CSS, imageBackgroundClasses, renderImage, type AssetMap } from './renderImage';
+import { assetMap, backgroundAssetIds, backgroundCss, IMAGE_BG_CSS, IMAGE_CSS, imageBackgroundClasses, imageBackgroundExtraCss, renderImage, sectionScrim, type AssetMap } from './renderImage';
 import { isRichCallout, isRichKpi, renderAccordion, renderHero, renderLinkCards, renderRichCallout, renderRichKpi, visualCss, visualUse } from './renderVisual';
 
 /**
@@ -322,7 +322,7 @@ function renderComponentHtml(c: Component, ctx: RenderContext | undefined, opts:
         `sphs-section--align-${c.align}`,
         `sphs-section--bg-${c.background}`,
         `sphs-section--border-${c.border}`,
-        ...(c.background === 'image' ? [imageBackgroundClasses(c.backgroundAssetId, 'light', opts.assets) ?? ''] : []),
+        ...(c.background === 'image' ? [imageBackgroundClasses(c.backgroundAssetId, sectionScrim(c, opts.assets), opts.assets, c.focal) ?? ''] : []),
       ].filter(Boolean).join(' ');
       const aria = c.title.trim() ? ` aria-label="${escapeHtml(c.title.trim())}"` : '';
       const inner =
@@ -376,12 +376,12 @@ export function renderPage(project: Project, ctx?: RenderContext, data?: DataCon
   const body = page.components.map((c) => renderComponent(c, ctx, opts)).join('\n');
   const hasSections = all.some((c) => c.type === 'section');
   const hasTimelines = all.some((c) => c.type === 'timeline');
-  const visual = visualUse(all);
+  const visual = visualUse(all, opts.assets);
   const hasIcons = all.some((c) => 'icon' in c && c.icon !== undefined) || all.some((c) => c.type === 'linkCards');
   const extra = themeExtraCss(theme, { data: all.some(isDataComponent), sections: hasSections, timelines: hasTimelines, live: interactive && (hasLive || hasListLive), linkCards: visual.linkCards, accordion: visual.accordion, calloutTones: visual.callout });
   const bgCss = backgroundAssetIds(project).length > 0 ? backgroundCss(project, opts.assets) : '';
   const hasEmbeddedImages = bgCss.length > 0 || body.includes('src="data:image/');
-  const vcss = [visualCss(visual, hasIcons), all.some((c) => c.type === 'image') ? IMAGE_CSS : '', bgCss ? `${IMAGE_BG_CSS}\n${bgCss}` : ''].filter(Boolean).join('\n');
+  const vcss = [visualCss(visual, hasIcons), all.some((c) => c.type === 'image') ? IMAGE_CSS : '', bgCss ? [IMAGE_BG_CSS, bgCss, imageBackgroundExtraCss(project)].filter(Boolean).join('\n') : ''].filter(Boolean).join('\n');
   const cssTemplate =
     CSS +
     (interactive && (hasLive || hasListLive) ? `\n${LIVE_CSS}` : '') +

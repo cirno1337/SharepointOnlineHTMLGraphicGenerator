@@ -9,10 +9,11 @@ import {
   SECTION_LAYOUTS,
   SECTION_MAX_WIDTHS,
   SECTION_PADDINGS,
+  IMAGE_FOCALS,
   type Component,
   type SimpleComponentType,
 } from '../../core/project';
-import { AssetChooser } from '../AssetEditors';
+import { AssetChooser, OverlaySelect } from '../AssetEditors';
 import type { Action } from '../state';
 import { componentSummaryLabel } from './summary';
 import type { OnChange } from './types';
@@ -93,12 +94,26 @@ export function SectionEditor({ c, assets, dispatch, onSelect, liveEnabled, onCh
         <select aria-label="Background" value={c.background} onChange={(e) => onChange({ ...c, background: e.target.value as typeof c.background })}>
           {SECTION_BACKGROUNDS.map((v) => (
             <option key={v} value={v}>
-              {v === 'image' ? 'image (with light overlay)' : v}
+              {v === 'image' ? 'image (with a readability overlay)' : v}
             </option>
           ))}
         </select>
       </label>
-      {c.background === 'image' && <AssetChooser label="Section background image" value={c.backgroundAssetId} assets={assets} dispatch={dispatch} onChoose={(backgroundAssetId) => onChange({ ...c, backgroundAssetId })} maxDimension={1920} />}
+      {c.background === 'image' && (
+        <>
+          <AssetChooser label="Section background image" value={c.backgroundAssetId} assets={assets} dispatch={dispatch} onChoose={(backgroundAssetId) => onChange({ ...c, backgroundAssetId })} maxDimension={1920} />
+          <OverlaySelect value={c.overlay ?? 'light'} onChange={(overlay) => onChange({ ...c, overlay })} />
+          <label className="field">
+            Image focal point
+            <select aria-label="Image focal point" value={c.focal ?? 'center'} onChange={(e) => onChange({ ...c, focal: IMAGE_FOCALS.find((f) => f === e.target.value) ?? 'center' })}>
+              <option value="top">Top</option>
+              <option value="center">Center</option>
+              <option value="bottom">Bottom</option>
+            </select>
+          </label>
+          {(c.overlay ?? 'light') !== 'light' && <p className="muted">On a dark overlay, headings and text turn white; other blocks keep the page colours on their own panels.</p>}
+        </>
+      )}
       <label className="field">
         Border
         <select aria-label="Border" value={c.border} onChange={(e) => onChange({ ...c, border: e.target.value as typeof c.border })}>

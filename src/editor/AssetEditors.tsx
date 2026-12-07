@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { dataUri, formatBytes, MAX_EMBEDDED_ENCODED_BYTES, SITE_ASSETS_NOTICE, WARN_ASSET_ENCODED_BYTES, type Asset } from '../core/assets/schema';
+import { dataUri, formatBytes, isExportableAssetMime, MAX_EMBEDDED_ENCODED_BYTES, SITE_ASSETS_NOTICE, WARN_ASSET_ENCODED_BYTES, type Asset } from '../core/assets/schema';
 import { assetBudget } from '../core/export/renderImage';
 import { IMAGE_ASPECTS, IMAGE_OVERLAYS, IMAGE_WIDTHS, type Component, type Project } from '../core/project';
 import { ACCEPTED_UPLOAD_TYPES, compressImage, ImageUploadError } from './imageCompress';
@@ -130,7 +130,51 @@ export function usageText(imageUses: number, background: boolean): string {
   return background ? `${images} + background` : images;
 }
 
-/** Page images: sizes, usage, the embedded-image budget, and removal of unused images. */
+/** Decodes a stored asset back into a Blob (in memory only) so it can be re-encoded. */
+function assetBlob(a: Asset): File {
+  const bin = atob(a.base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], a.label || `${a.id}.${a.mime.replace('image/', '')}`, { type: a.mime });
+}
+
+/**
+ * v0.7: replace an image everywhere it is used (re-encoded locally to JPEG/PNG), and convert a legacy WebP image in one
+ * click. Each is a single `replace-asset` action, so one Undo restores the previous image.
+ */
+function AssetReplaceControls({ asset, dispatch }: { asset: Asset; dispatch: (a: Action) => void }) {
+  const id = useId();
+  const [status, setStatus] = useState<{ kind: 'ok' | 'error' | 'busy'; text: string } | null>(null);
+  const run = async (file: Blob & { name?: string }, label: string | undefined, done: string) => {
+    setStatus({ kind: 'busy', text: 'Optimizing the image in your browser…' });
+    try {
+      const next = await compressImage(file, { maxDimension: 1920 });
+      dispatch({ type: 'replace-asset', fromId: asset.id, asset: label ? { ...next, label } : next });
+      setStatus({ kind: 'ok', text: done });
+    } catch (e) {
+      setStatus({ kind: 'error', text: e instanceof ImageUploadError ? e.message : 'The image could not be processed.' });
+    }
+  };
+  const name = asset.label || 'image';
+  return (
+    <span className="asset-actions">
+      {!isExportableAssetMime(asset.mime) && (
+        <button type="button" onClick={() => void run(assetBlob(asset), asset.label, `Converted ${name} to JPEG/PNG.`)}>
+          Convert {name} to JPEG/PNG
+        </button>
+      )}
+      <label className="button-like">
+        Replace {name}…
+        <input id={id} className="sr-only" type="file" accept={ACCEPTED_UPLOAD_TYPES.join(',')} aria-label={`Replace ${name}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run(f, undefined, `Replaced ${name} everywhere it is used.`); }} />
+      </label>
+      <span role="status" aria-live="polite" className={status?.kind === 'error' ? 'error' : 'muted'}>
+        {status?.text}
+      </span>
+    </span>
+  );
+}
+
+/** Page images: sizes, usage, the embedded-image budget, replacement, and removal of unused images. */
 export function AssetsPanel({ project, dispatch, currentAssets }: { project: Project; dispatch: (a: Action) => void; /** The live asset list (project may be a settled copy). */ currentAssets?: readonly Asset[] }) {
   const assets = project.page.assets ?? [];
   const budget = assetBudget(project);
@@ -164,6 +208,7 @@ export function AssetsPanel({ project, dispatch, currentAssets }: { project: Pro
                       {usageText(e?.imageUses ?? 0, e?.background ?? false)}
                     </span>
                   </span>
+                  <AssetReplaceControls asset={a} dispatch={dispatch} />
                   {!used && (
                     <button type="button" onClick={() => dispatch({ type: 'page', patch: { assets: (currentAssets ?? assets).filter((x) => x.id !== a.id) } })}>
                       Remove {a.label || 'image'}

@@ -1,3 +1,5 @@
+import type { Asset } from '../core/assets/schema';
+import { replaceAsset } from '../core/assets/replace';
 import { mapComponents, newComponent, newId, type Component, type LeafComponent, type Project, type SimpleComponentType } from '../core/project';
 
 export type Action =
@@ -13,6 +15,8 @@ export type Action =
   | { type: 'move-into-section'; id: string; sectionId: string }
   | { type: 'move-out-of-section'; id: string }
   | { type: 'unwrap-section'; id: string }
+  /** v0.7: swap one image for another everywhere it is used (one undo step). */
+  | { type: 'replace-asset'; fromId: string; asset: Asset }
   | { type: 'replace-page'; patch: Pick<Project['page'], 'components' | 'dataSources'> };
 
 export type HistoryAction = Action | { type: 'undo' } | { type: 'redo' } | { type: 'mark-saved' } | { type: 'end-typing' };
@@ -57,6 +61,8 @@ export function reducer(state: Project, action: Action): Project {
       return { ...state, name: action.name };
     case 'page':
       return { ...state, page: { ...state.page, ...action.patch } };
+    case 'replace-asset':
+      return replaceAsset(state, action.fromId, action.asset);
     case 'replace-page':
       return { ...state, page: { ...state.page, components: action.patch.components, dataSources: action.patch.dataSources } };
     case 'add': {

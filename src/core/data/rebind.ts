@@ -48,6 +48,34 @@ function componentLabel(c: DataComponent): string {
   }
 }
 
+/**
+ * Template markers that describe the synthetic demo data (v0.5 P0 backlog, D-048). They are removed from a component's
+ * caption or label when it is rebound away from a synthetic placeholder source, so "(synthetic snapshot)" never
+ * survives on real data. Captions the author wrote without a marker are left alone.
+ */
+export const TEMPLATE_MARKERS: readonly RegExp[] = [/\s*\(synthetic(?: snapshot| sample data| data)?\)\s*$/i];
+
+export function stripTemplateMarkers(text: string): string {
+  let out = text;
+  for (const m of TEMPLATE_MARKERS) out = out.replace(m, '');
+  return out === text ? text : out.trimEnd();
+}
+
+function withoutTemplateMarkers(c: DataComponent): DataComponent {
+  switch (c.type) {
+    case 'dataTable':
+    case 'dataCards':
+    case 'dataChart': {
+      const caption = stripTemplateMarkers(c.caption);
+      return caption === c.caption ? c : { ...c, caption };
+    }
+    case 'dataKpi': {
+      const label = stripTemplateMarkers(c.label);
+      return label === c.label ? c : { ...c, label };
+    }
+  }
+}
+
 function isSyntheticPlaceholder(ds: DataSource | undefined): boolean {
   if (!ds) return false;
   return ds.id.startsWith('ds-demo-') || (ds.connection.connector === 'schema-import' && ds.connection.profileAlias === 'synthetic-demo');
@@ -326,7 +354,11 @@ export function applySourceRebind(
     }
   };
 
-  const nextComponents = mapComponents(project.page.components, rebindOne);
+  const fromSynthetic = isSyntheticPlaceholder(project.page.dataSources.find((d) => d.id === plan.fromSourceId));
+  const nextComponents = mapComponents(project.page.components, (c) => {
+    const next = rebindOne(c);
+    return fromSynthetic && next !== c && isDataComponent(next) ? withoutTemplateMarkers(next) : next;
+  });
   const nextDataSources = options.removeFromSource
     ? project.page.dataSources.filter((d) => d.id !== plan.fromSourceId)
     : project.page.dataSources;

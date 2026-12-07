@@ -80,6 +80,13 @@ export function validateProject(project: Project, opts: ValidateProjectOptions =
     if (c.type === 'hero' && c.background === 'image' && (!c.assetId || !assetIds.has(c.assetId))) {
       issues.push({ severity: 'error', code: 'hero-image-missing', message: 'The hero background is set to an image, but no image is chosen.', componentId: c.id });
     }
+    if (c.type === 'hero' && c.layout === 'split') {
+      if (!c.mediaAssetId || !assetIds.has(c.mediaAssetId)) {
+        issues.push({ severity: 'warning', code: 'hero-media-missing', message: 'The split hero has no image yet, so it is exported as a stacked hero.', componentId: c.id });
+      } else if (!c.mediaDecorative && !(c.mediaAlt ?? '').trim()) {
+        issues.push({ severity: 'error', code: 'hero-media-alt', message: 'Describe the hero image in its alternative text, or mark it as decorative.', componentId: c.id });
+      }
+    }
     if (c.type === 'section' && c.background === 'image' && (!c.backgroundAssetId || !assetIds.has(c.backgroundAssetId))) {
       issues.push({ severity: 'error', code: 'section-image-missing', message: 'The section background is set to an image, but no image is chosen.', componentId: c.id });
     }
