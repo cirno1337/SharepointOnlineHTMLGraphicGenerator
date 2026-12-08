@@ -241,7 +241,7 @@ export function App() {
       <header className="topbar">
         <div className="topbar__brand">
           <h1>SharePoint HTML Studio</h1>
-          <span className="topbar__tag">v0.6 preview</span>
+          <span className="topbar__tag">v0.8 preview</span>
         </div>
         <div className="topbar__group topbar__group--project" role="group" aria-label="Project">
           <label className="field inline">

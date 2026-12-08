@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.8 — SharePoint Data & Dashboard Integration closed (2026-12-08, `TENANT_VALIDATED_ONCE`)
+- Phases 1–3 (D-052..D-055) validated once on one tenant and one synthetic test site; Taxonomy `NOT_TESTED`. V08-T01..T17 in `docs/testing/v0.8-tenant-validation.md`.
+- The editor header now says "v0.8 preview".
+
 ## Unreleased: v0.8 Phase 3 — Dashboard wizard & data KPI extras (2026-12-07, `LOCALLY_TESTED`, tenant `TENANT_OBSERVED_ONCE`)
 ### Added (D-054)
 - "Create dashboard from data…" (Data tab and Start): pick a source and columns, review the planned KPIs, charts, table and cards (each with the reason it was suggested and a column picker), choose one of three layouts, see a preview, then insert everything as one undo step. Only columns ticked for reading are used; every component starts in design preview.

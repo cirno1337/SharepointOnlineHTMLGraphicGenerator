@@ -187,3 +187,26 @@ Implemented as D-053; evidence and masked patterns in `docs/testing/v0.8-tenant-
 
 ## 12. Phase 3 result (2026-12-07, `LOCALLY_TESTED`; tenant `TENANT_OBSERVED_ONCE`)
 Implemented as D-054 and D-055. V08-T12 and V08-T14 (`tests/dashboard-plan.test.ts`), V08-T13 (`e2e/data.spec.ts`: keyboard flow, one undo, axe 0 in the wizard; wizard dashboards with KPI extras under all six themes at 320/768/1024/1440: axe 0, no overflow) and V08-T15 (`tests/livedata-list-runtime.test.ts`, `e2e/listlive.spec.ts`) pass locally. V08-T16 PASS once and V08-T17 recorded in `docs/testing/v0.8-tenant-validation.md`. Deviations from §5: (1) the Yes/No KPI is a count of Yes rows, not a share (a share needs a ratio calculation `dataKpi` does not have; a target shows it as progress); (2) cards in the narrow side column of `kpi-row-2-1` get one column and at most 6 cards; (3) the data-card status pill takes the theme's muted colour rather than the `sphs-kpi__badge` styles; (4) the wizard's source list offers every source with approved columns (list or Excel), connected or not; the preview shows the usual "reconnect to preview" state when no sample is loaded.
+
+## 13. v0.8 closure (2026-12-08): `TENANT_VALIDATED_ONCE`
+One tenant, one synthetic test site, locale 2057; not production-ready. Taxonomy `NOT_TESTED`; Thumbnail and Location are not delivered by LiveData and stay text. Pre-v0.8 lab pages on the test site were left untouched.
+
+| ID | Kind | Status |
+|---|---|---|
+| V08-T01 | L | PASS (`LOCALLY_TESTED`) |
+| V08-T02 | L | PASS (`LOCALLY_TESTED`) |
+| V08-T03 | L | PASS (`LOCALLY_TESTED`) |
+| V08-T04 | T | PASS once (`TENANT_OBSERVED_ONCE`) |
+| V08-T05 | L | PASS (manifest and allow-list unchanged) |
+| V08-T06 | T | DONE (read-only inventory) |
+| V08-T07 | T | DONE (REST shapes) |
+| V08-T08 | T | DONE (LiveData shapes; Taxonomy `NOT_TESTED`) |
+| V08-T09 | T | DONE (150/150 rows, 106 columns) |
+| V08-T10 | L | PASS (`LOCALLY_TESTED`) |
+| V08-T11 | T | PASS once (`TENANT_OBSERVED_ONCE`) |
+| V08-T12 | L | PASS (`LOCALLY_TESTED`) |
+| V08-T13 | L | PASS (`LOCALLY_TESTED`) |
+| V08-T14 | L | PASS (`LOCALLY_TESTED`) |
+| V08-T15 | L | PASS (`LOCALLY_TESTED`) |
+| V08-T16 | T | PASS once (`TENANT_OBSERVED_ONCE`) |
+| V08-T17 | T | DONE (cleanup recorded; synthetic lists kept; pre-v0.8 lab pages untouched) |
